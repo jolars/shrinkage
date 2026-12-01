@@ -1,11 +1,11 @@
 {
   "manifest-version": 1,
   "path": ".",
-  "baseline-sha": "937728cc80f739d5ccc5337b3faab05675eba459",
+  "baseline-sha": "7dd5ed9c12949e9a12aeca56fe79185d9c5dcc8c",
   "release-target": {
     "path": ".",
-    "version": "0.4.0",
-    "tag": "v0.4.0"
+    "version": "0.5.0",
+    "tag": "v0.5.0"
   },
   "release-branch": "versionary/release-shrinkage-cdb4ee2aea69"
 }
