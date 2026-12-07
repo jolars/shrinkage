@@ -1,6 +1,7 @@
 version: 2
 updates:
   - package-ecosystem: "github-actions"
+    open-pull-requests-limit: 0
     directory: "/"
     schedule:
       interval: "weekly"
@@ -9,6 +10,7 @@ updates:
         patterns:
           - "*"
   - package-ecosystem: "cargo"
+    open-pull-requests-limit: 0
     directories:
       - "/"
       - "/packages/python"
@@ -25,10 +27,12 @@ updates:
       - dependency-name: "nalgebra-sparse"
         versions: [">=0.12.0"]
   - package-ecosystem: "uv"
+    open-pull-requests-limit: 0
     directory: "/packages/python"
     schedule:
       interval: "weekly"
   - package-ecosystem: "npm"
+    open-pull-requests-limit: 0
     directory: "/docs"
     groups:
       npm:
