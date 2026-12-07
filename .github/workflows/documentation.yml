@@ -81,12 +81,12 @@ jobs:
           rm -rf "$library_dir"
       - name: Check documentation and figures
         run: |
-          uv run --no-sync --project packages/python diplodocus check --config docs/diplodocus.yaml
+          uv run --no-sync --project packages/python diplodocus check --config diplodocus.yaml
           uv run --script scripts/penalty_regions.py --check
           uv run --script scripts/optimization_figure.py --check
       - name: Build documentation
         run: |
-          uv run --no-sync --project packages/python diplodocus build --config docs/diplodocus.yaml --output docs/site
+          uv run --no-sync --project packages/python diplodocus build --config diplodocus.yaml --output docs/site
           python scripts/prepare_documentation.py
       - name: Check the landing-page explorer
         run: npm --prefix docs/widget run test:browser

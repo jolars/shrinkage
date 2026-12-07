@@ -169,7 +169,7 @@ presentation:
 
 repositories:
   - id: "shrinkage"
-    path: ".."
+    path: "."
     url: "https://github.com/jolars/shrinkage"
 
 components:
