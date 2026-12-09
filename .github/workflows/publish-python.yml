@@ -21,7 +21,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.11"
+          python-version: "3.15"
       - name: Check release metadata
         run: |
           python - <<'PY'
@@ -93,7 +93,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.11"
+          python-version: "3.15"
       - name: Install Rust
         run: rustup toolchain install
       - uses: PyO3/maturin-action@v1
