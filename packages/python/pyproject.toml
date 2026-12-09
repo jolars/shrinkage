@@ -42,7 +42,7 @@ benchmark = [
 
 [tool.uv.sources]
 # Metewand's Python package is not published to PyPI yet.
-metewand = { git = "https://github.com/jolars/metewand", rev = "98db3e92fc8087a0ea14b7768e4160fb53bd4f04", subdirectory = "packages/python" }
+metewand = { git = "https://github.com/jolars/metewand", rev = "4ec6b10afc821d29cf4a49455bb4d765685902d5", subdirectory = "packages/python" }
 
 [tool.maturin]
 module-name = "shrinkage._shrinkage"

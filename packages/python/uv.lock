@@ -1101,8 +1101,8 @@ wheels = [
 
 [[package]]
 name = "metewand"
-version = "0.2.0"
-source = { git = "https://github.com/jolars/metewand?subdirectory=packages%2Fpython&rev=98db3e92fc8087a0ea14b7768e4160fb53bd4f04#98db3e92fc8087a0ea14b7768e4160fb53bd4f04" }
+version = "0.4.0"
+source = { git = "https://github.com/jolars/metewand?subdirectory=packages%2Fpython&rev=4ec6b10afc821d29cf4a49455bb4d765685902d5#4ec6b10afc821d29cf4a49455bb4d765685902d5" }
 
 [[package]]
 name = "mypy"
@@ -1838,7 +1838,7 @@ requires-dist = [{ name = "numpy", specifier = ">=2.0" }]
 [package.metadata.requires-dev]
 benchmark = [
     { name = "matplotlib", specifier = ">=3.10" },
-    { name = "metewand", git = "https://github.com/jolars/metewand?subdirectory=packages%2Fpython&rev=98db3e92fc8087a0ea14b7768e4160fb53bd4f04" },
+    { name = "metewand", git = "https://github.com/jolars/metewand?subdirectory=packages%2Fpython&rev=4ec6b10afc821d29cf4a49455bb4d765685902d5" },
     { name = "scikit-learn", specifier = ">=1.7" },
     { name = "skglm", specifier = ">=0.5" },
 ]
