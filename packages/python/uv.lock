@@ -1101,8 +1101,12 @@ wheels = [
 
 [[package]]
 name = "metewand"
-version = "0.2.0"
-source = { git = "https://github.com/jolars/metewand?subdirectory=packages%2Fpython&rev=98db3e92fc8087a0ea14b7768e4160fb53bd4f04#98db3e92fc8087a0ea14b7768e4160fb53bd4f04" }
+version = "0.4.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/1b/b6/66f0f678f0a9952a4bf08c8a87d7de3b94c60646004ffa1b1fafac91ac16/metewand-0.4.0.tar.gz", hash = "sha256:329d9fe604b8b940d7c9d0764e89d1120091372571c63975b66893d958ef460f", size = 11989, upload-time = "2026-11-07T19:52:36.547Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/e2/f7/9a8291aaf52e14d50c7c5a9919b1cf1ba75c6b16770a54ce2b1675366493/metewand-0.4.0-py3-none-any.whl", hash = "sha256:48ce6f4b4bd43334370fad4ba02d39f70a75883b0fdf3d7539638660b75af941", size = 11564, upload-time = "2026-11-07T19:52:35.063Z" },
+]
 
 [[package]]
 name = "mypy"
@@ -1838,7 +1842,7 @@ requires-dist = [{ name = "numpy", specifier = ">=2.0" }]
 [package.metadata.requires-dev]
 benchmark = [
     { name = "matplotlib", specifier = ">=3.10" },
-    { name = "metewand", git = "https://github.com/jolars/metewand?subdirectory=packages%2Fpython&rev=98db3e92fc8087a0ea14b7768e4160fb53bd4f04" },
+    { name = "metewand", specifier = ">=0.4.0" },
     { name = "scikit-learn", specifier = ">=1.7" },
     { name = "skglm", specifier = ">=0.5" },
 ]

@@ -8,8 +8,8 @@ answers, and retains the measurements. The authored Python documentation uses a
 plot generated from a JSON snapshot of the completed run.
 
 Install the Metewand CLI separately, using a revision that supports
-`export --format json --require-complete`. The Python dependency group pins the
-worker package independently; both use binding API version 1:
+`export --format json --require-complete`. The `benchmark` dependency group
+installs the Metewand worker package from PyPI. Both use binding API version 1.
 
 ```sh
 rustup toolchain install 1.98.0 --profile minimal
