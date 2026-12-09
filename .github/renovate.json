@@ -23,6 +23,12 @@
       "groupName": "npm dependencies"
     },
     {
+      "description": "Keep faer aligned with LazyMatrix's faer_v0_24 adapter.",
+      "matchManagers": ["cargo"],
+      "matchPackageNames": ["faer"],
+      "allowedVersions": "<0.25.0"
+    },
+    {
       "description": "Keep nalgebra aligned with LazyMatrix's nalgebra_v0_34 adapters.",
       "matchManagers": ["cargo"],
       "matchPackageNames": ["nalgebra"],
