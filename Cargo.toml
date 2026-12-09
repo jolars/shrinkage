@@ -16,7 +16,7 @@ categories = ["mathematics", "science"]
 
 [dependencies]
 libm = "0.2.16"
-lazymatrix = { version = "0.11.0", default-features = false }
+lazymatrix = { version = "0.12.0", default-features = false }
 faer = { version = "0.24", optional = true, default-features = false, features = [
   "std",
   "linalg",
@@ -26,12 +26,16 @@ ndarray = { version = "0.17.2", optional = true, default-features = false, featu
 nalgebra-sparse = { version = "0.11", optional = true }
 sprs = { version = "0.11.4", optional = true, default-features = false }
 zarrs = { version = "0.22.10", optional = true, default-features = false, features = ["filesystem", "gzip"] }
+zarrs_0_23 = { package = "zarrs", version = "0.23.14", optional = true, default-features = false, features = ["filesystem", "gzip"] }
 
 [features]
 default = []
 experimental-block-reader = []
 zarrs = ["zarrs_v0_22"]
-zarrs_v0_22 = ["dep:zarrs", "lazymatrix/zarrs_v0_22"]
+zarrs_v0_22 = ["zarrs_all", "dep:zarrs", "lazymatrix/zarrs_v0_22"]
+zarrs_v0_23 = ["zarrs_all", "dep:zarrs_0_23", "lazymatrix/zarrs_v0_23"]
+# Internal feature for targets that accept either zarrs release.
+zarrs_all = ["lazymatrix/zarrs_all"]
 faer = ["faer_v0_24"]
 faer_v0_24 = ["dep:faer", "lazymatrix/faer_v0_24"]
 nalgebra = ["nalgebra_v0_34"]
@@ -93,7 +97,7 @@ required-features = ["faer_v0_24"]
 
 [[example]]
 name = "zarrs_buffered"
-required-features = ["experimental-block-reader", "zarrs_v0_22"]
+required-features = ["experimental-block-reader", "zarrs_all"]
 
 [[example]]
 name = "python_lasso_fixture"

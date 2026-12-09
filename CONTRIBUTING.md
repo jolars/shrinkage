@@ -1,9 +1,9 @@
 # Contributing
 
-Use `devenv shell` to enter the environment pinned to Rust 1.89.0. The core Rust
-library supports Rust 1.84, and the Python extension supports Rust 1.85. Some
-optional backends and development dependencies require newer Rust, so use the
-pinned toolchain for tests and benchmarks. CI checks the MSRV separately by
+Use `devenv shell` to enter the environment pinned to Rust 1.100.1. The core
+Rust library supports Rust 1.84, and the Python extension supports Rust 1.85.
+Some optional backends and development dependencies require newer Rust, so use
+the pinned toolchain for tests and benchmarks. CI checks the MSRV separately by
 building the compatible library features and Python extension without
 development dependencies. The library uses the Rust 2021 edition and the Rust
 2024 formatting style. Documentation uses `diplodocus.yaml` and the

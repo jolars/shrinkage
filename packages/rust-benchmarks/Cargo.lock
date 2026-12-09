@@ -51,9 +51,9 @@ dependencies = [
 
 [[package]]
 name = "lazymatrix"
-version = "0.11.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "01b1b750a794fb852f0829e1e90c5fcb5b036477badaca423e00dc581abfd0a4"
+checksum = "80279b096fdeebabd143eb3d04ef66b6796f3ceb139540006fdbb6f62f764983"
 dependencies = [
  "ndarray 0.17.2",
  "num-traits",
@@ -378,7 +378,7 @@ dependencies = [
 name = "shrinkage"
 version = "0.4.0"
 dependencies = [
- "lazymatrix 0.11.0",
+ "lazymatrix 0.12.0",
  "libm",
  "ndarray 0.17.2",
 ]

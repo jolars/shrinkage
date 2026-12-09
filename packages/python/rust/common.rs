@@ -67,7 +67,7 @@ pub(crate) fn scaling(value: Scaling) -> &'static str {
         Scaling::MaxAbs => "max_abs",
         Scaling::L1 => "l1",
         Scaling::L2 => "l2",
-        Scaling::QuantileRange(_) => "quantile_range",
+        Scaling::QuantileRange { .. } => "quantile_range",
     }
 }
 

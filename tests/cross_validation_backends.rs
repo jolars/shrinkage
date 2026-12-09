@@ -74,7 +74,7 @@ where
         let selected = x.select_rows(rows).unwrap();
         assert_eq!(selected.nrows(), rows.len());
         assert_eq!(selected.ncols(), ROWS[0].len());
-        for j in 0..selected.ncols() {
+        for (j, _) in ROWS[0].iter().enumerate() {
             let mut values = vec![0.0; rows.len()];
             selected
                 .raw_column(j)
@@ -96,7 +96,10 @@ where
             shrinkage::Normalization::L2,
             shrinkage::Normalization::Custom {
                 center: shrinkage::Centering::Median,
-                scale: shrinkage::Scaling::QuantileRange(shrinkage::QuantileRange::default()),
+                scale: shrinkage::Scaling::QuantileRange {
+                    range: shrinkage::QuantileRange::default(),
+                    unit_variance: false,
+                },
             },
         ] {
             let model = Lasso::new(1.0)
@@ -162,7 +165,10 @@ where
             Normalization::Standardize,
             Normalization::Custom {
                 center: shrinkage::Centering::Median,
-                scale: shrinkage::Scaling::QuantileRange(shrinkage::QuantileRange::default()),
+                scale: shrinkage::Scaling::QuantileRange {
+                    range: shrinkage::QuantileRange::default(),
+                    unit_variance: false,
+                },
             },
         ] {
             let model = Lasso::new(0.1)

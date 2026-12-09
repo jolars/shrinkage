@@ -29,8 +29,12 @@ fn verify(normalization: Normalization, center: Centering, scale: Scaling, inter
         Scaling::None => None,
         Scaling::Sd { df } => Some([(40.0 / (4 - df) as f64).sqrt(), 1.0, 1.0]),
         Scaling::Range => Some([8.0, 1.0, 1.0]),
-        Scaling::QuantileRange(range) => {
+        Scaling::QuantileRange {
+            range,
+            unit_variance,
+        } => {
             assert_eq!(range, QuantileRange::default());
+            assert!(!unit_variance);
             Some([5.0, 1.0, 1.0])
         }
         Scaling::MaxAbs => Some(match center {
@@ -141,7 +145,10 @@ fn custom_centering_and_scaling_match_explicit_fits() {
                 Scaling::None,
                 Scaling::Sd { df: 0 },
                 Scaling::Sd { df: 1 },
-                Scaling::QuantileRange(QuantileRange::default()),
+                Scaling::QuantileRange {
+                    range: QuantileRange::default(),
+                    unit_variance: false,
+                },
                 Scaling::Range,
                 Scaling::MaxAbs,
                 Scaling::L1,

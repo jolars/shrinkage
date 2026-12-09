@@ -1,9 +1,11 @@
 //! Buffered solver parity, read failures, and caller-owned workspace reuse.
 
-#![cfg(all(feature = "experimental-block-reader", feature = "zarrs_v0_22"))]
+#![cfg(all(feature = "experimental-block-reader", feature = "zarrs_all"))]
 
 #[path = "common/matrix.rs"]
 mod matrix;
+#[path = "common/zarrs.rs"]
+mod zarrs_backend;
 
 use shrinkage::experimental::{BufferedDesign, fit_buffered};
 use shrinkage::lazymatrix::{ColumnStats, MatTransposeVecInto, MatVecInto, ZarrMatrix};
@@ -13,12 +15,13 @@ use shrinkage::{
 };
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use zarrs::array::{Array, ArrayBuilder, DataType};
+use zarrs::array::{Array, ArrayBuilder};
 use zarrs::storage::byte_range::ByteRangeIterator;
 use zarrs::storage::store::MemoryStore;
 use zarrs::storage::{
     MaybeBytes, MaybeBytesIterator, ReadableStorageTraits, StorageError, StoreKey,
 };
+use zarrs_backend::{float64, store_chunk, zarrs};
 
 const ROWS: [[f64; 3]; 5] = [
     [0.0, 1.0, 5.0],
@@ -73,15 +76,18 @@ impl ReadableStorageTraits for Store {
 
 fn fixture() -> (ZarrMatrix<Array<Store>>, Arc<Store>) {
     let inner = Arc::new(MemoryStore::new());
-    let array = ArrayBuilder::new(vec![5, 3], vec![2, 2], DataType::Float64, 0.0_f64)
+    let array = ArrayBuilder::new(vec![5, 3], vec![2, 2], float64(), 0.0_f64)
         .build(inner.clone(), "/x")
         .unwrap();
     array.store_metadata().unwrap();
+    let values: Vec<_> = ROWS.into_iter().flatten().collect();
+    #[cfg(feature = "zarrs_v0_23")]
     array
-        .store_array_subset_elements(
-            &array.subset_all(),
-            &ROWS.into_iter().flatten().collect::<Vec<_>>(),
-        )
+        .store_array_subset(&array.subset_all(), values.as_slice())
+        .unwrap();
+    #[cfg(not(feature = "zarrs_v0_23"))]
+    array
+        .store_array_subset_elements(&array.subset_all(), &values)
         .unwrap();
     let store = Arc::new(Store {
         inner,
@@ -192,7 +198,10 @@ fn buffered_quantile_normalization_matches_an_explicit_design() {
         let fit = fit_buffered(
             &Problem::new(&matrix, datafit, Ridge::new(0.2)).normalize(Normalization::Custom {
                 center: Centering::Median,
-                scale: Scaling::QuantileRange(QuantileRange::default()),
+                scale: Scaling::QuantileRange {
+                    range: QuantileRange::default(),
+                    unit_variance: false,
+                },
             }),
             &options,
             [2, 2],
@@ -340,7 +349,7 @@ fn buffered_options_and_empty_training_are_validated_before_reads() {
             .fit_with(&ProximalGradient::<Vec<f64>>::new())
             .is_err()
     );
-    let array = ArrayBuilder::new(vec![0, 3], vec![2, 2], DataType::Float64, 0.0_f64)
+    let array = ArrayBuilder::new(vec![0, 3], vec![2, 2], float64(), 0.0_f64)
         .build(store.clone(), "/empty")
         .unwrap();
     let empty = ZarrMatrix::<_, f64>::try_new(array).unwrap();
@@ -358,12 +367,10 @@ fn buffered_options_and_empty_training_are_validated_before_reads() {
 
 #[test]
 fn nonfinite_entries_are_rejected_during_buffered_validation() {
-    let array = ArrayBuilder::new(vec![2, 2], vec![2, 2], DataType::Float64, 0.0_f64)
+    let array = ArrayBuilder::new(vec![2, 2], vec![2, 2], float64(), 0.0_f64)
         .build(Arc::new(MemoryStore::new()), "/invalid")
         .unwrap();
-    array
-        .store_chunk_elements(&[0, 0], &[1.0, 2.0, f64::NAN, 3.0])
-        .unwrap();
+    store_chunk(&array, &[0, 0], &[1.0, 2.0, f64::NAN, 3.0]).unwrap();
     let matrix = ZarrMatrix::<_, f64>::try_new(array).unwrap();
     let error = fit_buffered(
         &Problem::new(&matrix, Gaussian::new(&[1.0, 2.0]), Ridge::new(0.1))
@@ -381,7 +388,7 @@ fn nonfinite_entries_are_rejected_during_buffered_validation() {
 #[test]
 fn zero_column_designs_fit_an_intercept_without_storage_reads() {
     let (_, store) = fixture();
-    let array = ArrayBuilder::new(vec![3, 0], vec![2, 2], DataType::Float64, 0.0_f64)
+    let array = ArrayBuilder::new(vec![3, 0], vec![2, 2], float64(), 0.0_f64)
         .build(store.clone(), "/zero-columns")
         .unwrap();
     let matrix = ZarrMatrix::<_, f64>::try_new(array).unwrap();

@@ -201,6 +201,7 @@ packages:
             - "ndarray_v0_17"
             - "sprs_v0_11"
             - "zarrs_v0_22"
+            - "zarrs_v0_23"
             - "experimental-block-reader"
   - id: "python"
     name: "Shrinkage for Python"

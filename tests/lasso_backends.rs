@@ -129,8 +129,14 @@ where
                 Scaling::None,
                 Scaling::Sd { df: 0 },
                 Scaling::Sd { df: 1 },
-                Scaling::QuantileRange(QuantileRange::default()),
-                Scaling::QuantileRange(QuantileRange::new(0.0, 0.5)),
+                Scaling::QuantileRange {
+                    range: QuantileRange::default(),
+                    unit_variance: false,
+                },
+                Scaling::QuantileRange {
+                    range: QuantileRange::new(0.0, 0.5),
+                    unit_variance: false,
+                },
                 Scaling::Range,
                 Scaling::MaxAbs,
                 Scaling::L1,

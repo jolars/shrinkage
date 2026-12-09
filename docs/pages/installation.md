@@ -13,12 +13,13 @@ your matrix library. With the checked-in lockfile, the integrations require:
   | `nalgebra_v0_34` | nalgebra 0.34 and nalgebra-sparse 0.11 | 1.87         |
   | `ndarray_v0_17`  | ndarray 0.17                           | 1.84         |
   | `sprs_v0_11`     | sprs 0.11 CSC through `SprsCsc`        | 1.88         |
+  | `zarrs_v0_22`    | zarrs 0.22                             | 1.89         |
+  | `zarrs_v0_23`    | zarrs 0.23                             | 1.91         |
 
-The short names `faer`, `nalgebra`, `ndarray`, and `sprs` are aliases. Optional
-`experimental-block-reader` and `zarrs_v0_22` features enable the provisional
-buffered file-backed consumer, which requires Rust 1.89 with the checked-in
-lockfile. The experimental block reader alone supports Rust 1.84. The
-documentation reference includes these optional capabilities.
+The short names `faer`, `nalgebra`, `ndarray`, and `sprs` are aliases. The
+`zarrs` alias selects `zarrs_v0_22`. Enable `experimental-block-reader` with
+either versioned zarrs feature to fit from a file-backed matrix with a reusable
+block buffer. The experimental block reader alone supports Rust 1.84.
 
 From a checkout, run the existing fitting example:
 

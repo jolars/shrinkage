@@ -9,15 +9,16 @@ wrappers live in `src/model/`. Typed composition, datafits, penalties, and
 fitted results live in their respective modules. Keep individual datafits in
 `src/datafit/` and fitted result types in `src/fit/`. Model fitting follows
 `DESIGN.md`. The `normalization` and `lasso` examples exercise dense and sparse
-CSC input through LazyMatrix 0.11.0. Optional `faer_v0_24`, `nalgebra_v0_34`,
+CSC input through LazyMatrix 0.12.0. Optional `faer_v0_24`, `nalgebra_v0_34`,
 `ndarray_v0_17`, and `sprs_v0_11` features expose its matrix integrations. The
 short names `faer`, `nalgebra`, `ndarray`, and `sprs` are aliases. sprs input
 uses LazyMatrix's checked `SprsCsc` wrapper.
 
 `experimental-block-reader` enables a provisional buffered proximal consumer in
-`src/experimental.rs`. `zarrs_v0_22` and its `zarrs` alias support the
-file-backed demonstration through the published LazyMatrix `ReadBlock`
-capability. Solver iteration stays in `src/solver/proximal.rs`.
+`src/experimental.rs`. `zarrs_v0_22` and `zarrs_v0_23` support the file-backed
+demonstration. The `zarrs` alias selects `zarrs_v0_22`. Both versions work
+through the published LazyMatrix `ReadBlock` capability. Solver iteration stays
+in `src/solver/proximal.rs`.
 
 `Irls` in `src/solver/irls.rs` fits Gaussian and binomial models through
 `QuadraticModelDatafit` and `CoordinatePenalty`. Composed `LinkedDatafit` models
@@ -61,10 +62,10 @@ Cloudflare Worker configuration.
 
 ## Validation
 
-Use `devenv shell` for the pinned Rust 1.89.0 toolchain. Match validation to the
-changed behavior and affected features. Start with focused checks, and expand
-coverage when failures, compatibility risks, or the scope of the change warrant
-it. Rerun successful checks only when later edits could affect them.
+Use `devenv shell` for the pinned Rust 1.100.1 toolchain. Match validation to
+the changed behavior and affected features. Start with focused checks, and
+expand coverage when failures, compatibility risks, or the scope of the change
+warrant it. Rerun successful checks only when later edits could affect them.
 
 `task check` runs the complete suite. Use it when broad validation is justified
 or explicitly requested. Its Rust commands are:
@@ -83,14 +84,17 @@ cargo test --locked --no-default-features --features nalgebra
 cargo test --locked --no-default-features --features ndarray
 cargo test --locked --no-default-features --features sprs
 cargo test --locked --no-default-features --features zarrs_v0_22
+cargo test --locked --no-default-features --features zarrs_v0_23
 cargo test --locked --no-default-features --features zarrs
 cargo test --locked --no-default-features --features experimental-block-reader,zarrs_v0_22
+cargo test --locked --no-default-features --features experimental-block-reader,zarrs_v0_23
 cargo test --locked --all-features
 cargo run --locked --example normalization --features faer_v0_24
 cargo run --locked --example lasso --features faer_v0_24
 cargo run --locked --example binomial --features faer_v0_24
 cargo run --locked --example multivariate --features faer_v0_24
 cargo run --locked --example zarrs_buffered --features experimental-block-reader,zarrs_v0_22
+cargo run --locked --example zarrs_buffered --features experimental-block-reader,zarrs_v0_23
 cargo bench --locked --no-default-features --features faer_v0_24 --bench lasso_heap
 cargo bench --locked --no-default-features --features faer_v0_24 --bench irls_heap
 RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps --all-features

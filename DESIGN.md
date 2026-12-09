@@ -404,8 +404,8 @@ access with the published LazyMatrix `ReadBlock` trait.
 forward and transpose products, and forwards column statistics without changing
 their combined scan hook. `experimental::fit_buffered` validates finite entries,
 shares normalization preparation, and reuses proximal iteration and fitted
-parameter transformation. The `zarrs_v0_22` feature and `zarrs` alias supply its
-storage backend. This path keeps decoding out of borrowed-column traits and
+parameter transformation. The `zarrs_v0_22` and `zarrs_v0_23` features supply
+its storage backend. This path keeps decoding out of borrowed-column traits and
 discards failed blocks before accumulation. Observation and coefficient vectors
 remain in RAM. Strict byte budgets, caching, and reader stabilization remain
 future work.

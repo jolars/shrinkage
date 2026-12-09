@@ -4,8 +4,12 @@ use shrinkage::experimental::{BufferedDesign, fit_buffered};
 use shrinkage::lazymatrix::{MatVecInto, ZarrMatrix};
 use shrinkage::{Gaussian, Normalization, Problem, ProximalGradient, Ridge, Termination};
 use std::sync::Arc;
-use zarrs::array::{ArrayBuilder, DataType};
+use zarrs::array::ArrayBuilder;
 use zarrs::filesystem::FilesystemStore;
+use zarrs_backend::{float64, store_chunk, zarrs};
+
+#[path = "../tests/common/zarrs.rs"]
+mod zarrs_backend;
 
 fn value(row: usize, column: usize) -> f64 {
     match column {
@@ -19,15 +23,15 @@ fn value(row: usize, column: usize) -> f64 {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let directory = tempfile::tempdir()?;
     let store = Arc::new(FilesystemStore::new(directory.path())?);
-    let array = ArrayBuilder::new(vec![127, 4], vec![32, 2], DataType::Float64, 0.0_f64)
-        .build(store, "/design")?;
+    let array =
+        ArrayBuilder::new(vec![127, 4], vec![32, 2], float64(), 0.0_f64).build(store, "/design")?;
     array.store_metadata()?;
     for row_chunk in 0..4 {
         for col_chunk in 0..2 {
             let values: Vec<_> = (0..32)
                 .flat_map(|i| (0..2).map(move |j| value(row_chunk * 32 + i, col_chunk * 2 + j)))
                 .collect();
-            array.store_chunk_elements(&[row_chunk as u64, col_chunk as u64], &values)?;
+            store_chunk(&array, &[row_chunk as u64, col_chunk as u64], &values)?;
         }
     }
     let matrix = ZarrMatrix::<_, f64>::try_new(array)?;

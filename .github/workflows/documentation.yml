@@ -21,7 +21,7 @@ jobs:
       - uses: jolars/setup-diplodocus@v1
       - name: Install Rust toolchains
         run: |
-          rustup toolchain install 1.89.0 --profile minimal --target wasm32-unknown-unknown
+          rustup toolchain install
           rustup toolchain install 1.98.0 --profile minimal
           rustup toolchain install nightly-2026-09-28 --profile minimal
           echo "DIPLODOCUS_RUST_TOOLCHAIN=$(dirname "$(dirname "$(rustup which --toolchain nightly-2026-09-28 rustc)")")" >> "$GITHUB_ENV"
