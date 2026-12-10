@@ -8,7 +8,7 @@
     "deploy": "wrangler deploy"
   },
   "devDependencies": {
-    "wrangler": "4.171.1",
+    "wrangler": "4.172.1",
     "versionary": "1.11.1"
   },
   "overrides": {
