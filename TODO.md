@@ -494,30 +494,58 @@ These milestones record the tested capabilities already available to build on.
 These items are deferred. Revisit their order around concrete use cases after
 publication; they do not gate the MVP or its Python release.
 
-### General fusion graphs and sparse hybrids
+### Model coverage and benchmarks for `clustlasso-cd`
 
-- [ ] **General fusion graphs:** Extend the chain fused-lasso contract to
-  weighted undirected graphs. Specify edge validation, connected fused
-  blocks, boundary weights, and complete proximal-map requirements. Add
-  focused implementation tasks for the prox, block updates, and hybrid
-  integration, with independent references and chain and complete-graph
-  equivalence checks.
+Uniform clustered lasso, weighted chain fused lasso, and SLOPE already support
+Gaussian and logistic fits, proximal gradient, hybrid coordinate descent, and
+warm-start paths. Rust and R also expose cross-validation. Python supports dense
+fits and paths. Rust accepts CSC input for these hybrids and stores aggregate
+columns densely.
 
-- [ ] **Sparse clustered-lasso hybrid:** Extend the dense hybrid to CSC input
-  using LazyMatrix's sparse column capabilities and lazy normalization.
-  Bound and measure aggregate-column storage, verify agreement between
+- [ ] **Weighted graph fused lasso:** Add L1 plus weighted absolute coefficient
+  differences on arbitrary undirected edges. Validate the edge list,
+  implement the complete prox and dual feasibility checks, then add exact
+  sweeps over connected fused components. Reuse the hybrid driver. Check
+  small fits against independent references and verify agreement with the
+  specialized weighted chain and uniform complete-graph solvers.
+- [ ] **Hypergraph total variation:** Add the weighted sum of coefficient ranges
+  over hyperedges, with an optional L1 term. Use the research implementation
+  to guide the prox, dual certificate, and reduced updates for blocks tied
+  at hyperedge extrema. Check small fits against independent references and
+  verify agreement with graph fusion on size-two hyperedges.
+- [ ] **Overlapping group L-infinity:** Add the weighted sum of maximum
+  coefficient magnitudes over overlapping groups. Implement the complete
+  prox, dual certificate, and sweeps over signed magnitude blocks. Test
+  shared coefficients, tied maxima, and uncovered coefficients against
+  independent references.
+- [ ] **Benchmark reproduction:** Pin the research revision and match loss
+  scaling, intercept, normalization, starts, and penalty grids. The current
+  research code and Shrinkage both average the loss. Divide old strengths by
+  the sample count only for runs that used unaveraged loss. Use an explicit
+  grid for pure chain TV based on the research constant-fit threshold.
+  Compare time and peak memory at a common independently checked relative
+  duality gap. Include representative sparse cases and record the solver and
+  screening settings. See the existing fusion-screening and FISTA tasks for
+  differences in the methods available to the benchmark.
+
+### Sparse hybrid storage
+
+- [ ] **Sparse clustered-lasso hybrid:** Reduce aggregate-column storage for CSC
+  input using LazyMatrix's sparse column capabilities and lazy
+  normalization. Bound and measure storage, verify agreement between
   explicit and lazy normalization and between dense and sparse fits, and
   test residual refreshes and prediction back-transformation.
 
-- [ ] **Sparse chain fused-lasso hybrid:** Extend segment aggregates and hybrid
-  iteration to CSC input with lazy normalization. Compare with dense fits,
-  verify residual refreshes and original-scale predictions, and measure
-  aggregate storage and complete solve costs.
+- [ ] **Sparse chain fused-lasso hybrid:** Reduce segment aggregate storage for
+  CSC input with lazy normalization. Compare with dense fits, verify
+  residual refreshes and original-scale predictions, and measure aggregate
+  storage and complete solve costs.
 
-- [ ] **Sparse SLOPE hybrid:** Extend signed cluster aggregates and hybrid
-  iteration to CSC input with lazy normalization. Check dense/sparse and
-  explicit/lazy agreement, intercepts, and prediction-preserving
-  back-transformation, and benchmark allocations and memory.
+- [ ] **Sparse SLOPE hybrid:** Reduce signed cluster aggregate storage for CSC
+  input with lazy normalization. Check agreement between dense and sparse
+  fits and between explicit and lazy normalization. Verify intercepts and
+  prediction-preserving back-transformation, and benchmark allocations and
+  memory.
 
 ### Broader penalties and solvers
 
