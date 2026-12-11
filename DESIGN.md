@@ -844,6 +844,30 @@ for strongly fused and nearly singleton partitions. Python fits, paths, and
 prediction are available; fusion screening and sparse-specific optimizations
 remain later milestones.
 
+### Weighted graph fused lasso
+
+`GraphFusedLasso::new(nfeatures, l1, fusion, edges)` defines an L1 penalty plus
+`fusion * weight * |beta[i] - beta[j]|` for each edge `(i, j, weight)`. Supply
+zero-based feature indices. Either endpoint order is valid, repeated pairs add,
+and zero-weight edges have no effect. The declared feature count includes
+isolated vertices. The intercept is free, and fusion applies before coefficients
+are transformed back to their original scales.
+
+The total variation proximal map uses recursive minimum cuts at adjusted
+component means. Edges crossing a split shift the two endpoint inputs by
+opposite amounts. Uniform soft-thresholding then accounts for L1. If vertices
+are fixed at zero, their remaining edges add to the L1 weights on free vertices.
+The positive and negative half-lines use separate shifted total variation
+problems. The dual check tests both signs of the cut inequalities with
+conservative integer capacities.
+
+Hybrid coordinate descent groups exactly equal coefficients connected by
+positive effective edge weights. Boundary edges and the L1 term supply the knots
+for exact scalar minimization. A proximal step can split groups. The returned
+labels index signed optimization-scale values in order of each component's
+smallest feature index. Rust supports Gaussian and binomial fits, explicit
+warm-start paths, and cross-validation over explicit grids.
+
 ## 7. Specialized SLOPE support
 
 `Slope` implements the generic sorted L1 penalty with an exact proximal map. It

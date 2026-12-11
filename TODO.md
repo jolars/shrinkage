@@ -502,7 +502,7 @@ warm-start paths. Rust and R also expose cross-validation. Python supports dense
 fits and paths. Rust accepts CSC input for these hybrids and stores aggregate
 columns densely.
 
-- [ ] **Weighted graph fused lasso:** Add L1 plus weighted absolute coefficient
+- [x] **Weighted graph fused lasso:** Add L1 plus weighted absolute coefficient
   differences on arbitrary undirected edges. Validate the edge list,
   implement the complete prox and dual feasibility checks, then add exact
   sweeps over connected fused components. Reuse the hybrid driver. Check
