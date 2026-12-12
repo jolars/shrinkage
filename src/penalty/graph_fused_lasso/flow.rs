@@ -1,4 +1,4 @@
-//! Iterative Dinic minimum cuts with floating or integer capacities.
+//! Iterative Dinic minimum cuts with integer capacities.
 
 #[derive(Clone, Debug)]
 struct Arc<T> {
@@ -16,7 +16,11 @@ pub(super) struct Flow<T> {
     path: Vec<usize>,
 }
 
-impl<T: Copy + Default + PartialOrd + std::ops::AddAssign + std::ops::SubAssign> Flow<T> {
+impl<T> Flow<T>
+where
+    T: Clone + Default + Ord,
+    for<'a> T: std::ops::AddAssign<&'a T> + std::ops::SubAssign<&'a T>,
+{
     pub(super) fn new() -> Self {
         Self {
             arcs: Vec::new(),
@@ -73,15 +77,16 @@ impl<T: Copy + Default + PartialOrd + std::ops::AddAssign + std::ops::SubAssign>
             let mut node = source;
             loop {
                 if node == sink {
-                    let mut amount = self.arcs[self.path[0]].capacity;
+                    let mut amount = &self.arcs[self.path[0]].capacity;
                     for &edge in &self.path[1..] {
-                        if self.arcs[edge].capacity < amount {
-                            amount = self.arcs[edge].capacity;
+                        if &self.arcs[edge].capacity < amount {
+                            amount = &self.arcs[edge].capacity;
                         }
                     }
+                    let amount = amount.clone();
                     for &edge in &self.path {
-                        self.arcs[edge].capacity -= amount;
-                        self.arcs[edge ^ 1].capacity += amount;
+                        self.arcs[edge].capacity -= &amount;
+                        self.arcs[edge ^ 1].capacity += &amount;
                     }
                     self.path.clear();
                     node = source;

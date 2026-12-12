@@ -439,6 +439,9 @@ dependencies = [
  "libm",
  "nalgebra",
  "nalgebra-sparse",
+ "num-bigint",
+ "num-rational",
+ "num-traits",
 ]
 
 [[package]]

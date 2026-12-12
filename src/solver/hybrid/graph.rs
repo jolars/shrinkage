@@ -101,19 +101,21 @@ impl Partition<GraphFusedLasso> for State {
             self.owner[j] = id;
             let block = &mut self.blocks[id];
             if block.members.is_empty() {
-                block.column.resize(residual.len(), 0.0);
-                block.column.fill(0.0);
                 block.value = value + 0.0;
             }
             block.members.push(j);
-            if !self.zeroed[j] {
-                matrix.column(j).scaled_add_to(1.0, &mut block.column);
-            }
         }
         for block in &mut self.blocks {
-            if !block.members.is_empty() {
-                block.curvature = self.weights.curvature(&block.column, iteration)?;
+            if block.members.is_empty() || block.members.iter().any(|&j| self.zeroed[j]) {
+                block.column = Vec::new();
+                continue;
             }
+            block.column.resize(residual.len(), 0.0);
+            block.column.fill(0.0);
+            for &j in &block.members {
+                matrix.column(j).scaled_add_to(1.0, &mut block.column);
+            }
+            block.curvature = self.weights.curvature(&block.column, iteration)?;
         }
         self.residual.copy_from_slice(residual);
         self.summarize();
@@ -186,12 +188,17 @@ impl Partition<GraphFusedLasso> for State {
                     for (left, &right) in moving.column.iter_mut().zip(&block.column) {
                         *left += right;
                     }
+                    block.column = Vec::new();
                     merged = true;
                 }
             }
             if merged {
                 moving.members.sort_unstable();
-                moving.curvature = self.weights.curvature(&moving.column, iteration)?;
+                if moving.members.iter().any(|&j| self.zeroed[j]) {
+                    moving.column = Vec::new();
+                } else {
+                    moving.curvature = self.weights.curvature(&moving.column, iteration)?;
+                }
             }
             self.blocks[id] = moving;
             notify_inner(
@@ -264,6 +271,49 @@ mod tests {
             .unwrap();
         assert_eq!(state.labels(), &[0, 1, 1]);
         assert_eq!(state.values(), [0.0, 2.0]);
+    }
+
+    #[test]
+    fn frozen_components_keep_labels_without_allocating_columns() {
+        let design = Matrix::from_rows(&[&[1.0, 2.0, 3.0, 4.0]]);
+        let matrix = LazyMatrix::from_column_parts(&design, None, None);
+        let penalty = GraphFusedLasso::new(4, 0.0, 1.0, vec![(0, 1, 0.5)]).unwrap();
+        let mut state = State::new(1, 4);
+        state.set_screened(&[false, true, true, false]);
+        state
+            .rebuild(&matrix, &[0.0; 4], &[0.0], &penalty, 0)
+            .unwrap();
+        assert_eq!(state.labels(), &[0, 0, 1, 2]);
+        for j in [0, 1, 2] {
+            assert_eq!(state.blocks[state.owner[j]].column.capacity(), 0);
+        }
+        assert_eq!(state.blocks[state.owner[3]].column, [4.0]);
+    }
+
+    #[test]
+    fn merging_into_a_frozen_component_releases_the_aggregate() {
+        let design = Matrix::from_rows(&[&[1.0, 0.0], &[0.0, 1.0]]);
+        let matrix = LazyMatrix::from_column_parts(&design, None, None);
+        let penalty = GraphFusedLasso::new(2, 0.0, 1.0, vec![(0, 1, 1.0)]).unwrap();
+        let mut state = State::new(2, 2);
+        state.set_screened(&[false, true]);
+        let mut beta = [1.0, 0.0];
+        let residual = [-1.0, 0.0];
+        state
+            .rebuild(&matrix, &beta, &residual, &penalty, 0)
+            .unwrap();
+        state
+            .sweep::<std::convert::Infallible>(&mut beta, &mut 0.0, false, &penalty, 0)
+            .unwrap();
+        assert_eq!(beta, [0.0, 0.0]);
+        assert_eq!(state.labels(), &[0, 0]);
+        assert_eq!(state.blocks[state.owner[0]].column.capacity(), 0);
+
+        state.set_screened(&[false, false]);
+        state
+            .rebuild(&matrix, &beta, &[0.0; 2], &penalty, 1)
+            .unwrap();
+        assert_eq!(state.blocks[state.owner[0]].column, [1.0, 1.0]);
     }
 
     #[test]

@@ -398,3 +398,104 @@ fn disconnected_components_keep_their_own_numerical_scale() {
     }
     close(&output[3..], &[0.75, 0.25], 1e-15);
 }
+
+#[test]
+fn graph_prox_preserves_mixed_scale_demands_and_crossing_shifts() {
+    let m = 2.0_f64.powi(54);
+    for (input, weights, expected) in [
+        ([m, -m, 1.0], [2.0 * m, 0.25], [0.125, 0.125, 0.75]),
+        ([4.0 * m, 1.0, -4.0 * m], [m, m], [3.0 * m, 1.0, -3.0 * m]),
+    ] {
+        let graph = GraphFusedLasso::new(3, 0.0, 1.0, vec![(0, 1, weights[0]), (1, 2, weights[1])])
+            .unwrap();
+        let mut output = [0.0; 3];
+        graph.prox(&input, 1.0, &mut output).unwrap();
+        assert_eq!(output, expected);
+    }
+}
+
+#[test]
+fn graph_prox_preserves_cancellation_when_the_sum_overflows() {
+    let a = 2.0_f64.powi(1022);
+    let edges = (0..7)
+        .flat_map(|i| (i + 1..7).map(move |j| (i, j, 3.0 * a)))
+        .collect();
+    let graph = GraphFusedLasso::new(7, 0.0, 1.0, edges).unwrap();
+    let mut output = [0.0; 7];
+    graph
+        .prox(
+            &[3.0 * a, 3.0 * a, -3.0 * a, -a, -a, -a, 1.0],
+            1.0,
+            &mut output,
+        )
+        .unwrap();
+    assert_eq!(output, [1.0 / 7.0; 7]);
+}
+
+#[test]
+fn graph_fixed_zeros_preserve_small_crossing_weights_and_ignore_fixed_inputs() {
+    for (l1, weight, parallel, input) in [
+        (1e16, 1.0, true, [0.0, 1e16 + 2.0]),
+        (1e307, 1e307, false, [f64::MAX, 1.0]),
+    ] {
+        let mut edges = vec![(0, 1, weight)];
+        if parallel {
+            edges.push((1, 0, weight));
+        }
+        let graph = GraphFusedLasso::new(2, l1, 1.0, edges).unwrap();
+        let mut output = [0.0; 2];
+        graph
+            .prox_zeroed(&input, &[true, false], 1.0, &mut output)
+            .unwrap();
+        assert_eq!(output, [0.0; 2]);
+    }
+}
+
+#[test]
+fn graph_dual_checks_use_the_evaluated_edge_capacities() {
+    let graph = GraphFusedLasso::new(2, 0.0, 0.1, vec![(0, 1, 0.7); 3]).unwrap();
+    assert!(graph.value(&[1.0, 0.0]).unwrap() < 0.21);
+    assert!(!graph.dual_feasible(&[0.21, -0.21], &[0.0; 2]).unwrap());
+    let unit = f64::from_bits(1);
+    let graph = GraphFusedLasso::new(2, 0.0, 0.6, vec![(0, 1, 2.0 * unit); 5]).unwrap();
+    assert!(
+        graph
+            .dual_feasible(&[5.0 * unit, -5.0 * unit], &[0.0; 2])
+            .unwrap()
+    );
+    assert!(
+        !graph
+            .dual_feasible(&[6.0 * unit, -6.0 * unit], &[0.0; 2])
+            .unwrap()
+    );
+}
+
+#[cfg(feature = "ndarray_v0_17")]
+#[test]
+fn gaussian_solvers_recover_the_mixed_scale_solution() {
+    use ndarray::{Array1, Array2};
+    use shrinkage::{
+        Gaussian, HybridCoordinateDescent, Normalization, Problem, ProximalGradient, Termination,
+    };
+
+    let m = 2.0_f64.powi(54);
+    let design = Array2::<f64>::eye(4);
+    let response = [m, -m, 1.0, 0.0];
+    let penalty = GraphFusedLasso::new(4, 0.0, 1.0, vec![(0, 1, m / 2.0), (1, 2, 0.0625)]).unwrap();
+    let problem = Problem::new(
+        &design,
+        Gaussian::new(&response).fit_intercept(false),
+        penalty,
+    )
+    .normalize(Normalization::None);
+    let pg = problem
+        .fit_with(&ProximalGradient::<Array1<f64>>::new().initial_step(4.0))
+        .unwrap();
+    assert_eq!(pg.termination(), Termination::Converged);
+    assert_eq!(pg.coefficients(), &[0.125, 0.125, 0.75, 0.0]);
+    let hybrid = problem
+        .fit_with(&HybridCoordinateDescent::<Array1<f64>>::new().working_sets(false))
+        .unwrap();
+    assert_eq!(hybrid.termination(), Termination::Converged);
+    assert_eq!(hybrid.coefficients(), pg.coefficients());
+}
