@@ -1,6 +1,9 @@
 //! Exact signed blocks and scalar restrictions of the averaged objective.
 
-use lazymatrix::{LazyMatrix, RawColumns};
+mod aggregate;
+
+use aggregate::Aggregate;
+use lazymatrix::{LazyMatrix, RawColumn, RawColumns};
 use num_rational::BigRational;
 use num_traits::{Signed, ToPrimitive, Zero};
 use std::cmp::Ordering;
@@ -13,12 +16,19 @@ use crate::{ClusteredLasso, FitError};
 use crate::{SolverObserver, StepKind};
 
 #[derive(Default)]
-pub(super) struct Block {
+pub(super) struct Block<C = Vec<f64>> {
     id: usize,
     pub(super) members: Vec<usize>,
     pub(super) value: f64,
-    pub(super) column: Vec<f64>,
+    pub(super) column: C,
     pub(super) curvature: f64,
+}
+
+#[cfg(test)]
+impl Block<Aggregate> {
+    pub(super) fn column<'a>(&'a self, buffer: &'a mut Vec<f64>, n: usize) -> &'a [f64] {
+        self.column.as_slice(buffer, n)
+    }
 }
 
 pub(super) struct BlockLevel {
@@ -316,7 +326,7 @@ fn scalar_root(
 }
 
 pub(super) struct State {
-    pub(super) blocks: Vec<Block>,
+    pub(super) blocks: Vec<Block<Aggregate>>,
     pub(super) labels: Vec<usize>,
     pub(super) residual: Vec<f64>,
     weights: Weights,
@@ -324,12 +334,23 @@ pub(super) struct State {
     order: Vec<usize>,
     sweep_order: Vec<usize>,
     knots: Vec<(f64, f64)>,
-    spare: Vec<Block>,
+    spare: Vec<Block<Aggregate>>,
+    sparse_design: bool,
+    aggregate_buffer: Vec<f64>,
     screened: Vec<bool>,
     visits: (usize, usize),
 }
 
 impl State {
+    #[cfg(test)]
+    pub(super) fn aggregate_capacity_bytes(&self) -> usize {
+        self.blocks
+            .iter()
+            .chain(&self.spare)
+            .map(|block| block.column.capacity_bytes())
+            .sum()
+    }
+
     pub(super) fn new(n: usize, p: usize) -> Self {
         Self {
             visits: (0, 0),
@@ -342,6 +363,8 @@ impl State {
             sweep_order: Vec::with_capacity(p),
             knots: Vec::with_capacity(p + 1),
             spare: Vec::new(),
+            sparse_design: false,
+            aggregate_buffer: Vec::new(),
             screened: vec![false; p],
         }
     }
@@ -381,8 +404,6 @@ impl State {
                 block.id = self.blocks.len();
                 block.value = value;
                 block.members.clear();
-                block.column.resize(residual.len(), 0.0);
-                block.column.fill(0.0);
                 self.positions[block.id] = self.blocks.len();
                 self.blocks.push(block);
             }
@@ -390,24 +411,35 @@ impl State {
             self.blocks[label].members.push(member);
             self.labels[member] = label;
         }
-        // Canonical feature order makes rebuild arithmetic independent of the
-        // previous sequence of crossings and aggregate additions.
-        for j in 0..coefficients.len() {
-            if self.screened.get(j).copied().unwrap_or(false) {
-                continue;
-            }
-            matrix
-                .column(j)
-                .scaled_add_to(1.0, &mut self.blocks[self.labels[j]].column);
-        }
+        let n = residual.len();
+        self.sparse_design =
+            (0..coefficients.len()).any(|j| matrix.column(j).raw().stored_len() < n);
         for block in &mut self.blocks {
-            block.curvature = self.weights.curvature(&block.column, iteration)?;
+            if self.sparse_design {
+                block.members.shrink_to(2 * block.members.len().max(8));
+            }
+            // Rebuilding in canonical feature order discards the arithmetic
+            // history of earlier crossings and merges.
+            let columns = block
+                .members
+                .iter()
+                .copied()
+                .filter(|&j| !self.screened.get(j).copied().unwrap_or(false))
+                .map(|j| matrix.column(j));
+            block.column.rebuild(columns, n, self.sparse_design);
+            block.curvature =
+                block
+                    .column
+                    .curvature(&self.weights, &mut self.aggregate_buffer, n, iteration)?;
         }
         for block in &mut self.spare {
             block.members.clear();
             // Retired large memberships must not accumulate across changing
             // partitions; small buffers remain useful for future singletons.
             block.members.shrink_to(8);
+            if self.sparse_design {
+                block.column = Aggregate::default();
+            }
         }
         self.residual.copy_from_slice(residual);
         Ok(())
@@ -462,9 +494,12 @@ impl State {
             }
             self.visits.0 += block.members.len();
             self.visits.1 += 1;
+            let column = block
+                .column
+                .as_slice(&mut self.aggregate_buffer, self.residual.len());
             let b = self
                 .weights
-                .linear(&block.column, &self.residual, block.value, iteration)?;
+                .linear(column, &self.residual, block.value, iteration)?;
             self.knots.clear();
             let mass = block.members.len() as f64;
             let mut inserted_zero = false;
@@ -496,7 +531,7 @@ impl State {
                 continue;
             }
             self.weights
-                .subtract(&block.column, &mut self.residual, delta, iteration)?;
+                .subtract(column, &mut self.residual, delta, iteration)?;
             for &j in &block.members {
                 coefficients[j] = value;
             }
@@ -549,12 +584,19 @@ impl State {
             }
             moved.members.extend_from_slice(&other.members);
             moved.members.sort_unstable();
-            for (a, b) in moved.column.iter_mut().zip(&other.column) {
-                *a += b;
-            }
-            moved.curvature = self.weights.curvature(&moved.column, iteration)?;
+            let n = self.residual.len();
+            moved
+                .column
+                .merge(&mut other.column, &mut self.aggregate_buffer, n);
+            moved.curvature =
+                moved
+                    .column
+                    .curvature(&self.weights, &mut self.aggregate_buffer, n, iteration)?;
             other.members.clear();
             other.members.shrink_to(8);
+            if self.sparse_design {
+                other.column = Aggregate::default();
+            }
             self.spare.push(other);
         }
         self.blocks.insert(position, moved);

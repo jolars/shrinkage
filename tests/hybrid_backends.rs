@@ -314,6 +314,90 @@ fn faer_borrowed_csc() {
     dense::verify_paths::<_, faer::Col<f64>>(&x);
 }
 
+#[cfg(feature = "faer_v0_24")]
+#[test]
+fn clustered_csc_matches_dense_and_materialized_normalization() {
+    use faer::sparse::{SparseColMat, Triplet};
+    use faer::{Col, Mat};
+    use shrinkage::{
+        Binomial, ClusteredLasso, Gaussian, HybridCoordinateDescent, Normalization, Problem,
+        Termination,
+    };
+
+    let (n, p) = (64, 4);
+    let triplets: Vec<_> = (0..p)
+        .flat_map(|j| {
+            (0..8).map(move |k| Triplet::new(8 * k + j + k % 2, j, 2.0 + j as f64 - k as f64))
+        })
+        .collect();
+    let csc = SparseColMat::<usize, f64>::try_new_from_triplets(n, p, &triplets).unwrap();
+    let mut dense = Mat::<f64>::zeros(n, p);
+    for Triplet { row, col, val } in triplets {
+        dense[(row, col)] = val;
+    }
+    let y: Vec<_> = (0..n)
+        .map(|i| {
+            0.3 + (0..p)
+                .map(|j| dense[(i, j)] * (j as f64 - 1.0))
+                .sum::<f64>()
+        })
+        .collect();
+    let probabilities: Vec<_> = y.iter().map(|&y| 1.0 / (1.0 + (-y / 5.0).exp())).collect();
+    let penalty = || ClusteredLasso::new(0.003, 0.003);
+    let solver = HybridCoordinateDescent::<Col<f64>>::new().tolerance(1e-10);
+    for fit_intercept in [false, true] {
+        for normalization in [
+            Normalization::None,
+            Normalization::Standardize,
+            Normalization::MinMax,
+        ] {
+            macro_rules! compare {
+                ($datafit:expr) => {{
+                    let datafit = $datafit.fit_intercept(fit_intercept);
+                    let fit = Problem::new(&csc, datafit, penalty())
+                        .normalize(normalization)
+                        .fit_with(&solver)
+                        .unwrap();
+                    let dense_fit = Problem::new(&dense, datafit, penalty())
+                        .normalize(normalization)
+                        .fit_with(&solver)
+                        .unwrap();
+                    let means = fit.preprocessing().centers();
+                    let scales = fit.preprocessing().scales();
+                    let normalize = |value, j| {
+                        (value - means.map_or(0.0, |v| v[j])) / scales.map_or(1.0, |s| s[j])
+                    };
+                    let explicit = Mat::from_fn(n, p, |i, j| normalize(dense[(i, j)], j));
+                    let explicit_fit = Problem::new(&explicit, datafit, penalty())
+                        .normalize(Normalization::None)
+                        .fit_with(&solver)
+                        .unwrap();
+                    for other in [&dense_fit, &explicit_fit] {
+                        assert_eq!(other.termination(), Termination::Converged);
+                        assert!((fit.objective() - other.objective()).abs() < 1e-10);
+                    }
+                    assert_eq!(fit.termination(), Termination::Converged);
+                    assert!(fit.coordinate_sweeps() > 0);
+
+                    let held_out = Mat::from_fn(3, p, |i, j| ((i * 3 + j) % 4) as f64 - 1.5);
+                    let normalized = Mat::from_fn(3, p, |i, j| normalize(held_out[(i, j)], j));
+                    let actual = fit.predict(&held_out).unwrap();
+                    for reference in [
+                        dense_fit.predict(&held_out).unwrap(),
+                        explicit_fit.predict(&normalized).unwrap(),
+                    ] {
+                        for (a, b) in actual.iter().zip(reference) {
+                            assert!((a - b).abs() < 2e-7, "{a} != {b}");
+                        }
+                    }
+                }};
+            }
+            compare!(Gaussian::new(&y));
+            compare!(Binomial::new(&probabilities));
+        }
+    }
+}
+
 #[cfg(feature = "nalgebra_v0_34")]
 #[test]
 fn nalgebra_dense() {

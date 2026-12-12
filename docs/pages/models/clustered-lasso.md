@@ -80,16 +80,16 @@ The supplied curvature is a positive seed, and accepted curvature can increase.
 
 Use `ProximalGradient::<Col<f64>>::new()` with the same problem for the proximal
 baseline. The penalty also composes with runtime PG through `RuntimeProblem`.
-The hybrid uses typed Gaussian or binomial problems and dense aggregate storage.
-Its result reports `pg_steps()`, `coordinate_sweeps()`, `diagnostic_checks()`,
+The hybrid uses typed Gaussian or binomial problems with dense or CSC input. Its
+result reports `pg_steps()`, `coordinate_sweeps()`, `diagnostic_checks()`,
 `backtracks()`, and the final objective, step, and mapping. Inspect termination:
 an iteration limit returns finite parameters without certifying convergence.
 
-Aggregate memory grows with the number of clusters. Each retained aggregate set
-uses approximately `8 * n * K` bytes, reaching the size of a dense design when
-every feature has its own block. PG transitions stage a second set, and buffers
-retain their high-water capacities. The solver does not construct a Gram matrix
-or an explicit pairwise graph.
+For dense input, each retained aggregate set uses approximately `8 * n * K`
+bytes for `K` clusters. For CSC input, storage grows with the number of stored
+matrix entries. Each sparse aggregate stores the common value introduced by
+centering and the aggregate values at stored rows. PG transitions stage a second
+aggregate set.
 
 The heap benchmark measured these peak solver allocations on 64-bit Linux with
 Rust 1.89.0. It excludes the caller's input arrays and includes setup, retained

@@ -1,0 +1,33 @@
+//! Complete Gaussian clustered-lasso fits of identical dense and CSC inputs.
+
+use std::{hint::black_box, time::Duration};
+
+use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
+
+#[path = "common/clustered_csc.rs"]
+mod sparse;
+
+fn benchmark_csc(c: &mut Criterion) {
+    let mut group = c.benchmark_group("clustered_lasso_csc");
+    group.sample_size(20);
+    group.warm_up_time(Duration::from_millis(500));
+    group.measurement_time(Duration::from_secs(2));
+    for (name, sparsity, fusion) in sparse::CASES {
+        let case = sparse::Case::new(sparsity, fusion);
+        let dense = case.fit(&case.dense);
+        let csc = case.fit(&case.csc);
+        case.check(&format!("{name}/dense"), &dense);
+        case.check(&format!("{name}/csc"), &csc);
+        assert!((dense.objective() - csc.objective()).abs() < 1e-9);
+        group.bench_function(BenchmarkId::new(name, "dense"), |b| {
+            b.iter(|| black_box(&case).fit(black_box(&case.dense)))
+        });
+        group.bench_function(BenchmarkId::new(name, "csc"), |b| {
+            b.iter(|| black_box(&case).fit(black_box(&case.csc)))
+        });
+    }
+    group.finish();
+}
+
+criterion_group!(benches, benchmark_csc);
+criterion_main!(benches);

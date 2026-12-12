@@ -45,6 +45,40 @@ whole paired comparison in one session. Complete preparation before timing.
 Avoid measuring debug builds, tracing observers, or a copied implementation of
 the suspected production kernel.
 
+## Clustered lasso on CSC input
+
+```sh
+devenv shell -- task bench:clustered:csc
+devenv shell -- task bench:clustered:heap
+```
+
+The CSC harness fits the same 4,096 by 128 Gaussian designs as dense and faer
+CSC matrices. Each fit starts from zero, uses population standardization and a
+free intercept, and runs with backtracking, screening disabled, and working sets
+disabled. The L1 strength is `0.01`. The two fusion strengths are `0.25 / p` and
+`1e-6 / p`. The timer includes preprocessing, aggregate rebuilds, coordinate
+sweeps, final diagnostics, and the returned fit. The harness constructs the
+input before timing and recomputes both the primal objective and the full
+proximal-gradient mapping from the dense design outside the timer. The DHAT
+harness measures peak live heap during the fit, excluding the input.
+
+The run used Rust 1.100.1, faer 0.24.4, and the `faer_v0_24` feature, pinned to
+one logical CPU of an AMD Ryzen 7 8700G. The same optimized harness compared the
+CSC fits at `6369ae1` with sparse aggregate storage. Times are medians with
+interquartile ranges over 40 Criterion samples per build in two paired runs.
+Each sample divides elapsed time by its number of completed fits.
+
+  | CSC case                   | Clusters | Baseline time (ms)      | Sparse time (ms)        | Baseline peak (MiB) | Sparse peak (MiB) |
+  | -------------------------- | -------: | ----------------------- | ----------------------- | ------------------: | ----------------: |
+  | 0.76% density, clustered   |       66 | 16.594 [16.579, 16.601] | 12.302 [12.300, 12.305] |               5.762 |             0.511 |
+  | 0.76% density, weak fusion |      128 | 22.085 [22.075, 22.095] | 16.464 [16.449, 16.488] |               8.294 |             0.489 |
+  | 10.04% density, clustered  |       15 | 6.482 [6.479, 6.485]    | 6.074 [6.072, 6.077]    |               4.279 |             1.110 |
+
+Both CSC builds took 5 proximal steps and 25 sweeps, 4 and 16, and 4 and 16,
+respectively. The independently computed mapping was at most `5.4e-12` on each
+case. Dense and CSC fits agreed within `1e-9` in objective value. The allocation
+counts rose from 485 to 824, 576 to 694, and 379 to 629.
+
 ## Overlapping group infinity
 
 ```sh

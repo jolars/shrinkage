@@ -725,10 +725,9 @@ accepted curvature. Unchanged sweeps never establish convergence.
 step size, termination reason, cluster labels and values, PG steps, coordinate
 sweeps, diagnostic checks, and backtracks. Finite budget exhaustion reports
 `IterationLimit`. Screening-enabled fits report an original-problem duality gap
-independently of the stopping criterion. Typed Gaussian problems use the dense
-hybrid; runtime proximal oracles support the penalty through PG and reject
-hybrid selection before preparation. Fusion screening and sparse-specific
-extensions remain later milestones.
+independently of the stopping criterion. Typed Gaussian and binomial problems
+support dense and CSC input. Runtime proximal oracles support the penalty
+through PG and reject hybrid selection before preparation.
 
 Dense aggregate storage is `O(nK + p + n)` per state. Staging retains both
 committed and candidate aggregates, with buffers kept at their high-water
@@ -740,6 +739,22 @@ labels and merged memberships. Full PG transitions cost `O(np + p log p)`
 including complete rebuilds. Native product adapters retain their existing
 normalization allocation behavior.
 
+For CSC input, each aggregate has a constant background
+`sum_{j in C} (-center_j / scale_j)`. Rebuilds traverse stored rows through
+LazyMatrix and sum their scaled corrections in feature order. Sparse aggregates
+store the resulting values at occupied rows alongside the background. A block
+uses a dense column when its stored entries would cost more than a dense column.
+Merges combine the logical values and recompute curvature, including overlaps
+between columns and the effect of centering.
+
+Each CSC partition uses `O(nnz + p + n)` storage. Active column capacities are
+bounded by the stored entries of their members, and retired columns release
+their storage. Gaussian curvature sums the squared stored values and the
+background contribution directly. Weighted curvature and coordinate updates
+expand each sparse aggregate into a reusable row buffer and use the same kernels
+as dense fits. PG refreshes the residual from the predictors before rebuilding
+the partition.
+
 Independent subgradient certificates and exhaustive ordered partitions verify
 the prox. Committed explicit-pair CVXPY/Clarabel fixtures include rank-deficient
 designs, zero-strength limits, and free intercepts; their duals independently
@@ -747,10 +762,10 @@ certify KKT conditions. Tests compare complete sweeps with rebuilding every
 scalar restriction, and cover required splits, signed zeros, crossings, merges,
 diagnostic independence, budgets, normalization, and native dense backends.
 `task bench:clustered` measures penalty operations and complete solves at
-matched accuracy on clustered and weakly fused data. `task bench:clustered:heap`
-checks warmed scratch reuse and measures both fused and nearly singleton
-aggregate storage. No timing or allocation claim excludes setup, rebuilds, or
-final checks unless explicitly labeled.
+matched accuracy on clustered and weakly fused data. `task bench:clustered:csc`
+times complete dense and CSC fits at matched accuracy.
+`task bench:clustered:heap` checks warmed scratch reuse and measures peak solver
+heap across both storage formats.
 
 ### Weighted chain fused lasso and segment sweeps
 
@@ -1078,13 +1093,12 @@ This representation never divides by a row weight. For an aggregate `a` at level
 minimizers; an all-zero weighted intercept with zero gradient remains fixed.
 
 The private quadratic datafit also supports proximal gradient.
-HybridCoordinateDescent inner solves reuse summaries, residuals, and dense
-aggregate buffers and start with a full PG transition. Every weight change
-refreshes curvatures, weighted column summaries, and the PG curvature policy.
-Merges recompute curvature from the combined aggregate, including cross terms.
-Gaussian kernels retain their unweighted arithmetic. Storage remains
-`O(nK + p + n)`, with committed and staged aggregates retaining their high-water
-capacities.
+HybridCoordinateDescent inner solves reuse summaries, residuals, and aggregate
+buffers and start with a full PG transition. Every weight change refreshes
+curvatures, weighted column summaries, and the PG curvature policy. Merges
+recompute curvature from the combined aggregate, including cross terms. Gaussian
+kernels use unweighted arithmetic. Both the committed and staged partitions use
+their penalty's aggregate storage.
 
 The original-loss diagnostic step is fixed at the reciprocal of a guarded
 Frobenius bound for `X_aug' X_aug / (4n)`, including the intercept column when

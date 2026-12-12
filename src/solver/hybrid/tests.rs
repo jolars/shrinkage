@@ -48,13 +48,15 @@ fn assert_state(state: &State, x: &[Vec<f64>], y: &[f64], beta: &[f64]) {
         close(actual, expected);
     }
     let mut fit = vec![0.0; x.len()];
+    let mut buffer = Vec::new();
     for block in &state.blocks {
         assert!(block.members.windows(2).all(|pair| pair[0] < pair[1]));
         let column: Vec<_> = x
             .iter()
             .map(|row| block.members.iter().map(|&j| row[j]).sum::<f64>())
             .collect();
-        for ((actual, &expected), predicted) in block.column.iter().zip(&column).zip(&mut fit) {
+        let aggregate = block.column(&mut buffer, x.len());
+        for ((actual, &expected), predicted) in aggregate.iter().zip(&column).zip(&mut fit) {
             close(*actual, expected);
             *predicted += actual * block.value;
         }
@@ -369,20 +371,24 @@ fn a_moving_zero_block_merges_and_recomputes_curvature_cross_terms() {
         .unwrap();
     assert_eq!(beta, [1.0, 1.0]);
     assert_eq!(state.blocks.len(), 1);
-    assert_eq!(state.blocks[0].column, [3.0]);
+    assert_eq!(state.blocks[0].column(&mut Vec::new(), 1), [3.0]);
     assert_eq!(state.blocks[0].curvature, 9.0);
     assert_state(&state, &[vec![1.0, 2.0]], &[3.0], &beta);
 }
 
 #[test]
 fn rebuilds_reuse_columns_and_invalidate_membership_even_at_equal_cluster_counts() {
-    let x = Matrix::from_rows(&[&[1.0, 2.0, 3.0], &[2.0, -1.0, 0.0]]);
+    let x = Matrix::from_rows(&[&[1.0, 2.0, 3.0], &[2.0, -1.0, 4.0]]);
     let matrix = LazyMatrix::from_column_parts(&x, None, None);
     let mut state = State::new(2, 3);
     state
         .rebuild(&matrix, &[1.0, 1.0, 2.0], &[0.0; 2], 0)
         .unwrap();
-    let mut addresses: Vec<_> = state.blocks.iter().map(|b| b.column.as_ptr()).collect();
+    let mut addresses: Vec<_> = state
+        .blocks
+        .iter()
+        .map(|b| b.column(&mut Vec::new(), 2).as_ptr())
+        .collect();
     addresses.sort();
     let fixed = (state.residual.as_ptr(), state.labels.as_ptr());
     state
@@ -391,13 +397,64 @@ fn rebuilds_reuse_columns_and_invalidate_membership_even_at_equal_cluster_counts
     assert_eq!(state.blocks.len(), 2);
     assert_eq!(state.blocks[0].members, [0]);
     assert_eq!(state.blocks[1].members, [1, 2]);
-    assert_eq!(state.blocks[0].column, [1.0, 2.0]);
-    assert_eq!(state.blocks[1].column, [5.0, -1.0]);
-    let mut rebuilt: Vec<_> = state.blocks.iter().map(|b| b.column.as_ptr()).collect();
+    assert_eq!(state.blocks[0].column(&mut Vec::new(), 2), [1.0, 2.0]);
+    assert_eq!(state.blocks[1].column(&mut Vec::new(), 2), [5.0, 3.0]);
+    let mut rebuilt: Vec<_> = state
+        .blocks
+        .iter()
+        .map(|b| b.column(&mut Vec::new(), 2).as_ptr())
+        .collect();
     rebuilt.sort();
     assert_eq!(addresses, rebuilt);
     assert_eq!(fixed, (state.residual.as_ptr(), state.labels.as_ptr()));
     assert_eq!(state.residual, [1.0; 2]);
+}
+
+#[test]
+fn sparse_rebuilds_bound_aggregate_capacity_and_refresh_residuals() {
+    let (n, p) = (512, 16);
+    let rows: Vec<_> = (0..n)
+        .map(|i| {
+            (0..p)
+                .map(|j| match i {
+                    0 => 2.0,
+                    i if i == 2 * j + 1 => -0.75,
+                    _ => 0.0,
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let x = Matrix::from_rows(&rows.iter().map(Vec::as_slice).collect::<Vec<_>>());
+    let centers: Vec<_> = (0..p).map(|j| (j + 1) as f64 / 256.0).collect();
+    let scales: Vec<_> = (0..p).map(|j| 1.0 + j as f64 / 16.0).collect();
+    let normalized: Vec<_> = rows
+        .iter()
+        .map(|row| (0..p).map(|j| (row[j] - centers[j]) / scales[j]).collect())
+        .collect();
+    let matrix = LazyMatrix::from_column_parts(&x, Some(centers), Some(scales));
+    let y: Vec<_> = (0..n).map(|i| (i % 7) as f64 - 2.0).collect();
+    let mut state = State::new(n, p);
+    for (iteration, groups) in [p, 1, 4, p].into_iter().enumerate() {
+        let mut beta: Vec<_> = (0..p).map(|j| (j % groups) as f64 / 4.0).collect();
+        let fresh = residual(&normalized, &y, &beta);
+        state.residual.fill(1e6);
+        state.rebuild(&matrix, &beta, &fresh, iteration).unwrap();
+        // Each stored entry contributes to a single aggregate in this state.
+        // Capacity may exceed the active support during buffer reuse.
+        assert!(state.aggregate_capacity_bytes() <= 2 * 2 * p * size_of::<(usize, f64)>());
+        assert_state(&state, &normalized, &y, &beta);
+        state
+            .sweep::<std::convert::Infallible>(
+                &mut beta,
+                &mut 0.0,
+                false,
+                &ClusteredLasso::new(0.0, 0.0001),
+                iteration,
+            )
+            .unwrap();
+        assert_state(&state, &normalized, &y, &beta);
+        assert!(state.aggregate_capacity_bytes() <= 2 * 2 * p * size_of::<(usize, f64)>());
+    }
 }
 
 #[test]

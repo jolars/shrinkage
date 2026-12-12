@@ -97,10 +97,10 @@ paths multiply the supplied rank weights by a scalar strength. Fusion, group,
 scaled, and masked penalties do not currently provide automatic paths.
 
 No solver forms a Gram matrix or materializes the normalized design by default.
-HybridCoordinateDescent solvers retain dense cluster aggregates, which can grow
-to the size of the dense design. Matrix backend requirements remain
-solver-specific; consult [installation](../../installation.md) and the [shared
-conventions](../../modeling.md).
+Hybrid solvers can retain cluster aggregates as large as the dense design. The
+clustered-lasso hybrid compresses these aggregates for CSC input. See
+[installation](../../installation.md) for matrix backend requirements and the
+[shared conventions](../../modeling.md) for preprocessing.
 
 API:
 [`shrinkage::Solver`](https://shrinkage.cc/packages/rust/reference/f80ebf14b213d3129f84bb1ccc4912d7d7123fed16e872d24da1a9f5ef741b0a),

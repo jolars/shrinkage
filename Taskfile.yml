@@ -140,9 +140,14 @@ tasks:
       - cargo bench --locked --no-default-features --features faer_v0_24 --bench clustered_lasso
 
   bench:clustered:heap:
-    desc: Measure clustered-lasso scratch reuse and dense aggregate storage
+    desc: Measure clustered-lasso scratch reuse and peak heap on dense and CSC input
     cmds:
       - cargo bench --locked --no-default-features --features faer_v0_24 --bench clustered_lasso_heap
+
+  bench:clustered:csc:
+    desc: Compare complete dense and CSC Gaussian clustered-lasso fits
+    cmds:
+      - cargo bench --locked --no-default-features --features faer_v0_24 --bench clustered_lasso_csc
 
   bench:chain:
     desc: Compare weighted chain proximal operations and complete hybrid fits

@@ -163,9 +163,10 @@ impl Default for HybridStep {
 /// Disable both restrictions for complete matrix sweeps.
 ///
 /// `V` is the backend's native vector, as for [`crate::ProximalGradient`].
-/// Aggregates use dense storage: `O(n * K + p + n)` for `K` clusters, retaining
-/// buffers at their high-water capacities. Staging a PG rebuild retains both
-/// old and candidate aggregates. No normalized design or Gram is formed.
+/// Dense aggregate storage takes `O(n * K + p + n)` for `K` clusters.
+/// Clustered lasso on CSC input uses `O(nnz + p + n)` storage per partition,
+/// including one row-sized buffer for sparse aggregates. A PG rebuild stages
+/// a candidate partition alongside the committed partition.
 ///
 /// ```
 /// # #[cfg(feature = "faer_v0_24")] {

@@ -183,7 +183,26 @@ pub(super) struct Weights {
     values: Vec<f64>,
 }
 
+pub(super) fn checked_curvature<E>(
+    curvature: f64,
+    nonzero: bool,
+    iteration: usize,
+) -> Result<f64, FitError<E>> {
+    let curvature = finite(curvature, "computing weighted cluster curvature", iteration)?;
+    if curvature == 0.0 && nonzero {
+        return Err(FitError::NumericalFailure {
+            operation: "computing cluster curvature without underflow",
+            iteration,
+        });
+    }
+    Ok(curvature)
+}
+
 impl Weights {
+    pub(super) fn unweighted(&self) -> bool {
+        self.values.is_empty()
+    }
+
     pub(super) fn set(&mut self, values: &[f64]) {
         self.values.clear();
         self.values.extend_from_slice(values);
@@ -233,14 +252,7 @@ impl Weights {
                     .any(|(&a, &w)| a != 0.0 && w != 0.0),
             )
         };
-        let q = finite(q, "computing weighted cluster curvature", iteration)?;
-        if q == 0.0 && nonzero {
-            return Err(FitError::NumericalFailure {
-                operation: "computing cluster curvature without underflow",
-                iteration,
-            });
-        }
-        Ok(q)
+        checked_curvature(q, nonzero, iteration)
     }
 
     pub(super) fn linear<E>(
