@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.4.0](https://github.com/jolars/shrinkage/compare/shrinkage-python-v0.3.1...shrinkage-python-v0.4.0) (2026-12-12)
+
+### Breaking changes
+
+- support `zarrs` 0.23 ([`9bc2f9b`](https://github.com/jolars/shrinkage/commit/9bc2f9b8a3ef1f48448bc0d35654594e38647e5b))
+
+### Features
+
+- support `zarrs` 0.23 ([`9bc2f9b`](https://github.com/jolars/shrinkage/commit/9bc2f9b8a3ef1f48448bc0d35654594e38647e5b))
+
 ## [0.3.1](https://github.com/jolars/shrinkage/compare/shrinkage-python-v0.3.0...shrinkage-python-v0.3.1) (2026-11-11)
 
 ### Bug Fixes

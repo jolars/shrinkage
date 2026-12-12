@@ -1810,7 +1810,7 @@ wheels = [
 
 [[package]]
 name = "shrinkage"
-version = "0.3.1"
+version = "0.4.0"
 source = { editable = "." }
 dependencies = [
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },

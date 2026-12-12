@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.5.0](https://github.com/jolars/shrinkage/compare/v0.4.0...v0.5.0) (2026-12-12)
+
+### Breaking changes
+
+- support `zarrs` 0.23 ([`9bc2f9b`](https://github.com/jolars/shrinkage/commit/9bc2f9b8a3ef1f48448bc0d35654594e38647e5b))
+
+### Features
+
+- support `zarrs` 0.23 ([`9bc2f9b`](https://github.com/jolars/shrinkage/commit/9bc2f9b8a3ef1f48448bc0d35654594e38647e5b))
+- **r:** add r package ([`3dd8522`](https://github.com/jolars/shrinkage/commit/3dd8522bc10a6e3a02353d454dced2b5977085c0))
+
+### Bug Fixes
+
+- **docs:** restore compatibility with Diplodocus 0.21 ([`3a5b8d4`](https://github.com/jolars/shrinkage/commit/3a5b8d48f6cabdb575c63eccca31e17abbc9a12f))
+
 ## [0.4.0](https://github.com/jolars/shrinkage/compare/v0.3.0...v0.4.0) (2026-11-10)
 
 ### Breaking changes
