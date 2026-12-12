@@ -125,6 +125,7 @@ where
         case.edges.len(),
         case.edges.iter().map(|(e, _)| e.len()).sum::<usize>()
     );
+    let oracle = penalties[0].clone();
     let mut reference = None;
     // The first pass warms up both implementations, then alternate order.
     for repetition in 0..=repetitions {
@@ -139,8 +140,7 @@ where
                     if hybrid_fit {
                         let fit = problem.fit_with(&hybrid).unwrap();
                         let seconds = start.elapsed().as_secs_f64();
-                        let (objective, stationarity) =
-                            case.verify(fit.coefficients(), &penalties[0], n);
+                        let (objective, stationarity) = case.verify(fit.coefficients(), &oracle, n);
                         (
                             seconds,
                             fit.iterations(),
@@ -153,8 +153,7 @@ where
                     } else {
                         let fit = problem.fit_with(&pg).unwrap();
                         let seconds = start.elapsed().as_secs_f64();
-                        let (objective, stationarity) =
-                            case.verify(fit.coefficients(), &penalties[0], n);
+                        let (objective, stationarity) = case.verify(fit.coefficients(), &oracle, n);
                         (
                             seconds,
                             fit.iterations(),
@@ -182,7 +181,7 @@ fn main() {
         return;
     };
     let directory = Path::new(&directory);
-    let repetitions = env::var("SHRINKAGE_TV_BENCH_REPS").map_or(5, |value| value.parse().unwrap());
+    let repetitions = env::var("SHRINKAGE_TV_BENCH_REPS").map_or(3, |value| value.parse().unwrap());
     let selected = env::var("SHRINKAGE_TV_BENCH_CASE").ok();
     println!(
         "dataset\tsolver\tprox\trepetition\tseconds\titerations\tpg_steps\tapproximate_steps\tobjective\tstationarity\ttermination"

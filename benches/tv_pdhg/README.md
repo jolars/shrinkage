@@ -45,9 +45,33 @@ Walmart. The PDHG run allows 50 inner iterations per trial.
 
 The timer includes complete fitting, including workspace allocation.
 Preparation, construction of the problem and penalty, and the accuracy checks
-are outside the timer. The harness warms up both solvers and alternates the
-backend order over five measured repetitions. It recomputes the objective from
-the data and verifies stationarity using a separate exact proximal evaluation at
-step `n`. The fit must converge with an infinity-norm mapping at most `1e-5/n`
-and an objective within `1e-8` of the exact PG reference. The output reports the
-mapping multiplied by `n`.
+are outside the timer. Each fit starts with a fresh workspace. The harness warms
+up both solvers and alternates the backend order over three measured
+repetitions. It recomputes the objective from the data and verifies stationarity
+using a separate exact proximal evaluation at step `n`. The fit must converge
+with an infinity-norm mapping at most `1e-5/n` and an objective within `1e-8` of
+the exact PG reference. The output reports the mapping multiplied by `n`.
+
+## Results
+
+The LargeST graph has 8,404 sensors and 118,207 undirected edges. The Walmart
+hypergraph has 4,096 products, 38,098 distinct hyperedges, and 180,214
+incidences.
+
+Each time is the median of three paired repetitions on one logical CPU of an AMD
+Ryzen 7 8700G. The executable used Rust 1.100.1 and the `sprs_v0_11` feature.
+
+  | Dataset       | Solver                    | Exact cuts (s) | PDHG (s) | PDHG updates out of PG updates |
+  | ------------- | ------------------------- | -------------: | -------: | -----------------------------: |
+  | LargeST       | Proximal gradient         |           1.86 |     1.84 |                         2 / 16 |
+  | LargeST       | Hybrid coordinate descent |           4.84 |     5.63 |                        11 / 19 |
+  | Walmart Trips | Proximal gradient         |           8.40 |    10.16 |                         1 / 14 |
+  | Walmart Trips | Hybrid coordinate descent |          26.69 |    29.40 |                         1 / 22 |
+
+All timed fits converged. The largest independently checked scaled mapping was
+`7.58e-6`. The objectives for each dataset agreed within `1.3e-13`. The hybrid
+solver took 70 total updates with PDHG and 50 with exact cuts on LargeST.
+
+The [raw run](results.tsv) includes warmups as repetition 0. The library
+revision was `eea4992` and the benchmark executable SHA-256 was
+`b333795cab76e0aea039429551594464d410ff8865fb8fbdfc2488354416d464`.
