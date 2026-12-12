@@ -750,10 +750,14 @@ between columns and the effect of centering.
 Each CSC partition uses `O(nnz + p + n)` storage. Active column capacities are
 bounded by the stored entries of their members, and retired columns release
 their storage. Gaussian curvature sums the squared stored values and the
-background contribution directly. Weighted curvature and coordinate updates
-expand each sparse aggregate into a reusable row buffer and use the same kernels
-as dense fits. PG refreshes the residual from the predictors before rebuilding
-the partition.
+background contribution directly. In Gaussian sweeps over sparse aggregates the
+residual is a dense base plus a scalar offset. A block move accounts for the
+aggregate background in the offset and corrects the residual at stored rows. The
+cached mean of the base gives the implicit rows' contribution to the linear
+term. An accepted PG transition refreshes the residual from the predictors and
+resets the offset. Dense updates materialize the offset, and a sparse move also
+uses a direct row update when encoding the change would lose precision. Weighted
+quadratic updates expand sparse aggregates into a reusable row buffer.
 
 Independent subgradient certificates and exhaustive ordered partitions verify
 the prox. Committed explicit-pair CVXPY/Clarabel fixtures include rank-deficient
@@ -1063,10 +1067,12 @@ negates both the background and the values at stored rows. The zero block stores
 only its membership. Staging a PG rebuild retains both committed and candidate
 partitions.
 
-A scalar restriction scans at most `O(p)` weights and `O(K)` knots. A sweep
-spends `O(nK)` on residual updates and `O(pK)` on scalar scans, with additional
-membership sorting, label maintenance, and curvature recomputation when blocks
-merge. Full PG rebuilds take `O(np + p log p)` time.
+A scalar restriction scans at most `O(p)` weights and `O(K)` knots. A dense
+sweep spends `O(nK)` on residual updates and `O(pK)` on scalar scans, with
+additional membership sorting, label maintenance, and curvature recomputation
+when blocks merge. Gaussian updates of sparse aggregates use the residual offset
+described for clustered lasso. Full PG rebuilds on dense input take
+`O(np + p log p)` time.
 
 Tests compare scalar updates with independent signed-interval enumeration and
 complete sweeps with rebuilding each restricted problem. Committed top-k

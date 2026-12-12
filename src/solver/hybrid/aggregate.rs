@@ -23,11 +23,27 @@ impl Default for Aggregate {
 }
 
 pub(super) struct Sparse {
-    background: f64,
-    entries: Vec<(usize, f64)>,
+    pub(super) background: f64,
+    pub(super) entries: Vec<(usize, f64)>,
+}
+
+pub(super) enum SweepColumn<'a> {
+    Dense(&'a [f64]),
+    Sparse(&'a Sparse),
 }
 
 impl Sparse {
+    pub(super) fn values(&self, n: usize) -> impl Iterator<Item = f64> + '_ {
+        let mut entries = self.entries.iter().peekable();
+        (0..n).map(move |row| match entries.peek() {
+            Some(&&(index, value)) if index == row => {
+                entries.next();
+                value
+            }
+            _ => self.background,
+        })
+    }
+
     fn materialize_into(&self, buffer: &mut Vec<f64>, n: usize) {
         buffer.resize(n, self.background);
         buffer.fill(self.background);
@@ -175,6 +191,18 @@ impl Aggregate {
                 column.materialize_into(buffer, n);
                 buffer
             }
+        }
+    }
+
+    pub(super) fn for_sweep<'a>(
+        &'a self,
+        weights: &Weights,
+        buffer: &'a mut Vec<f64>,
+        n: usize,
+    ) -> SweepColumn<'a> {
+        match self {
+            Self::Sparse(column) if weights.unweighted() => SweepColumn::Sparse(column),
+            _ => SweepColumn::Dense(self.as_slice(buffer, n)),
         }
     }
 

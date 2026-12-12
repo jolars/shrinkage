@@ -9,6 +9,7 @@ use super::Partition;
 use super::aggregate::{Aggregate, has_sparse_columns};
 use super::cluster::scalar_minimum;
 use super::quadratic::Weights;
+use super::residual::Residual;
 use crate::error::finite;
 use crate::solver::observer::notify_inner;
 use crate::{ChainFusedLasso, FitError};
@@ -29,7 +30,7 @@ struct Segment {
 pub(super) struct State {
     segments: Vec<Segment>,
     labels: Vec<usize>,
-    residual: Vec<f64>,
+    residual: Residual,
     weights: Weights,
     positions: Vec<usize>,
     sweep_order: Vec<usize>,
@@ -47,7 +48,7 @@ impl Partition<ChainFusedLasso> for State {
             visits: (0, 0),
             segments: Vec::new(),
             labels: vec![usize::MAX; p],
-            residual: vec![0.0; n],
+            residual: Residual::new(n),
             weights: Weights::default(),
             positions: vec![usize::MAX; p],
             sweep_order: Vec::with_capacity(p),
@@ -125,7 +126,7 @@ impl Partition<ChainFusedLasso> for State {
                 segment.column = Aggregate::default();
             }
         }
-        self.residual.copy_from_slice(residual);
+        self.residual.reset(residual);
         Ok(())
     }
 
@@ -156,12 +157,14 @@ impl Partition<ChainFusedLasso> for State {
             }
             self.visits.0 += segment.end - segment.start;
             self.visits.1 += 1;
-            let column = segment
-                .column
-                .as_slice(&mut self.aggregate_buffer, self.residual.len());
+            let column = segment.column.for_sweep(
+                &self.weights,
+                &mut self.aggregate_buffer,
+                self.residual.len(),
+            );
             let linear = self
-                .weights
-                .linear(column, &self.residual, segment.value, iteration)?;
+                .residual
+                .linear(&column, &self.weights, segment.value, iteration)?;
             self.knots.clear();
             self.knots
                 .push((0.0, penalty.l1() * (segment.end - segment.start) as f64));
@@ -191,8 +194,8 @@ impl Partition<ChainFusedLasso> for State {
             if delta == 0.0 {
                 continue;
             }
-            self.weights
-                .subtract(column, &mut self.residual, delta, iteration)?;
+            self.residual
+                .subtract(&column, &self.weights, delta, iteration)?;
             coefficients[segment.start..segment.end].fill(value);
             self.move_segment(index, value, iteration)?;
             notify_inner(
@@ -206,8 +209,8 @@ impl Partition<ChainFusedLasso> for State {
         }
         if fit_intercept {
             let previous = *intercept;
-            self.weights
-                .update_intercept(&mut self.residual, intercept, iteration)?;
+            self.residual
+                .update_intercept(&self.weights, intercept, iteration)?;
             if *intercept != previous {
                 notify_inner(
                     observer,

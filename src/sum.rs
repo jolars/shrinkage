@@ -1,6 +1,6 @@
 //! Compensated accumulation of floating-point terms.
 
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 pub(crate) struct CompensatedSum {
     sum: f64,
     correction: f64,

@@ -100,7 +100,7 @@ fn assert_state(
         end = segment.end;
     }
     assert_eq!(end, beta.len());
-    for (&a, b) in state
+    for (a, b) in state
         .residual
         .iter()
         .zip(residual(rows, y, beta, intercept))
@@ -334,7 +334,7 @@ fn zero_curvature_uses_weighted_medians_and_positive_curvature_never_rounds_to_z
         .sweep::<std::convert::Infallible>(&mut beta, &mut 0.0, false, &penalty, 2)
         .unwrap();
     assert_eq!(beta, [0.0; 4]);
-    assert_eq!(state.residual, [1.0, -1.0]);
+    assert_eq!(state.residual.iter().collect::<Vec<_>>(), [1.0, -1.0]);
     let tiny = Matrix::from_rows(&[&[1e-200]]);
     assert!(
         State::new(1, 1)
@@ -463,7 +463,7 @@ fn sparse_segment_rebuilds_bound_capacity_and_refresh_residuals() {
         let mut beta: Vec<_> = (0..p).map(|j| (j / width) as f64 / 4.0).collect();
         let mut intercept = 0.5;
         let fresh = residual(&normalized, &y, &beta, intercept);
-        state.residual.fill(1e6);
+        state.residual.reset(&vec![1e6; n]);
         state
             .rebuild(&matrix, &beta, &fresh, &penalty, iteration)
             .unwrap();
@@ -473,6 +473,7 @@ fn sparse_segment_rebuilds_bound_capacity_and_refresh_residuals() {
             .sweep::<std::convert::Infallible>(&mut beta, &mut intercept, true, &penalty, iteration)
             .unwrap();
         assert_state(&state, &normalized, &y, &beta, intercept, &penalty);
+        assert!(state.aggregate_buffer.is_empty());
         assert!(aggregate_bytes(&state) <= budget);
     }
 }

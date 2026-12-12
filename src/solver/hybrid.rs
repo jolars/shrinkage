@@ -9,6 +9,7 @@ mod hypergraph;
 mod irls;
 mod path;
 mod quadratic;
+mod residual;
 #[cfg(test)]
 mod screening_tests;
 mod segment;
@@ -168,7 +169,8 @@ impl Default for HybridStep {
 /// Clustered lasso, chain fused lasso, and SLOPE on CSC input use
 /// `O(nnz + p + n)` storage per partition, including one row-sized buffer for
 /// sparse aggregates. A PG rebuild stages a candidate alongside the committed
-/// partition.
+/// partition. Gaussian sweeps use a residual offset to update the implicit
+/// rows of sparse aggregates together.
 ///
 /// ```
 /// # #[cfg(feature = "faer_v0_24")] {

@@ -9,6 +9,7 @@ use super::Partition;
 use super::aggregate::{Aggregate, has_sparse_columns};
 use super::cluster::Sum;
 use super::quadratic::Weights;
+use super::residual::Residual;
 use crate::error::finite;
 use crate::solver::observer::notify_inner;
 use crate::{FitError, Slope};
@@ -27,7 +28,7 @@ pub(super) struct State {
     blocks: Vec<Block>,
     labels: Vec<usize>,
     signs: Vec<f64>,
-    residual: Vec<f64>,
+    residual: Residual,
     weights: Weights,
     positions: Vec<usize>,
     order: Vec<usize>,
@@ -107,7 +108,7 @@ impl Partition<Slope> for State {
             blocks: Vec::new(),
             labels: vec![usize::MAX; p],
             signs: vec![0.0; p],
-            residual: vec![0.0; n],
+            residual: Residual::new(n),
             weights: Weights::default(),
             positions: vec![usize::MAX; p],
             order: Vec::with_capacity(p),
@@ -193,7 +194,7 @@ impl Partition<Slope> for State {
                 block.column = Aggregate::default();
             }
         }
-        self.residual.copy_from_slice(residual);
+        self.residual.reset(residual);
         Ok(())
     }
 
@@ -222,12 +223,14 @@ impl Partition<Slope> for State {
             let block = &self.blocks[index];
             self.visits.0 += block.members.len();
             self.visits.1 += 1;
-            let column = block
-                .column
-                .as_slice(&mut self.aggregate_buffer, self.residual.len());
+            let column = block.column.for_sweep(
+                &self.weights,
+                &mut self.aggregate_buffer,
+                self.residual.len(),
+            );
             let linear = self
-                .weights
-                .linear(column, &self.residual, block.value, iteration)?;
+                .residual
+                .linear(&column, &self.weights, block.value, iteration)?;
             self.others.clear();
             self.others.extend(
                 self.blocks
@@ -250,8 +253,8 @@ impl Partition<Slope> for State {
             if delta == 0.0 {
                 continue;
             }
-            self.weights
-                .subtract(column, &mut self.residual, delta, iteration)?;
+            self.residual
+                .subtract(&column, &self.weights, delta, iteration)?;
             for &j in &block.members {
                 coefficients[j] = if value == 0.0 {
                     0.0
@@ -271,8 +274,8 @@ impl Partition<Slope> for State {
         }
         if fit_intercept {
             let previous = *intercept;
-            self.weights
-                .update_intercept(&mut self.residual, intercept, iteration)?;
+            self.residual
+                .update_intercept(&self.weights, intercept, iteration)?;
             if *intercept != previous {
                 notify_inner(
                     observer,

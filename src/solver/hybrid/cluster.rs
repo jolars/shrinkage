@@ -7,6 +7,7 @@ use std::cmp::Ordering;
 
 use super::aggregate::{Aggregate, has_sparse_columns};
 use super::quadratic::Weights;
+use super::residual::Residual;
 use crate::error::finite;
 use crate::solver::observer::notify_inner;
 pub(super) use crate::sum::CompensatedSum as Sum;
@@ -326,7 +327,7 @@ fn scalar_root(
 pub(super) struct State {
     pub(super) blocks: Vec<Block<Aggregate>>,
     pub(super) labels: Vec<usize>,
-    pub(super) residual: Vec<f64>,
+    pub(super) residual: Residual,
     weights: Weights,
     positions: Vec<usize>,
     order: Vec<usize>,
@@ -354,7 +355,7 @@ impl State {
             visits: (0, 0),
             blocks: Vec::new(),
             labels: vec![usize::MAX; p],
-            residual: vec![0.0; n],
+            residual: Residual::new(n),
             weights: Weights::default(),
             positions: vec![usize::MAX; p],
             order: Vec::with_capacity(p),
@@ -438,7 +439,7 @@ impl State {
                 block.column = Aggregate::default();
             }
         }
-        self.residual.copy_from_slice(residual);
+        self.residual.reset(residual);
         Ok(())
     }
 
@@ -491,12 +492,14 @@ impl State {
             }
             self.visits.0 += block.members.len();
             self.visits.1 += 1;
-            let column = block
-                .column
-                .as_slice(&mut self.aggregate_buffer, self.residual.len());
+            let column = block.column.for_sweep(
+                &self.weights,
+                &mut self.aggregate_buffer,
+                self.residual.len(),
+            );
             let b = self
-                .weights
-                .linear(column, &self.residual, block.value, iteration)?;
+                .residual
+                .linear(&column, &self.weights, block.value, iteration)?;
             self.knots.clear();
             let mass = block.members.len() as f64;
             let mut inserted_zero = false;
@@ -527,8 +530,8 @@ impl State {
             if delta == 0.0 {
                 continue;
             }
-            self.weights
-                .subtract(column, &mut self.residual, delta, iteration)?;
+            self.residual
+                .subtract(&column, &self.weights, delta, iteration)?;
             for &j in &block.members {
                 coefficients[j] = value;
             }
@@ -544,8 +547,8 @@ impl State {
         }
         if fit_intercept {
             let previous = *intercept;
-            self.weights
-                .update_intercept(&mut self.residual, intercept, iteration)?;
+            self.residual
+                .update_intercept(&self.weights, intercept, iteration)?;
             if *intercept != previous {
                 notify_inner(
                     observer,

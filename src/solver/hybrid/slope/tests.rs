@@ -170,7 +170,7 @@ fn assert_state(state: &State, rows: &[Vec<f64>], y: &[f64], beta: &[f64], inter
         .zip(prediction)
         .zip(residual(rows, y, beta, intercept))
     {
-        close(*actual, expected);
+        close(actual, expected);
         close(y - prediction, expected);
     }
 }
@@ -450,7 +450,7 @@ fn zero_curvature_projects_onto_flat_minima_and_does_not_reactivate_zeros() {
             .sweep::<std::convert::Infallible>(&mut beta, &mut 0.0, false, &penalty, 2)
             .unwrap();
         assert_eq!(beta, expected);
-        assert_eq!(state.residual, [1.0, -1.0]);
+        assert_eq!(state.residual.iter().collect::<Vec<_>>(), [1.0, -1.0]);
     }
     let tiny = Matrix::from_rows(&[&[1e-200]]);
     assert!(
@@ -492,7 +492,7 @@ fn opposite_signs_can_cancel_an_aggregate_without_zero_design_columns() {
         .sweep::<std::convert::Infallible>(&mut beta, &mut 0.0, false, &penalty, 1)
         .unwrap();
     assert_eq!(beta, [0.0; 3]);
-    assert_eq!(state.residual, y);
+    assert_eq!(state.residual.iter().collect::<Vec<_>>(), y);
     assert_state(&state, &rows, &y, &beta, 0.0);
 }
 
@@ -570,7 +570,7 @@ fn sparse_magnitude_blocks_bound_capacity_and_refresh_residuals() {
             .collect();
         let mut intercept = 0.5;
         let fresh = residual(&normalized, &y, &beta, intercept);
-        state.residual.fill(1e6);
+        state.residual.reset(&vec![1e6; n]);
         state
             .rebuild(&matrix, &beta, &fresh, &penalty, iteration)
             .unwrap();

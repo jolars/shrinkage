@@ -140,6 +140,33 @@ heap excludes the input matrices. Allocation counts rose from 545 to 916, 577 to
 from 8.32 to 0.58 MiB in the two low-density cases. The higher-density case
 increased from 7.40 to 10.79 MiB.
 
+## Sparse Gaussian hybrid sweeps
+
+The three CSC harnesses above also compare residual offsets against `d472a69`,
+which expanded a sparse aggregate into a row buffer for each coordinate. Input
+data, solver settings, and timing boundaries match the aggregate storage
+benchmarks. Both builds used Rust 1.100.1, faer 0.24.4, and the `faer_v0_24`
+feature on one logical CPU of an AMD Ryzen 7 8700G.
+
+Times are medians with interquartile ranges over 40 samples per build in two
+paired runs. Each fit used the same number of proximal steps and coordinate
+sweeps in both builds. The largest independently computed mapping was `4.9e-9`.
+
+  | Penalty           | CSC case                   | Baseline time (ms)      | Offset time (ms)        |
+  | ----------------- | -------------------------- | ----------------------- | ----------------------- |
+  | Clustered lasso   | 0.76% density, clustered   | 12.326 [12.322, 12.337] | 2.993 [2.989, 2.995]    |
+  | Clustered lasso   | 0.76% density, weak fusion | 16.514 [16.506, 16.521] | 3.260 [3.251, 3.270]    |
+  | Clustered lasso   | 10.04% density, clustered  | 6.098 [6.096, 6.101]    | 5.023 [5.021, 5.025]    |
+  | Chain fused lasso | 0.76% density, segmented   | 4.435 [4.434, 4.437]    | 1.754 [1.750, 1.760]    |
+  | Chain fused lasso | 0.76% density, weak fusion | 14.829 [14.825, 14.836] | 1.667 [1.666, 1.669]    |
+  | Chain fused lasso | 10.04% density, segmented  | 5.489 [5.483, 5.493]    | 5.472 [5.469, 5.475]    |
+  | SLOPE             | 0.76% density, tied        | 18.358 [18.352, 18.369] | 3.178 [3.176, 3.181]    |
+  | SLOPE             | 0.76% density, distinct    | 15.778 [15.767, 15.789] | 2.543 [2.542, 2.546]    |
+  | SLOPE             | 10.04% density, tied       | 21.514 [21.496, 21.534] | 11.362 [11.358, 11.369] |
+
+Peak live heap in the SLOPE heap benchmark fell by 64 KiB in each low-density
+case. The 10.04% density case used 2.13 MiB in both builds.
+
 ## Overlapping group infinity
 
 ```sh

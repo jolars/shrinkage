@@ -44,7 +44,7 @@ fn assert_state(state: &State, x: &[Vec<f64>], y: &[f64], beta: &[f64]) {
             .all(|blocks| blocks[0].value < blocks[1].value)
     );
     let expected_residual = residual(x, y, beta);
-    for (&actual, &expected) in state.residual.iter().zip(&expected_residual) {
+    for (actual, &expected) in state.residual.iter().zip(&expected_residual) {
         close(actual, expected);
     }
     let mut fit = vec![0.0; x.len()];
@@ -65,7 +65,7 @@ fn assert_state(state: &State, x: &[Vec<f64>], y: &[f64], beta: &[f64]) {
             column.iter().map(|a| a * a / x.len() as f64).sum(),
         );
     }
-    for ((&fitted, &r), &y) in fit.iter().zip(&state.residual).zip(y) {
+    for ((&fitted, r), &y) in fit.iter().zip(state.residual.iter()).zip(y) {
         close(y - fitted, r);
     }
 }
@@ -390,7 +390,7 @@ fn rebuilds_reuse_columns_and_invalidate_membership_even_at_equal_cluster_counts
         .map(|b| b.column(&mut Vec::new(), 2).as_ptr())
         .collect();
     addresses.sort();
-    let fixed = (state.residual.as_ptr(), state.labels.as_ptr());
+    let fixed = (state.residual.base().as_ptr(), state.labels.as_ptr());
     state
         .rebuild(&matrix, &[1.0, 2.0, 2.0], &[1.0; 2], 1)
         .unwrap();
@@ -406,8 +406,11 @@ fn rebuilds_reuse_columns_and_invalidate_membership_even_at_equal_cluster_counts
         .collect();
     rebuilt.sort();
     assert_eq!(addresses, rebuilt);
-    assert_eq!(fixed, (state.residual.as_ptr(), state.labels.as_ptr()));
-    assert_eq!(state.residual, [1.0; 2]);
+    assert_eq!(
+        fixed,
+        (state.residual.base().as_ptr(), state.labels.as_ptr())
+    );
+    assert_eq!(state.residual.iter().collect::<Vec<_>>(), [1.0; 2]);
 }
 
 #[test]
@@ -437,7 +440,7 @@ fn sparse_rebuilds_bound_aggregate_capacity_and_refresh_residuals() {
     for (iteration, groups) in [p, 1, 4, p].into_iter().enumerate() {
         let mut beta: Vec<_> = (0..p).map(|j| (j % groups) as f64 / 4.0).collect();
         let fresh = residual(&normalized, &y, &beta);
-        state.residual.fill(1e6);
+        state.residual.reset(&vec![1e6; n]);
         state.rebuild(&matrix, &beta, &fresh, iteration).unwrap();
         // Each stored entry contributes to a single aggregate in this state.
         // Capacity may exceed the active support during buffer reuse.
