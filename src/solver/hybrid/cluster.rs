@@ -103,6 +103,13 @@ impl super::Partition<ClusteredLasso> for State {
     }
 }
 
+fn validate_scalar(q: f64, b: f64, iteration: usize) -> Result<(), FitError> {
+    if !q.is_finite() || q < 0.0 || !b.is_finite() || (q == 0.0 && b != 0.0) {
+        return Err(numerical("forming a cluster scalar subproblem", iteration));
+    }
+    Ok(())
+}
+
 /// Minimize the original scalar restriction, retaining median intervals.
 pub(super) fn scalar_minimum(
     q: f64,
@@ -111,9 +118,7 @@ pub(super) fn scalar_minimum(
     knots: &mut Vec<(f64, f64)>,
     iteration: usize,
 ) -> Result<f64, FitError> {
-    if !q.is_finite() || q < 0.0 || !b.is_finite() || (q == 0.0 && b != 0.0) {
-        return Err(numerical("forming a cluster scalar subproblem", iteration));
-    }
+    validate_scalar(q, b, iteration)?;
     for &(knot, weight) in knots.iter() {
         finite(knot, "forming cluster knots", iteration)?;
         finite(weight, "forming cluster knot weights", iteration)?;
@@ -179,6 +184,70 @@ pub(super) fn scalar_minimum(
         "minimizing a cluster coordinate",
         iteration,
     )?)
+}
+
+/// Minimize a scalar restriction specified by its initial slope and full jumps.
+pub(super) fn scalar_minimum_with_jumps(
+    q: f64,
+    b: f64,
+    current: f64,
+    mut slope: Sum,
+    jumps: &[(f64, f64)],
+    iteration: usize,
+) -> Result<f64, FitError> {
+    validate_scalar(q, b, iteration)?;
+    slope.add(-b);
+    let initial = -slope.total();
+    let right_coefficients = jumps.chunk_by(|a, b| a.0 == b.0).map(|tied| {
+        for &(_, jump) in tied {
+            slope.add(jump);
+        }
+        (tied[0].0, -slope.total())
+    });
+    if q > 0.0 {
+        return scalar_root(q, initial, right_coefficients, iteration);
+    }
+    if jumps.is_empty() {
+        return Ok(current);
+    }
+    let mut right_coefficients = right_coefficients.peekable();
+    while let Some((point, right)) = right_coefficients.next() {
+        let right = finite(right, "checking a cluster knot derivative", iteration)?;
+        if right < 0.0 {
+            return Ok(point);
+        }
+        if right == 0.0 {
+            let upper = right_coefficients.peek().map_or(point, |&(next, _)| next);
+            return Ok(current.clamp(point, upper));
+        }
+    }
+    Err(numerical(
+        "locating a cluster minimizing interval",
+        iteration,
+    ))
+}
+
+fn scalar_root(
+    q: f64,
+    initial: f64,
+    right_coefficients: impl Iterator<Item = (f64, f64)>,
+    iteration: usize,
+) -> Result<f64, FitError> {
+    let checked = |value| finite(value, "checking a cluster knot derivative", iteration);
+    let root = |linear: f64| {
+        finite(linear / q, "minimizing a cluster coordinate", iteration).map_err(FitError::from)
+    };
+    let mut linear = checked(initial)?;
+    for (point, right) in right_coefficients {
+        if q.mul_add(point, -linear).is_sign_positive() {
+            return root(linear);
+        }
+        linear = checked(right)?;
+        if q.mul_add(point, -linear).is_sign_positive() {
+            return Ok(point);
+        }
+    }
+    root(linear)
 }
 
 pub(super) struct State {

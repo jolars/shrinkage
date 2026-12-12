@@ -508,7 +508,7 @@ columns densely.
   sweeps over connected fused components. Reuse the hybrid driver. Check
   small fits against independent references and verify agreement with the
   specialized weighted chain and uniform complete-graph solvers.
-- [ ] **Hypergraph total variation:** Add the weighted sum of coefficient ranges
+- [x] **Hypergraph total variation:** Add the weighted sum of coefficient ranges
   over hyperedges, with an optional L1 term. Use the research implementation
   to guide the prox, dual certificate, and reduced updates for blocks tied
   at hyperedge extrema. Check small fits against independent references and

@@ -1,15 +1,11 @@
 //! Exact dyadic capacities for recursive graph total variation cuts.
 
-use std::ops::{AddAssign, SubAssign};
-
 use num_bigint::BigInt;
-use num_rational::BigRational;
-use num_traits::{Signed, ToPrimitive};
 
 use crate::FitError;
-use crate::error::finite;
 
-use super::{Edge, binary, flow::Flow};
+use super::super::fusion::{Capacity, Dyadic, Flow, cut_scale, level, root};
+use super::Edge;
 
 #[derive(Clone, Debug)]
 pub(super) struct Workspace {
@@ -22,53 +18,6 @@ impl Default for Workspace {
         Self {
             small: Flow::new(),
             wide: Flow::new(),
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
-struct Dyadic {
-    mantissa: i128,
-    exponent: i32,
-}
-
-impl Dyadic {
-    fn product(value: f64, multiplier: f64) -> Self {
-        let (mantissa, exponent) = binary(value);
-        let (factor, factor_exponent) = binary(multiplier);
-        let product = mantissa * factor;
-        if product == 0 {
-            return Self {
-                mantissa: 0,
-                exponent: 0,
-            };
-        }
-        let zeros = product.trailing_zeros();
-        let magnitude = (product >> zeros) as i128;
-        Self {
-            mantissa: if value.is_sign_negative() {
-                -magnitude
-            } else {
-                magnitude
-            },
-            exponent: exponent + factor_exponent + zeros as i32,
-        }
-    }
-
-    fn width(self, unit: i32) -> u32 {
-        if self.mantissa == 0 {
-            0
-        } else {
-            u128::BITS - self.mantissa.unsigned_abs().leading_zeros()
-                + (self.exponent - unit) as u32
-        }
-    }
-
-    fn encode<T: From<i128> + std::ops::Shl<usize, Output = T>>(self, unit: i32) -> T {
-        if self.mantissa == 0 {
-            T::from(0)
-        } else {
-            T::from(self.mantissa) << (self.exponent - unit) as usize
         }
     }
 }
@@ -95,23 +44,12 @@ impl Workspace {
             .filter(|&&(i, j, _)| !fixed(i) || !fixed(j))
             .map(|&(i, j, mass)| (i, j, Dyadic::product(mass, step)))
             .collect();
-        let terms = || {
-            inputs
-                .iter()
-                .copied()
-                .chain([threshold])
-                .chain(edges.iter().map(|edge| edge.2))
-        };
-        let unit = terms()
-            .filter(|value| value.mantissa != 0)
-            .map(|value| value.exponent)
-            .min()
-            .unwrap_or(0);
-        let width = terms().map(|value| value.width(unit)).max().unwrap_or(0);
-        let count_bits = |count: usize| usize::BITS - count.leading_zeros();
-        // An adjusted input can include every edge mass. Terminal demands
-        // multiply that bound by the block size and subtract the block sum.
-        let bound = width + count_bits(edges.len()) + count_bits(input.len()) + 3;
+        let terms = inputs
+            .iter()
+            .copied()
+            .chain([threshold])
+            .chain(edges.iter().map(|edge| edge.2));
+        let (unit, fits_i128) = cut_scale(terms, input.len(), edges.len());
         let problem = Problem {
             inputs: &inputs,
             edges: &edges,
@@ -119,7 +57,7 @@ impl Workspace {
             zeroed,
             unit,
         };
-        if bound < i128::BITS {
+        if fits_i128 {
             problem.solve(&mut self.small, output)
         } else {
             problem.solve(&mut self.wide, output)
@@ -134,22 +72,6 @@ struct Problem<'a> {
     zeroed: &'a [bool],
     unit: i32,
 }
-
-trait Capacity:
-    Clone
-    + Default
-    + Ord
-    + Signed
-    + From<i128>
-    + Into<BigInt>
-    + std::ops::Shl<usize, Output = Self>
-    + for<'a> AddAssign<&'a Self>
-    + for<'a> SubAssign<&'a Self>
-{
-}
-
-impl Capacity for i128 {}
-impl Capacity for BigInt {}
 
 impl Problem<'_> {
     fn solve<T: Capacity>(&self, flow: &mut Flow<T>, output: &mut [f64]) -> Result<(), FitError> {
@@ -315,25 +237,4 @@ fn total_variation<T: Capacity>(
         components.push((low, low_edges));
     }
     Ok(())
-}
-
-fn root(parent: &mut [usize], mut j: usize) -> usize {
-    while parent[j] != j {
-        parent[j] = parent[parent[j]];
-        j = parent[j];
-    }
-    j
-}
-
-fn level(mut numerator: BigInt, size: usize, unit: i32) -> Result<f64, FitError> {
-    let mut denominator = BigInt::from(size);
-    if unit < 0 {
-        denominator <<= unit.unsigned_abs() as usize;
-    } else {
-        numerator <<= unit as usize;
-    }
-    let value = BigRational::new_raw(numerator, denominator)
-        .to_f64()
-        .unwrap_or(f64::NAN);
-    Ok(finite(value, "rounding a graph proximal level", 0)? + 0.0)
 }

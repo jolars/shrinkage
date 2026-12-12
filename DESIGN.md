@@ -8,9 +8,10 @@ regularization paths, lasso path screening, and dynamic Gap Safe zero screening
 for the three MVP penalties are implemented. Dense Gaussian clustered lasso also
 has a hybrid of full proximal-gradient steps and exact signed-cluster coordinate
 sweeps; weighted chain fused lasso and SLOPE share its driver with contiguous
-segment and signed magnitude-cluster sweeps. This hybrid also fits binomial
-models through weighted IRLS subproblems. All solver families expose warm-start
-paths for their supported compositions, with shared automatic deviance stopping.
+segment and signed magnitude-cluster sweeps. Graph fused lasso and hypergraph
+total variation use the same driver. The hybrid also fits binomial models
+through weighted IRLS subproblems. All solver families expose warm-start paths
+for their supported compositions, with shared automatic deviance stopping.
 Univariate Gaussian and binomial cross-validation fits whole paths per fold,
 selects candidates from held-out scores, and refits on all observations. This
 document records commitments and an implementation sequence; illustrative API
@@ -872,6 +873,40 @@ returned labels index signed optimization-scale values in order of each
 component's smallest feature index. Rust supports Gaussian and binomial fits,
 explicit warm-start paths, and cross-validation over explicit grids.
 
+### Weighted hypergraph total variation
+
+`HypergraphTotalVariation::new(nfeatures, l1, fusion, hyperedges)` adds L1 to
+the weighted sum of hyperedge ranges. A hyperedge pairs feature indices with a
+weight. The constructor sorts and deduplicates members. Singleton and
+zero-weight edges contribute zero. Repeated hyperedges add. Coefficients are on
+the optimization scale, and the intercept is free.
+
+The reference is the hypergraph TV derivation in `clustlasso-cd` revision
+`52f5604a55092c169f5f38c0cfb9d2f9e302bae5`.
+
+The proximal map extends the graph solver's exact integer threshold cuts. A
+range charges its weight when a cut splits its members. Splitting a range leaves
+a maximum term above the cut and a negative minimum term below it. The next cut
+balances the pooled level against the slopes of these one-sided terms. For
+fixed-zero inputs, grounding a hyperedge adds a maximum term over the free
+members on each of the reflected positive half-lines. Dual feasibility checks
+both signed correlation bounds against the L1 budget and the sum of the weights
+of crossing hyperedges. Pure total variation uses the standard zero certificate
+for fits.
+
+Hybrid sweeps join exactly tied minima and tied maxima in each positive-weight
+hyperedge. Each sweep holds membership fixed and computes the current range of
+the other coefficients for every incident edge. Moving the block pays the edge
+weight times the distance to that range. The next sweep refreshes membership
+after a move so a former extremal tie can split when it becomes interior. Labels
+index signed optimization-scale values in order of the smallest feature in each
+block. Blocks containing fixed zeros require no dense aggregate column.
+
+The Rust API supports Gaussian and binomial fits, explicit warm-start paths, and
+cross-validation over explicit grids. Independent epigraph fixtures and
+threshold-cut enumeration check the proximal map and dual constraints. The
+weighted-grid benchmark checks stationarity before comparing complete solves.
+
 ## 7. Specialized SLOPE support
 
 `Slope` implements the generic sorted L1 penalty with an exact proximal map. It
@@ -995,11 +1030,11 @@ sparse-specific optimization remain later milestones.
 ### Logistic hybrid IRLS
 
 Typed `Binomial` problems support the same `HybridCoordinateDescent<V>` and
-`HybridFit` as Gaussian problems for all three coupled penalties. The original
-objective is the averaged binomial negative log likelihood plus the complete
-penalty on optimization-scale coefficients. The intercept remains unpenalized,
-and predictions remain logits. Preprocessing is fitted once and reused
-throughout.
+`HybridFit` as Gaussian problems for the supported hybrid penalties. The
+original objective is the averaged binomial negative log likelihood plus the
+complete penalty on optimization-scale coefficients. The intercept remains
+unpenalized, and predictions remain logits. Preprocessing is fitted once and
+reused throughout.
 
 At each accepted outer point, the binomial gradient `g` and diagonal predictor
 Hessian `H` define the quadratic model
@@ -1045,9 +1080,9 @@ convergence. For separated data, a finite tolerance certifies approximate
 stationarity rather than existence of a finite exact optimum.
 
 Independent weighted row-scaling references validate the quadratic models,
-including zero weights and free intercepts. Logistic tests compare all three
-penalties with original-loss PG and independently recompute final objectives and
-mappings. They also cover damping, limits, normalization, and separated data.
+including zero weights and free intercepts. Logistic tests compare hybrid fits
+with original-loss PG and independently recompute final objectives and mappings.
+They also cover damping, limits, normalization, and separated data.
 `task bench:hybrid:irls` measures complete solves and bounded setup/rebuild
 work; `task bench:hybrid:irls:heap` checks allocation and peak-storage behavior
 across repeated quadratic models. Logistic paths retain both inner and outer
@@ -1253,7 +1288,8 @@ Gaussian sums over responses, and binomial includes fractional-response entropy.
 a `PathTermination` separate from model convergence.
 
 HybridCoordinateDescent paths return `PathFit<HybridFit, P>` for Gaussian and
-binomial datafits with all three hybrid penalties. Each path prepares the design
+binomial datafits with the supported hybrid penalties. Graph fused lasso and
+hypergraph total variation use explicit sequences. Each path prepares the design
 once, retains optimization-scale coefficients and intercepts, and reuses native
 products, partition buffers, and logistic IRLS buffers. Budgets and diagnostic
 counters reset per point. Screening restrictions reset, partitions rebuild for
@@ -1386,13 +1422,14 @@ benchmark command uses five timed repetitions per configuration.
 
 `HybridCoordinateDescent` and `ProximalGradient` enable zero screening by
 default for Gaussian and binomial losses with `ClusteredLasso`,
-`ChainFusedLasso`, and `Slope`. `.screening(false)` disables certificates and
-reductions. Optional `GapSafeDatafit`, `GapSafePenalty`, and `ScreeningDesign`
-capabilities preserve external components and runtime composition without
-additional solver bounds. `Box` forwards capabilities. Other wrappers,
-multivariate layouts, and product-only designs retain ordinary fitting. Working
-sets have independent controls. Fusion screening and screening in the separable
-`Irls` solver remain separate capabilities.
+`ChainFusedLasso`, `GraphFusedLasso`, `HypergraphTotalVariation`, and `Slope`.
+`.screening(false)` disables certificates and reductions. Optional
+`GapSafeDatafit`, `GapSafePenalty`, and `ScreeningDesign` capabilities preserve
+external components and runtime composition without additional solver bounds.
+`Box` forwards capabilities. Other wrappers, multivariate layouts, and
+product-only designs retain ordinary fitting. Working sets have independent
+controls. Fusion screening and screening in the separable `Irls` solver remain
+separate capabilities.
 
 Let $\theta$ be an observation-scale feasible dual point and
 $G = G(\beta_0,\beta,\theta)$ its original-problem gap. The dual has strong

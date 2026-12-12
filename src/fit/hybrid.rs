@@ -7,7 +7,8 @@ use crate::{FitError, HybridStep, Preprocessing, ProximalFit, StoppingCriterion,
 /// Cluster labels and values refer to optimization-scale coefficients.
 /// Clustered lasso orders blocks by value; chain fused lasso orders contiguous
 /// segments by feature and retains zero-weight edges as segment boundaries.
-/// Graph fused lasso orders connected components by their smallest feature index.
+/// Graph fused lasso and hypergraph total variation order connected components
+/// by their smallest feature index.
 /// SLOPE orders equal-magnitude blocks decreasingly and retains individual
 /// signs in [`Self::coefficient_signs`].
 /// Scaling can change equalities among the reported original-scale parameters.
@@ -140,7 +141,8 @@ impl HybridFit {
     /// Optimization-scale block values, with positive zeros.
     /// Clustered lasso returns strictly increasing values. Chain fused lasso
     /// returns signed segment values in feature order, which may repeat. Graph
-    /// fused lasso likewise returns signed values that may repeat. SLOPE
+    /// fused lasso and hypergraph total variation likewise return signed values
+    /// that may repeat. SLOPE
     /// returns strictly decreasing nonnegative magnitudes, with zero last when
     /// present. For SLOPE, coefficient `j` on the optimization scale equals
     /// `coefficient_signs()[j] * cluster_values()[cluster_labels()[j]]`. Equal

@@ -5,10 +5,11 @@ updates of coefficient blocks. Gaussian problems use the original quadratic
 loss. Binomial problems use weighted hybrid subproblems inside IRLS, with
 backtracking on the original objective.
 
-Three penalties are supported. Clustered lasso groups equal signed effects,
-chain fused lasso groups contiguous equal segments, and SLOPE groups equal
-magnitudes while retaining individual signs. PG transitions can split blocks and
-reactivate coordinates that block sweeps leave fixed.
+Clustered lasso groups equal signed effects. Chain fused lasso groups contiguous
+equal segments, and SLOPE groups equal magnitudes while retaining individual
+signs. Graph fused lasso links equal coefficients along edges. Hypergraph total
+variation links coefficients tied at a hyperedge minimum or maximum. PG
+transitions can split blocks and reactivate fixed coordinates.
 
 ## Fit clustered lasso
 
@@ -48,11 +49,12 @@ meanings and the returned diagnostics. The [SLOPE](../../models/slope.md) and
 [chain fused lasso](../../models/chain-fused-lasso.md) guides cover their block
 semantics.
 
-Typed Gaussian and binomial fits and paths are supported; runtime hybrid
-selection remains unavailable. Dense aggregates require $O(nK + p + n)$ storage
-for $K$ blocks. Rebuilds stage a second aggregate set, and buffers retain their
-high-water capacities. At one block per feature, each aggregate set approaches
-the size of a dense design, even when the input matrix is sparse.
+Typed Gaussian and binomial problems support single fits and paths. Supply
+explicit penalty grids for graph fused lasso and hypergraph total variation
+through the Rust API. Dense aggregates require $O(nK + p + n)$ storage for $K$
+stored blocks. Rebuilds stage a second aggregate set. At one stored block per
+feature, each aggregate set approaches the size of a dense design. Graph fused
+lasso and hypergraph total variation also store edge memberships.
 
 ## Working sets
 
@@ -69,18 +71,18 @@ logistic paths reuse both inner and outer IRLS buffers. See [regularization
 paths](../../modeling.md#regularization-paths) for automatic sequences and
 explicit independent strengths.
 
-Exact restrictions retain clustered-lasso interactions with omitted zeros, chain
-boundaries, and SLOPE rank weights. A heuristic exclusion never establishes a
-zero certificate. Only an unrestricted original-loss mapping accepts
-convergence.
+Exact restrictions retain interactions between free and fixed coefficients,
+including graph edges and hyperedges that touch fixed zeros. A heuristic
+exclusion never establishes a zero certificate. Only an unrestricted
+original-loss mapping accepts convergence.
 
 ## Dynamic zero screening
 
 Gap Safe zero screening is enabled by default for Gaussian and binomial fits
-with clustered lasso, chain fused lasso, and SLOPE. Set `.screening(false)` to
-compare with an unscreened solve. Screening fixes only certified zeros and
-preserves the complete penalty, including fusion edges touching removed zeros.
-Returned coefficients keep their original feature order and dimension.
+with the supported hybrid penalties. Set `.screening(false)` to compare with an
+unscreened solve. Screening fixes only certified zeros and preserves the
+complete penalty, including fusion edges touching removed zeros. Returned
+coefficients keep their original feature order and dimension.
 
 `dual_certificate()`, `dual_objective()`, and `duality_gap()` return optional
 original-problem diagnostics. `screening_diagnostics()` reports certificate

@@ -21,7 +21,8 @@ use lazymatrix::{ColumnStats, LazyMatrix, RawColumn, RawColumns};
 /// [`crate::Irls`] uses column access with [`crate::DiagonalHessianDatafit`] and
 /// [`crate::CoordinatePenalty`], returning [`crate::IrlsFit`] with full KKT checks.
 /// [`crate::HybridCoordinateDescent`] fits Gaussian [`crate::ClusteredLasso`],
-/// [`crate::ChainFusedLasso`], [`crate::GraphFusedLasso`], and [`crate::Slope`]
+/// [`crate::ChainFusedLasso`], [`crate::GraphFusedLasso`],
+/// [`crate::HypergraphTotalVariation`], and [`crate::Slope`]
 /// with dense aggregates,
 /// returning [`crate::HybridFit`] with full PG mapping checks.
 /// [`crate::MultivariateGaussian`] with [`crate::AxisPenalty`] uses the same

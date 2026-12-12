@@ -7,7 +7,7 @@ struct Arc<T> {
 }
 
 #[derive(Clone, Debug)]
-pub(super) struct Flow<T> {
+pub(in crate::penalty) struct Flow<T> {
     arcs: Vec<Arc<T>>,
     adjacency: Vec<Vec<usize>>,
     level: Vec<usize>,
@@ -21,7 +21,7 @@ where
     T: Clone + Default + Ord,
     for<'a> T: std::ops::AddAssign<&'a T> + std::ops::SubAssign<&'a T>,
 {
-    pub(super) fn new() -> Self {
+    pub(in crate::penalty) fn new() -> Self {
         Self {
             arcs: Vec::new(),
             adjacency: Vec::new(),
@@ -32,7 +32,7 @@ where
         }
     }
 
-    pub(super) fn reset(&mut self, n: usize) {
+    pub(in crate::penalty) fn reset(&mut self, n: usize) {
         self.arcs.clear();
         self.adjacency.resize_with(n, Vec::new);
         self.adjacency.iter_mut().for_each(Vec::clear);
@@ -40,7 +40,7 @@ where
         self.cursor.resize(n, 0);
     }
 
-    pub(super) fn edge(&mut self, from: usize, to: usize, capacity: T) {
+    pub(in crate::penalty) fn edge(&mut self, from: usize, to: usize, capacity: T) {
         let index = self.arcs.len();
         self.adjacency[from].push(index);
         self.adjacency[to].push(index + 1);
@@ -51,7 +51,36 @@ where
         });
     }
 
-    pub(super) fn cut(&mut self, source: usize, sink: usize) {
+    pub(in crate::penalty) fn pair(&mut self, i: usize, j: usize, capacity: T) {
+        self.edge(i, j, capacity.clone());
+        self.edge(j, i, capacity);
+    }
+
+    /// The minimum over the auxiliary sides pays one capacity for a split.
+    pub(in crate::penalty) fn range(
+        &mut self,
+        mut vertices: impl ExactSizeIterator<Item = usize>,
+        next_auxiliary: &mut usize,
+        capacity: T,
+    ) {
+        debug_assert!(vertices.len() >= 2);
+        if vertices.len() == 2 {
+            let i = vertices.next().unwrap();
+            let j = vertices.next().unwrap();
+            self.pair(i, j, capacity);
+            return;
+        }
+        let lower = *next_auxiliary;
+        let upper = lower + 1;
+        *next_auxiliary += 2;
+        for j in vertices {
+            self.edge(j, lower, capacity.clone());
+            self.edge(upper, j, capacity.clone());
+        }
+        self.edge(lower, upper, capacity);
+    }
+
+    pub(in crate::penalty) fn cut(&mut self, source: usize, sink: usize) {
         loop {
             self.level.fill(usize::MAX);
             self.level[source] = 0;
@@ -111,11 +140,11 @@ where
         }
     }
 
-    pub(super) fn reached(&self, node: usize) -> bool {
+    pub(in crate::penalty) fn reached(&self, node: usize) -> bool {
         self.level[node] != usize::MAX
     }
 
-    pub(super) fn saturated(&self, source: usize) -> bool {
+    pub(in crate::penalty) fn saturated(&self, source: usize) -> bool {
         self.adjacency[source]
             .iter()
             .all(|&edge| self.arcs[edge].capacity == T::default())

@@ -1,6 +1,5 @@
 //! Weighted undirected coefficient fusion.
 
-mod flow;
 mod tv;
 
 use std::cell::RefCell;
@@ -8,7 +7,7 @@ use std::cell::RefCell;
 use crate::error::{finite, invalid};
 use crate::{FitError, GapSafePenalty, Penalty, ProximalPenalty};
 
-use flow::Flow;
+use super::fusion::{Flow, checked_mass, cut_feasible, screen_zeros, validate_errors};
 
 type Edge = (usize, usize, f64);
 
@@ -33,17 +32,6 @@ pub struct GraphFusedLasso {
     incident: Vec<Vec<usize>>,
     proximal: RefCell<tv::Workspace>,
     dual_flow: RefCell<Flow<u128>>,
-}
-
-fn checked_mass(a: f64, b: f64) -> Result<f64, FitError> {
-    let mass = finite(a * b, "scaling a graph penalty weight", 0)?;
-    if a > 0.0 && b > 0.0 && mass == 0.0 {
-        return Err(FitError::NumericalFailure {
-            operation: "scaling a graph penalty weight without underflow",
-            iteration: 0,
-        });
-    }
-    Ok(mass)
 }
 
 impl GraphFusedLasso {
@@ -162,40 +150,6 @@ impl ProximalPenalty for GraphFusedLasso {
     }
 }
 
-// Encode binary64 terms on a common binary grid without first rounding a
-// subtraction. Overflow is clamped only for capacity bounds.
-fn binary(value: f64) -> (u128, i32) {
-    let bits = value.to_bits();
-    let exponent = ((bits >> 52) & 2047) as i32;
-    let fraction = bits & ((1 << 52) - 1);
-    if exponent == 0 {
-        (fraction.into(), -1074)
-    } else {
-        ((fraction | (1 << 52)).into(), exponent - 1075)
-    }
-}
-
-fn grid(mantissa: u128, exponent: i32, unit: i32, round_up: bool) -> u128 {
-    if mantissa == 0 {
-        return 0;
-    }
-    let shift = exponent - unit;
-    if shift >= 0 {
-        let shift = shift as u32;
-        return if shift < mantissa.leading_zeros() + 1 && shift < 128 {
-            mantissa << shift
-        } else {
-            u128::MAX
-        };
-    }
-    let shift = shift.unsigned_abs();
-    if shift >= 128 {
-        return u128::from(round_up);
-    }
-    let floor = mantissa >> shift;
-    floor + u128::from(round_up && (floor << shift) != mantissa)
-}
-
 impl GapSafePenalty for GraphFusedLasso {
     fn has_sparsity(&self) -> bool {
         self.l1 > 0.0
@@ -203,51 +157,19 @@ impl GapSafePenalty for GraphFusedLasso {
 
     fn dual_feasible(&self, correlations: &[f64], errors: &[f64]) -> Result<bool, FitError> {
         self.validate_input(correlations)?;
-        self.validate_errors(errors)?;
-        if errors.iter().any(|e| !e.is_finite()) {
-            return Ok(false);
-        }
-        let n = self.nfeatures;
-        let size_bits = usize::BITS - n.leading_zeros();
-        let (l1, l1_exp) = binary(self.l1);
-        let peak = correlations
-            .iter()
-            .chain(errors)
-            .map(|g| g.abs())
-            .fold(self.l1, f64::max);
-        let (mantissa, exponent) = binary(peak);
-        let unit = exponent + (128 - mantissa.leading_zeros()) as i32 + size_bits as i32 - 123;
-        let allowance = grid(l1, l1_exp, unit, false) as i128;
-        let mut flow = self.dual_flow.borrow_mut();
-        for sign in [-1.0, 1.0] {
-            flow.reset(n + 2);
-            let mut supply = 0;
-            for (j, (&g, &error)) in correlations.iter().zip(errors).enumerate() {
-                let signed = sign * g;
-                let (g, exp) = binary(signed);
-                let (error, error_exp) = binary(error);
-                let bound = grid(g, exp, unit, signed >= 0.0) as i128;
-                let demand = if signed < 0.0 { -bound } else { bound };
-                let demand = demand + grid(error, error_exp, unit, true) as i128 - allowance;
-                if demand > 0 {
-                    supply += demand as u128;
-                    flow.edge(n, j, demand as u128);
-                } else if demand < 0 {
-                    flow.edge(j, n + 1, demand.unsigned_abs());
+        validate_errors(self.nfeatures, errors)?;
+        Ok(cut_feasible(
+            correlations,
+            errors,
+            self.l1,
+            0,
+            &mut self.dual_flow.borrow_mut(),
+            |flow, grid| {
+                for &(i, j, mass) in &self.effective {
+                    flow.pair(i, j, grid.capacity(mass));
                 }
-            }
-            for &(i, j, mass) in &self.effective {
-                let (mantissa, exp) = binary(mass);
-                let capacity = grid(mantissa, exp, unit, false).min(supply);
-                flow.edge(i, j, capacity);
-                flow.edge(j, i, capacity);
-            }
-            flow.cut(n, n + 1);
-            if !flow.saturated(n) {
-                return Ok(false);
-            }
-        }
-        Ok(true)
+            },
+        ))
     }
 
     fn screen_zeros(
@@ -257,28 +179,13 @@ impl GapSafePenalty for GraphFusedLasso {
         zeroed: &mut [bool],
     ) -> Result<(), FitError> {
         self.validate_input(correlations)?;
-        self.validate_errors(errors)?;
+        validate_errors(self.nfeatures, errors)?;
         if zeroed.len() != self.nfeatures {
             return Err(invalid("graph zero mask length must match"));
         }
-        if self.l1 > 0.0 {
-            // A one-coordinate cut cannot certify a zero. The bound sums the
-            // maximum possible contribution of every incident subgradient.
-            let up = |value: f64| {
-                if value.is_finite() {
-                    f64::from_bits(value.to_bits() + 1)
-                } else {
-                    value
-                }
-            };
-            for (j, zero) in zeroed.iter_mut().enumerate() {
-                let mut bound = up(correlations[j].abs() + errors[j]);
-                for &edge in self.incident(j) {
-                    bound = up(bound + up(self.effective[edge].2));
-                }
-                *zero |= bound < self.l1;
-            }
-        }
+        screen_zeros(self.l1, correlations, errors, zeroed, |j| {
+            self.incident(j).iter().map(|&edge| self.effective[edge].2)
+        });
         Ok(())
     }
 
@@ -293,14 +200,5 @@ impl GapSafePenalty for GraphFusedLasso {
             return Err(invalid("graph zero mask length must match"));
         }
         self.prox_impl(input, zeroed, step, output)
-    }
-}
-
-impl GraphFusedLasso {
-    fn validate_errors(&self, errors: &[f64]) -> Result<(), FitError> {
-        if errors.len() != self.nfeatures || errors.iter().any(|&e| e.is_nan() || e < 0.0) {
-            return Err(invalid("expected nonnegative graph correlation errors"));
-        }
-        Ok(())
     }
 }

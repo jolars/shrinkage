@@ -3,6 +3,7 @@
 use super::working_set::{WorkingSetPolicy, Workspace as WorkingSet};
 mod cluster;
 mod graph;
+mod hypergraph;
 mod irls;
 mod path;
 mod quadratic;
@@ -26,8 +27,8 @@ use crate::screening::ScreeningWorkspace;
 use crate::solver::proximal::{NativeDesign, Solution as ProximalSolution};
 use crate::{
     BackendError, ChainFusedLasso, ClusteredLasso, DifferentiableDatafit, FitError, Gaussian,
-    GraphFusedLasso, HybridFit, Problem, ProximalDesign, ProximalVector, RuntimeProblem, Slope,
-    SmoothDatafit, Solver, StoppingCriterion, Termination,
+    GraphFusedLasso, HybridFit, HypergraphTotalVariation, Problem, ProximalDesign, ProximalVector,
+    RuntimeProblem, Slope, SmoothDatafit, Solver, StoppingCriterion, Termination,
 };
 
 /// A convex penalty supporting exact scalar updates along reduced-coordinate directions.
@@ -47,6 +48,15 @@ trait Partition<P>: Sized {
         penalty: &P,
         iteration: usize,
     ) -> Result<(), FitError<M::Error>>;
+    fn prepare_sweep<M: RawColumns<f64> + lazymatrix::MatrixErrorType>(
+        &mut self,
+        _matrix: &lazymatrix::LazyMatrix<M>,
+        _coefficients: &[f64],
+        _penalty: &P,
+        _iteration: usize,
+    ) -> Result<(), FitError<M::Error>> {
+        Ok(())
+    }
     #[cfg(test)]
     fn sweep<E>(
         &mut self,
@@ -91,6 +101,10 @@ impl ReducedCoordinatePenalty for GraphFusedLasso {
     type State = graph::State;
 }
 
+impl ReducedCoordinatePenalty for HypergraphTotalVariation {
+    type State = hypergraph::State;
+}
+
 impl ReducedCoordinatePenalty for Slope {
     type State = slope::State;
 }
@@ -122,7 +136,8 @@ impl Default for HybridStep {
 }
 
 /// Coordinate descent with periodic proximal-gradient steps for clustered
-/// lasso, chain and graph fused lasso, and SLOPE with Gaussian or logistic loss.
+/// lasso, chain and graph fused lasso, hypergraph total variation, and SLOPE
+/// with Gaussian or logistic loss.
 ///
 /// Begin with a PG transition on the working set, then alternate five cluster
 /// sweeps with one PG transition. PG can split zero and nonzero blocks; CD
@@ -130,7 +145,8 @@ impl Default for HybridStep {
 /// full-space PG mapping, including the intercept derivative, certifies
 /// convergence. Diagnostic calls never advance or alter the iteration.
 /// Chain blocks are contiguous segments, and graph blocks are connected
-/// components of equal coefficients. Zero-weight edges do not join blocks.
+/// components of equal coefficients. Hypergraph blocks link tied extrema.
+/// Zero-weight edges do not join blocks.
 /// SLOPE blocks group exact magnitudes while retaining individual signs. Its
 /// zero block stays fixed during sweeps and can reactivate through full PG.
 /// Binomial problems use IRLS with weighted hybrid inner solves and Armijo
@@ -404,6 +420,39 @@ where
     }
 }
 
+impl<M, V> Solver<Problem<&M, Gaussian<'_>, HypergraphTotalVariation>>
+    for HybridCoordinateDescent<V>
+where
+    M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<V> + MatTransposeVecInto<V> + ?Sized,
+    V: ProximalVector,
+{
+    type Fit = HybridFit;
+    type Error = FitError<M::Error>;
+
+    fn solve(
+        &self,
+        problem: &Problem<&M, Gaussian<'_>, HypergraphTotalVariation>,
+    ) -> Result<HybridFit, Self::Error> {
+        solve(problem, self)
+    }
+}
+
+impl<M, V> ObservedSolver<Problem<&M, Gaussian<'_>, HypergraphTotalVariation>>
+    for HybridCoordinateDescent<V>
+where
+    M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<V> + MatTransposeVecInto<V> + ?Sized,
+    V: ProximalVector,
+{
+    fn solve_from_with_observer<O: SolverObserver + ?Sized>(
+        &self,
+        problem: &Problem<&M, Gaussian<'_>, HypergraphTotalVariation>,
+        initial: Option<crate::InitialPoint<'_>>,
+        observer: &mut O,
+    ) -> Result<HybridFit, Self::Error> {
+        solve_observed(problem, self, initial, observer)
+    }
+}
+
 impl<M, V> Solver<Problem<&M, Gaussian<'_>, Slope>> for HybridCoordinateDescent<V>
 where
     M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<V> + MatTransposeVecInto<V> + ?Sized,
@@ -504,7 +553,7 @@ impl<V> Solver<RuntimeProblem<'_>> for HybridCoordinateDescent<V> {
         Err(unsupported(
             "HybridCoordinateDescent",
             "erased proximal oracles do not expose cluster or segment columns",
-            "use a typed Gaussian or Binomial problem with ClusteredLasso, ChainFusedLasso, GraphFusedLasso, or Slope, or runtime ProximalGradient",
+            "use a typed Gaussian or Binomial problem with ClusteredLasso, ChainFusedLasso, GraphFusedLasso, HypergraphTotalVariation, or Slope, or runtime ProximalGradient",
         ))
     }
 }
@@ -1153,6 +1202,8 @@ where
                 StepKind::ProximalGradient,
             );
         } else {
+            work.state
+                .prepare_sweep(design.matrix(), &work.coefficients, penalty, iteration)?;
             work.state.sweep_observed(
                 &mut work.coefficients,
                 &mut work.intercept,

@@ -232,3 +232,8 @@ required-features = ["faer_v0_24"]
 name = "graph_fused_lasso"
 harness = false
 required-features = ["ndarray_v0_17"]
+
+[[bench]]
+name = "hypergraph_total_variation"
+harness = false
+required-features = ["ndarray_v0_17"]

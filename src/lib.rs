@@ -120,8 +120,8 @@ pub use path::{
 };
 pub use penalty::{
     AxisPenalty, ChainFusedLasso, ClusteredLasso, CoordinatePenalty, DisjointGroups, ElasticNet,
-    GraphFusedLasso, GroupLasso, L1, Masked, Penalty, PenaltyAxis, ProximalPenalty,
-    RestrictedProximalPenalty, Ridge, Scaled, Slope, UncoveredPolicy,
+    GraphFusedLasso, GroupLasso, HypergraphTotalVariation, L1, Masked, Penalty, PenaltyAxis,
+    ProximalPenalty, RestrictedProximalPenalty, Ridge, Scaled, Slope, UncoveredPolicy,
 };
 pub use problem::{
     MatrixDesign, Problem, RuntimeDesign, RuntimeMultivariateProblem, RuntimePathProblem,
