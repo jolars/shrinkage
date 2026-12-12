@@ -5,6 +5,7 @@ mod tv;
 use std::cell::RefCell;
 
 use crate::error::{finite, invalid};
+use crate::sum::CompensatedSum;
 use crate::{FitError, GapSafePenalty, Penalty, ProximalPenalty};
 
 use super::fusion::{Flow, checked_mass, cut_feasible, screen_zeros, validate_errors};
@@ -153,7 +154,10 @@ impl Penalty for HypergraphTotalVariation {
 
     fn value(&self, beta: &[f64]) -> Result<f64, FitError> {
         self.validate_input(beta)?;
-        let mut value = beta.iter().map(|b| self.l1 * b.abs()).sum::<f64>();
+        let mut value = CompensatedSum::default();
+        for b in beta {
+            value.add(self.l1 * b.abs());
+        }
         for (members, mass) in self.effective() {
             let first = beta[members[0]];
             let (lo, hi) = members[1..]
@@ -161,13 +165,17 @@ impl Penalty for HypergraphTotalVariation {
                 .map(|&j| beta[j])
                 .fold((first, first), |(lo, hi), b| (lo.min(b), hi.max(b)));
             let width = hi - lo;
-            value += if width.is_finite() {
+            value.add(if width.is_finite() {
                 width * mass
             } else {
                 hi * mass - lo * mass
-            };
+            });
         }
-        Ok(finite(value, "computing the hypergraph penalty", 0)?)
+        Ok(finite(
+            value.total(),
+            "computing the hypergraph penalty",
+            0,
+        )?)
     }
 }
 

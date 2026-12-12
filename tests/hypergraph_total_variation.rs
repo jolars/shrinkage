@@ -559,3 +559,40 @@ fn sparse_csc_matches_the_normalized_gaussian_reference() {
         1e-5,
     );
 }
+
+#[test]
+fn penalty_retains_small_repeated_edge_costs() {
+    let edge = (vec![0, 1, 2], 2.0_f64.powi(-53));
+    let penalty = HypergraphTotalVariation::new(3, 1.0, 1.0, vec![edge; 16_384]).unwrap();
+    assert_eq!(
+        penalty.value(&[1.0, 0.0, 0.0]).unwrap(),
+        1.0 + 2.0_f64.powi(-39)
+    );
+}
+
+#[cfg(feature = "ndarray_v0_17")]
+#[test]
+fn screening_with_small_repeated_edges_accepts_an_optimal_warm_start() {
+    use ndarray::{Array1, array};
+    use shrinkage::{
+        Gaussian, HybridCoordinateDescent, InitialPoint, Normalization, Problem, SolverStep,
+        Termination,
+    };
+    let x = array![[1.0, 0.0, 0.0]];
+    let y = [2.0 + 2.0_f64.powi(-39)];
+    let edge = (vec![0, 1, 2], 2.0_f64.powi(-53));
+    let penalty = HypergraphTotalVariation::new(3, 1.0, 1.0, vec![edge; 16_384]).unwrap();
+    let problem = Problem::new(&x, Gaussian::new(&y).fit_intercept(false), penalty)
+        .normalize(Normalization::None);
+    let initial = InitialPoint {
+        coefficients: &[1.0, 0.0, 0.0],
+        intercept: 0.0,
+    };
+    let solver = HybridCoordinateDescent::<Array1<f64>>::new();
+    let fit = problem
+        .fit_from_with_observer(&solver, initial, &mut |_: SolverStep<'_>| {})
+        .unwrap();
+    assert_eq!(fit.termination(), Termination::Converged);
+    assert_eq!(fit.iterations(), 0);
+    assert!(fit.dual_certificate().is_some());
+}

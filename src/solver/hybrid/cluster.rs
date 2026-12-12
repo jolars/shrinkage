@@ -1,10 +1,13 @@
 //! Exact signed blocks and scalar restrictions of the averaged objective.
 
 use lazymatrix::{LazyMatrix, RawColumns};
+use num_rational::BigRational;
+use num_traits::{Signed, ToPrimitive, Zero};
 
 use super::quadratic::Weights;
 use crate::error::finite;
 use crate::solver::observer::notify_inner;
+pub(super) use crate::sum::CompensatedSum as Sum;
 use crate::{ClusteredLasso, FitError};
 use crate::{SolverObserver, StepKind};
 
@@ -15,28 +18,6 @@ pub(super) struct Block {
     pub(super) value: f64,
     pub(super) column: Vec<f64>,
     pub(super) curvature: f64,
-}
-
-#[derive(Default)]
-pub(super) struct Sum {
-    sum: f64,
-    correction: f64,
-}
-
-impl Sum {
-    pub(super) fn add(&mut self, value: f64) {
-        let next = self.sum + value;
-        self.correction += if self.sum.abs() >= value.abs() {
-            (self.sum - next) + value
-        } else {
-            (value - next) + self.sum
-        };
-        self.sum = next;
-    }
-
-    pub(super) fn total(&self) -> f64 {
-        self.sum + self.correction
-    }
 }
 
 fn numerical<E>(operation: &'static str, iteration: usize) -> FitError<E> {
@@ -186,16 +167,28 @@ pub(super) fn scalar_minimum(
     )?)
 }
 
-/// Minimize a scalar restriction specified by its initial slope and full jumps.
+/// Minimize a quadratic plus the weighted distances to intervals.
+/// Each pair of consecutive jumps holds the two endpoints of one interval
+/// and its weight. A zero-width interval represents an absolute deviation.
 pub(super) fn scalar_minimum_with_jumps(
     q: f64,
     b: f64,
     current: f64,
-    mut slope: Sum,
-    jumps: &[(f64, f64)],
+    jumps: &mut [(f64, f64)],
     iteration: usize,
 ) -> Result<f64, FitError> {
     validate_scalar(q, b, iteration)?;
+    let mut slope = Sum::default();
+    for interval in jumps.chunks_exact(2) {
+        slope.add(-interval[0].1);
+    }
+    // Both extreme slopes are bounded by the sum of the weights plus |b|.
+    // Accumulate exactly when that bound cannot be kept below binary64's limit.
+    let bound = slope.total().abs() + b.abs();
+    if !bound.is_finite() || bound == f64::MAX {
+        return wide_scalar_minimum(q, b, current, jumps, iteration);
+    }
+    jumps.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
     slope.add(-b);
     let initial = -slope.total();
     let right_coefficients = jumps.chunk_by(|a, b| a.0 == b.0).map(|tied| {
@@ -225,6 +218,50 @@ pub(super) fn scalar_minimum_with_jumps(
         "locating a cluster minimizing interval",
         iteration,
     ))
+}
+
+fn wide_scalar_minimum(
+    q: f64,
+    b: f64,
+    current: f64,
+    jumps: &mut [(f64, f64)],
+    iteration: usize,
+) -> Result<f64, FitError> {
+    let rational = |value| BigRational::from_float(value).expect("finite scalar restriction");
+    let mut slope = -rational(b);
+    for interval in jumps.chunks_exact(2) {
+        slope -= rational(interval[0].1);
+    }
+    let curvature = rational(q);
+    let root = |slope: BigRational| {
+        let value = (-slope / &curvature).to_f64().unwrap_or(f64::NAN);
+        Ok(finite(value, "minimizing a cluster coordinate", iteration)?)
+    };
+
+    jumps.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+    let mut knots = jumps.chunk_by(|a, b| a.0 == b.0).peekable();
+    while let Some(tied) = knots.next() {
+        let point = tied[0].0;
+        let quadratic = &curvature * rational(point);
+        if q > 0.0 && quadratic >= -&slope {
+            return root(slope);
+        }
+        for &(_, weight) in tied {
+            slope += rational(weight);
+        }
+        let derivative = quadratic + &slope;
+        if derivative.is_positive() || (q > 0.0 && derivative.is_zero()) {
+            return Ok(point);
+        }
+        if derivative.is_zero() {
+            let upper = knots.peek().map_or(point, |next| next[0].0);
+            return Ok(current.clamp(point, upper));
+        }
+    }
+    if q == 0.0 {
+        return Ok(current);
+    }
+    root(slope)
 }
 
 fn scalar_root(

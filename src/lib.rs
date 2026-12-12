@@ -96,6 +96,7 @@ pub mod penalty;
 pub mod problem;
 pub mod screening;
 pub mod solver;
+mod sum;
 
 pub use cross_validation::{
     CrossValidation, CrossValidationDatafit, CrossValidationError, CrossValidationFit,

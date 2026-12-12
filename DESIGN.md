@@ -896,11 +896,14 @@ for fits.
 
 Hybrid sweeps join exactly tied minima and tied maxima in each positive-weight
 hyperedge. Each sweep holds membership fixed and computes the current range of
-the other coefficients for every incident edge. Moving the block pays the edge
-weight times the distance to that range. The next sweep refreshes membership
-after a move so a former extremal tie can split when it becomes interior. Labels
-index signed optimization-scale values in order of the smallest feature in each
-block. Blocks containing fixed zeros require no dense aggregate column.
+the other coefficients for every incident edge. An ordered set maintains those
+extrema as block values move. Moving the block pays the edge weight times the
+distance to that range. The solver uses exact slope arithmetic when the weighted
+slope bound exceeds the floating-point range. The next sweep refreshes
+membership after a move so a former extremal tie can split when it becomes
+interior. Labels index signed optimization-scale values in order of the smallest
+feature in each block. Blocks containing fixed zeros require no dense aggregate
+column.
 
 The Rust API supports Gaussian and binomial fits, explicit warm-start paths, and
 cross-validation over explicit grids. Independent epigraph fixtures and

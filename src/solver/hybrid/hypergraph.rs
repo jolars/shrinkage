@@ -1,10 +1,11 @@
 //! Coordinate sweeps over components joined at hyperedge extrema.
 
 use lazymatrix::{LazyMatrix, MatrixErrorType, RawColumns};
+use std::{cmp::Ordering, collections::BTreeSet};
 
 use super::{
     Partition,
-    cluster::{Block, Sum, scalar_minimum_with_jumps},
+    cluster::{Block, scalar_minimum_with_jumps},
     quadratic::Weights,
 };
 use crate::error::finite;
@@ -12,10 +13,57 @@ use crate::penalty::fusion::root;
 use crate::solver::observer::notify_inner;
 use crate::{FitError, HypergraphTotalVariation, SolverObserver, StepKind};
 
+struct BlockLevel {
+    value: f64,
+    block: usize,
+}
+
+impl PartialEq for BlockLevel {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other).is_eq()
+    }
+}
+
+impl Eq for BlockLevel {}
+
+impl PartialOrd for BlockLevel {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for BlockLevel {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.value
+            .total_cmp(&other.value)
+            .then(self.block.cmp(&other.block))
+    }
+}
+
 #[derive(Default)]
 struct Boundary {
-    blocks: Vec<usize>,
+    levels: BTreeSet<BlockLevel>,
     mass: f64,
+}
+
+impl Boundary {
+    fn outside(&self, block: usize) -> (f64, f64) {
+        let mut levels = self.levels.iter();
+        // Each end skips at most the single entry for the moving block.
+        let lo = levels
+            .clone()
+            .find(|level| level.block != block)
+            .unwrap()
+            .value;
+        let hi = levels.rfind(|level| level.block != block).unwrap().value;
+        (lo, hi)
+    }
+
+    fn move_block(&mut self, block: usize, old: f64, value: f64) {
+        let removed = self.levels.remove(&BlockLevel { value: old, block });
+        debug_assert!(removed);
+        self.levels.insert(BlockLevel { value, block });
+    }
 }
 
 pub(super) struct State {
@@ -116,16 +164,20 @@ impl State {
         self.boundaries.resize_with(edges.len(), Boundary::default);
         for (edge, ((members, mass), boundary)) in edges.zip(&mut self.boundaries).enumerate() {
             boundary.mass = mass;
-            boundary.blocks.clear();
-            boundary
-                .blocks
-                .extend(members.iter().map(|&j| self.labels[j]));
-            boundary.blocks.sort_unstable();
-            boundary.blocks.dedup();
-            if boundary.blocks.len() > 1 {
-                for &label in &boundary.blocks {
-                    self.incidence[label].push(edge);
+            boundary.levels.clear();
+            let first = self.labels[members[0]];
+            if members.iter().all(|&j| self.labels[j] == first) {
+                continue;
+            }
+            boundary.levels.extend(members.iter().map(|&j| {
+                let block = self.labels[j];
+                BlockLevel {
+                    value: self.blocks[block].value,
+                    block,
                 }
+            }));
+            for level in &boundary.levels {
+                self.incidence[level.block].push(edge);
             }
         }
         Ok(())
@@ -210,34 +262,21 @@ impl Partition<HypergraphTotalVariation> for State {
                 "forming the hypergraph block L1 weight",
                 iteration,
             )?;
-            let mut slope = Sum::default();
             self.jumps.clear();
             if l1 > 0.0 {
-                slope.add(-l1);
                 self.jumps.extend([(0.0, l1), (0.0, l1)]);
             }
             for &edge in incident {
                 let boundary = &self.boundaries[edge];
-                let (lo, hi) = boundary
-                    .blocks
-                    .iter()
-                    .copied()
-                    .filter(|&j| j != k)
-                    .map(|j| self.blocks[j].value)
-                    .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), value| {
-                        (lo.min(value), hi.max(value))
-                    });
-                slope.add(-boundary.mass);
+                let (lo, hi) = boundary.outside(k);
                 self.jumps
                     .extend([(lo, boundary.mass), (hi, boundary.mass)]);
             }
-            self.jumps.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
             let value = scalar_minimum_with_jumps(
                 block.curvature,
                 linear,
                 block.value,
-                slope,
-                &self.jumps,
+                &mut self.jumps,
                 iteration,
             )
             .map_err(|error| FitError::from_component(error, iteration))?
@@ -250,6 +289,9 @@ impl Partition<HypergraphTotalVariation> for State {
                 .subtract(&block.column, &mut self.residual, delta, iteration)?;
             for &j in &block.members {
                 coefficients[j] = value;
+            }
+            for &edge in incident {
+                self.boundaries[edge].move_block(k, block.value, value);
             }
             self.blocks[k].value = value;
             self.dirty = true;
@@ -297,6 +339,25 @@ impl Partition<HypergraphTotalVariation> for State {
 mod tests {
     use super::*;
     use crate::solver::hybrid::tests::matrix::Matrix;
+
+    #[test]
+    fn cached_extrema_follow_moves_and_exclude_only_the_moving_block() {
+        let mut edge = Boundary {
+            levels: [(0.0, 0), (0.0, 1), (1.0, 2), (2.0, 3)]
+                .into_iter()
+                .map(|(value, block)| BlockLevel { value, block })
+                .collect(),
+            mass: 1.0,
+        };
+        assert_eq!(edge.outside(0), (0.0, 2.0));
+        assert_eq!(edge.outside(3), (0.0, 1.0));
+        edge.move_block(0, 0.0, 3.0);
+        edge.move_block(1, 0.0, 1.0);
+        assert_eq!(edge.outside(0), (1.0, 2.0));
+        assert_eq!(edge.outside(2), (1.0, 3.0));
+        edge.move_block(0, 3.0, 1.0);
+        assert_eq!(edge.outside(3), (1.0, 1.0));
+    }
 
     #[test]
     fn refreshing_after_a_crossing_unlinks_former_extrema() {
@@ -353,19 +414,27 @@ mod tests {
     }
 
     #[test]
+    fn sweeps_with_large_total_slopes_reach_the_minimizing_knot() {
+        let design = Matrix::from_rows(&[&[1.0, 0.0, 0.0]]);
+        let matrix = LazyMatrix::from_column_parts(&design, None, None);
+        let penalty =
+            HypergraphTotalVariation::new(3, 0.0, 1.0, vec![(vec![0, 1, 2], 1e308); 2]).unwrap();
+        let mut state = State::new(1, 3);
+        let mut beta = [-0.4, 0.4, 0.4];
+        state.rebuild(&matrix, &beta, &[0.4], &penalty, 0).unwrap();
+        state
+            .sweep::<std::convert::Infallible>(&mut beta, &mut 0.0, false, &penalty, 0)
+            .unwrap();
+        assert_eq!(beta, [0.4; 3]);
+        assert_eq!(state.residual, [-0.4]);
+    }
+
+    #[test]
     fn slope_sign_is_preserved_when_its_magnitude_underflows() {
         let weight = f64::from_bits(1);
-        let mut slope = Sum::default();
-        slope.add(-weight);
-        let result = scalar_minimum_with_jumps(
-            weight,
-            0.0,
-            0.0,
-            slope,
-            &[(0.875, weight), (2.0, weight)],
-            0,
-        )
-        .unwrap();
+        let result =
+            scalar_minimum_with_jumps(weight, 0.0, 0.0, &mut [(0.875, weight), (2.0, weight)], 0)
+                .unwrap();
         assert_eq!(result, 0.875);
     }
 
@@ -373,14 +442,11 @@ mod tests {
     fn full_jumps_preserve_subnormal_weights_in_flat_minima() {
         let weight = f64::from_bits(1);
         for (current, expected) in [(0.0, 1.0), (1.5, 1.5), (3.0, 2.0)] {
-            let mut slope = Sum::default();
-            slope.add(-weight);
             let result = scalar_minimum_with_jumps(
                 0.0,
                 0.0,
                 current,
-                slope,
-                &[(1.0, weight), (2.0, weight)],
+                &mut [(1.0, weight), (2.0, weight)],
                 0,
             )
             .unwrap();
