@@ -9,6 +9,7 @@ use crate::sum::CompensatedSum;
 use crate::{FitError, GapSafePenalty, Penalty, ProximalPenalty};
 
 use super::fusion::{Flow, checked_mass, cut_feasible, screen_zeros, validate_errors};
+use super::pdhg;
 
 type Hyperedge = (Vec<usize>, f64);
 
@@ -37,6 +38,7 @@ pub struct HypergraphTotalVariation {
     effective: Vec<(usize, f64)>,
     incident: Vec<Vec<usize>>,
     proximal: RefCell<tv::Workspace>,
+    pdhg: Option<pdhg::Prox>,
     dual_flow: RefCell<Flow<u128>>,
 }
 
@@ -90,6 +92,7 @@ impl HypergraphTotalVariation {
             effective,
             incident,
             proximal: RefCell::default(),
+            pdhg: None,
             dual_flow: RefCell::new(Flow::new()),
         })
     }
@@ -112,6 +115,18 @@ impl HypergraphTotalVariation {
     /// Hyperedges in caller order, with sorted unique members and original weights.
     pub fn hyperedges(&self) -> &[(Vec<usize>, f64)] {
         &self.hyperedges
+    }
+
+    /// Use primal–dual hybrid gradient for approximate solver updates.
+    ///
+    /// Proximal gradient and hybrid coordinate descent try up to
+    /// `max_iterations` PDHG iterations per trial. They use the exact map
+    /// if the proximal gap is too large relative to the update. Convergence
+    /// checks and direct calls to [`ProximalPenalty::prox`] use the exact map.
+    /// Set the budget to zero to use exact updates throughout (the default).
+    pub fn with_pdhg_prox(mut self, max_iterations: usize) -> Self {
+        self.pdhg = pdhg::Prox::new(max_iterations, &self.incident);
+        self
     }
 
     pub(crate) fn effective(&self) -> impl ExactSizeIterator<Item = (&[usize], f64)> + '_ {
@@ -186,6 +201,31 @@ impl ProximalPenalty for HypergraphTotalVariation {
 
     fn gap_safe(&self) -> Option<&dyn GapSafePenalty> {
         Some(self)
+    }
+
+    fn try_approximate_prox(
+        &self,
+        input: &[f64],
+        current: &[f64],
+        zeroed: &[bool],
+        step: f64,
+        output: &mut [f64],
+    ) -> bool {
+        self.pdhg.as_ref().is_some_and(|pdhg| {
+            input.len() == self.nfeatures
+                && pdhg.hypergraph(
+                    pdhg::Trial {
+                        input,
+                        current,
+                        zeroed,
+                        step,
+                        output,
+                    },
+                    self.l1,
+                    &self.hyperedges,
+                    &self.effective,
+                )
+        })
     }
 }
 

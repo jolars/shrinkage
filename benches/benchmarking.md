@@ -14,6 +14,7 @@ the repository root. Use the smallest harness that answers the question.
   | Warm paths versus independent cold fits                        | `benches/hybrid_paths.rs` and path tests                                                                                 |
   | Native products, normalized products, and vector bridge copies | `benches/proximal.rs` and `benches/proximal_buffers.rs`                                                                  |
   | Complete clustered, chain-fused, or SLOPE hybrid fits          | `benches/clustered_lasso.rs`, `benches/chain_fused_lasso.rs`, and `benches/slope_hybrid.rs`                              |
+  | Exact and approximate TV fits on Datamonger datasets           | [Graph and hypergraph TV on real data](tv_pdhg/README.md)                                                                |
   | Proximal maps and penalty composition                          | `benches/slope.rs`, `benches/group_lasso.rs`, `benches/scaled.rs`, `benches/masked.rs`, and `benches/row_composition.rs` |
   | Fit allocations, reusable buffers, and peak live heap          | The corresponding `benches/*_heap.rs` harness                                                                            |
 

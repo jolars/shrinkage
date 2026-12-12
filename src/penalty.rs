@@ -10,6 +10,7 @@ mod group_lasso;
 mod groups;
 mod hypergraph_total_variation;
 mod masked;
+mod pdhg;
 mod scaled;
 mod slope;
 pub use axis::{AxisPenalty, PenaltyAxis};
@@ -158,6 +159,24 @@ pub trait ProximalPenalty: Penalty<Error = FitError> {
     /// lengths, nonfinite input, or nonfinite arithmetic. Output is unspecified
     /// after an error.
     fn prox(&self, input: &[f64], step: f64, output: &mut [f64]) -> Result<(), FitError>;
+
+    /// Attempt a gap-controlled approximate update from the current iterate.
+    ///
+    /// Scale the proximal objective by the step size. An accepted solution
+    /// must have a primal–dual gap at most `||output - current||² / 32`.
+    /// An empty mask leaves every coefficient free. Returning false leaves
+    /// output unspecified and requests the corresponding exact proximal map.
+    #[doc(hidden)]
+    fn try_approximate_prox(
+        &self,
+        _input: &[f64],
+        _current: &[f64],
+        _zeroed: &[bool],
+        _step: f64,
+        _output: &mut [f64],
+    ) -> bool {
+        false
+    }
 }
 
 /// Ridge penalty `lambda * ||beta||² / 2`, distinct from the L2 norm.
@@ -332,5 +351,16 @@ impl<P: ProximalPenalty + ?Sized> ProximalPenalty for Box<P> {
 
     fn prox(&self, input: &[f64], step: f64, output: &mut [f64]) -> Result<(), FitError> {
         (**self).prox(input, step, output)
+    }
+
+    fn try_approximate_prox(
+        &self,
+        input: &[f64],
+        current: &[f64],
+        zeroed: &[bool],
+        step: f64,
+        output: &mut [f64],
+    ) -> bool {
+        (**self).try_approximate_prox(input, current, zeroed, step, output)
     }
 }

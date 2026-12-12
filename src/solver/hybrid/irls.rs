@@ -233,6 +233,7 @@ where
         curvature,
         termination: Termination::IterationLimit,
         pg_steps: 0,
+        approximate_prox_steps: 0,
         coordinate_sweeps: 0,
         diagnostic_checks: 0,
         backtracks: 0,
@@ -390,6 +391,7 @@ where
         )?;
         total.iterations += report.iterations;
         total.pg_steps += report.pg_steps;
+        total.approximate_prox_steps += report.approximate_prox_steps;
         total.coordinate_sweeps += report.coordinate_sweeps;
         total.diagnostic_checks += report.diagnostic_checks;
         total.backtracks += report.backtracks;

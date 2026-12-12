@@ -112,6 +112,11 @@ impl HybridFit {
     pub fn pg_steps(&self) -> usize {
         self.pg_steps
     }
+    /// Number of proximal steps computed by PDHG, including those within
+    /// logistic quadratic subproblems.
+    pub fn approximate_prox_steps(&self) -> usize {
+        self.fit.approximate_prox_steps()
+    }
     /// Number of cluster-coordinate sweeps over the current working set.
     pub fn coordinate_sweeps(&self) -> usize {
         self.coordinate_sweeps

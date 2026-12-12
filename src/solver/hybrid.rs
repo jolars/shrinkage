@@ -721,28 +721,15 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
         intercept_gradient: f64,
         iteration: usize,
     ) -> Result<f64, FitError<E>> {
-        self.trial_with_restriction(penalty, curvature, intercept_gradient, iteration, false)
-    }
-
-    fn trial_with_restriction<E>(
-        &mut self,
-        penalty: &P,
-        curvature: f64,
-        intercept_gradient: f64,
-        iteration: usize,
-        restricted: bool,
-    ) -> Result<f64, FitError<E>> {
         self.trial_selected(
             penalty,
             curvature,
             intercept_gradient,
             iteration,
-            if restricted {
-                Selection::Working
-            } else {
-                Selection::Full
-            },
+            Selection::Full,
+            false,
         )
+        .map(|(intercept, _)| intercept)
     }
 
     fn trial_selected<E>(
@@ -752,7 +739,8 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
         intercept_gradient: f64,
         iteration: usize,
         selection: Selection,
-    ) -> Result<f64, FitError<E>> {
+        allow_approximate: bool,
+    ) -> Result<(f64, bool), FitError<E>> {
         let step = finite(
             1.0 / curvature,
             "computing a hybrid PG step size",
@@ -770,24 +758,37 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
                 iteration,
             )?;
         }
-        if matches!(selection, Selection::Working) && self.working.initialized {
-            penalty
-                .prox_zeroed(&self.input, &self.working.zeroed, step, &mut self.candidate)
-                .map_err(|e| FitError::from_component(e, iteration))?;
-        } else if matches!(selection, Selection::Screened | Selection::Working) {
-            self.screening
-                .prox(penalty, &self.input, step, &mut self.candidate)
-                .map_err(|e| FitError::from_component(e, iteration))?;
-        } else {
-            penalty
-                .prox(&self.input, step, &mut self.candidate)
-                .map_err(|e| FitError::from_component(e, iteration))?;
+        let working = matches!(selection, Selection::Working) && self.working.initialized;
+        let zeroed = match selection {
+            Selection::Working if working => self.working.zeroed.as_slice(),
+            Selection::Working | Selection::Screened => self.screening.zeroed.as_slice(),
+            Selection::Full => &[],
+        };
+        let approximate = allow_approximate
+            && penalty.try_approximate_prox(
+                &self.input,
+                &self.coefficients,
+                zeroed,
+                step,
+                &mut self.candidate,
+            );
+        if !approximate {
+            let exact = if working {
+                penalty.prox_zeroed(&self.input, zeroed, step, &mut self.candidate)
+            } else if matches!(selection, Selection::Screened | Selection::Working) {
+                self.screening
+                    .prox(penalty, &self.input, step, &mut self.candidate)
+            } else {
+                penalty.prox(&self.input, step, &mut self.candidate)
+            };
+            exact.map_err(|e| FitError::from_component(e, iteration))?;
         }
-        Ok(finite(
+        let intercept = finite(
             self.intercept - step * intercept_gradient,
             "taking a hybrid intercept step",
             iteration,
-        )?)
+        )?;
+        Ok((intercept, approximate))
     }
 
     fn accepts<O: ProximalDesign>(
@@ -875,6 +876,7 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
             intercept_gradient,
             iteration,
             selection,
+            false,
         )?;
         let mut mapping = intercept_gradient.abs();
         for (j, (&current, &candidate)) in self.coefficients.iter().zip(&self.candidate).enumerate()
@@ -1007,6 +1009,7 @@ where
     let mut curvature =
         initial_curvature(design, datafit.fits_intercept(), &work.weights, options)?;
     let (mut pg_steps, mut coordinate_sweeps, mut diagnostic_checks, mut backtracks) = (0, 0, 0, 0);
+    let mut approximate_prox_steps = 0;
     let mut since_pg = options.cluster_sweeps;
     let mut request_check = true;
     let mut restricted_done = false;
@@ -1085,6 +1088,7 @@ where
                         Termination::IterationLimit
                     },
                     pg_steps,
+                    approximate_prox_steps,
                     coordinate_sweeps,
                     diagnostic_checks,
                     backtracks,
@@ -1117,15 +1121,16 @@ where
             let mut trial_curvature = curvature;
             let mut accepted = None;
             for attempt in 0..=max_backtracks {
-                let trial = work.trial_with_restriction::<M::Error>(
+                let trial = work.trial_selected::<M::Error>(
                     penalty,
                     trial_curvature,
                     intercept_gradient,
                     iteration,
+                    Selection::Working,
                     true,
                 );
                 match trial {
-                    Ok(candidate_intercept) => {
+                    Ok((candidate_intercept, approximate)) => {
                         if matches!(options.step, HybridStep::FixedBound)
                             || work.accepts(
                                 design,
@@ -1134,7 +1139,7 @@ where
                                 iteration,
                             )?
                         {
-                            accepted = Some(candidate_intercept);
+                            accepted = Some((candidate_intercept, approximate));
                             break;
                         }
                     }
@@ -1155,7 +1160,7 @@ where
                     backtracks += 1;
                 }
             }
-            let Some(candidate_intercept) = accepted else {
+            let Some((candidate_intercept, approximate)) = accepted else {
                 return Err(FitError::LineSearchFailure {
                     iteration,
                     step: 1.0 / trial_curvature,
@@ -1193,6 +1198,7 @@ where
             work.intercept = candidate_intercept;
             curvature = trial_curvature;
             pg_steps += 1;
+            approximate_prox_steps += usize::from(approximate);
             since_pg = 0;
             notify(
                 observer,
@@ -1257,6 +1263,7 @@ struct Progress {
     curvature: f64,
     termination: Termination,
     pg_steps: usize,
+    approximate_prox_steps: usize,
     coordinate_sweeps: usize,
     diagnostic_checks: usize,
     backtracks: usize,
@@ -1275,6 +1282,7 @@ impl Progress {
                 intercept: work.intercept,
                 termination: self.termination,
                 iterations: self.iterations,
+                approximate_prox_steps: self.approximate_prox_steps,
                 objective: self.objective,
                 stopping_criterion: options.criterion,
                 stopping_value: self.mapping,

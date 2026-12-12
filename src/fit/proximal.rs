@@ -17,6 +17,7 @@ pub struct ProximalFit {
     preprocessing: Preprocessing,
     termination: Termination,
     iterations: usize,
+    approximate_prox_steps: usize,
     objective: f64,
     stopping_criterion: StoppingCriterion,
     stopping_value: f64,
@@ -73,6 +74,10 @@ impl ProximalFit {
     pub fn iterations(&self) -> usize {
         self.iterations
     }
+    /// Number of accepted proximal updates computed by PDHG.
+    pub fn approximate_prox_steps(&self) -> usize {
+        self.approximate_prox_steps
+    }
     /// Final primal objective `P(beta_0, beta) = F(beta_0, beta) + R(beta)`.
     pub fn objective(&self) -> f64 {
         self.objective
@@ -120,6 +125,7 @@ impl ProximalFit {
             preprocessing,
             termination: solution.termination,
             iterations: solution.iterations,
+            approximate_prox_steps: solution.approximate_prox_steps,
             objective: solution.objective,
             stopping_criterion: solution.stopping_criterion,
             stopping_value: solution.stopping_value,

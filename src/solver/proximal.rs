@@ -234,6 +234,7 @@ pub(crate) struct Solution {
     pub intercept: f64,
     pub termination: Termination,
     pub iterations: usize,
+    pub approximate_prox_steps: usize,
     pub objective: f64,
     pub stopping_criterion: StoppingCriterion,
     pub stopping_value: f64,
@@ -471,6 +472,7 @@ where
     let mut intercept = work.intercept;
     let mut step = options.initial_step;
     let mut iteration = 0;
+    let mut approximate_prox_steps = 0;
     notify(observer, &coefficients, intercept, 0, StepKind::Initial);
     loop {
         work.predict(design, &coefficients, intercept, iteration)?;
@@ -522,9 +524,19 @@ where
                     iteration,
                 )?;
             }
-            work.screening
-                .prox(penalty, &work.input, step, &mut work.candidate)
-                .map_err(|error| FitError::from_component(error, iteration))?;
+            let approximate = iteration < options.max_iterations
+                && penalty.try_approximate_prox(
+                    &work.input,
+                    &coefficients,
+                    &work.screening.zeroed,
+                    step,
+                    &mut work.candidate,
+                );
+            if !approximate {
+                work.screening
+                    .prox(penalty, &work.input, step, &mut work.candidate)
+                    .map_err(|error| FitError::from_component(error, iteration))?;
+            }
             let candidate_intercept = finite(
                 intercept - step * intercept_gradient,
                 "updating the intercept",
@@ -568,7 +580,7 @@ where
             // near a fixed point; this slack is limited to arithmetic precision.
             let slack = 32.0 * f64::EPSILON * loss.abs().max(bound.abs());
             if candidate_loss <= bound + slack {
-                accepted = Some((candidate_intercept, mapping));
+                accepted = Some((candidate_intercept, mapping, approximate));
                 break;
             }
             if backtrack < options.max_backtracks {
@@ -578,15 +590,15 @@ where
                 }
             }
         }
-        let Some((candidate_intercept, mut mapping)) = accepted else {
+        let Some((candidate_intercept, mut mapping, approximate)) = accepted else {
             return Err(FitError::LineSearchFailure { iteration, step });
         };
         // The mapping belongs to the current coefficients, not the trial
         // point. Check it before accepting the next update, including at budget.
         if (mapping <= threshold || iteration == options.max_iterations)
-            && work.screening.diagnostics().screened_features > 0
+            && (approximate || work.screening.diagnostics().screened_features > 0)
         {
-            // A restricted fixed point must also pass the original mapping.
+            // Restricted and inexact updates need the exact original mapping.
             design.forward(&coefficients, &mut work.eta)?;
             for value in &mut work.eta {
                 *value += intercept;
@@ -659,6 +671,7 @@ where
                     Termination::IterationLimit
                 },
                 iterations: iteration,
+                approximate_prox_steps,
                 objective,
                 stopping_criterion: options.criterion,
                 stopping_value: mapping,
@@ -669,6 +682,7 @@ where
             });
         }
         std::mem::swap(&mut coefficients, &mut work.candidate);
+        approximate_prox_steps += usize::from(approximate);
         intercept = candidate_intercept;
         iteration += 1;
         notify(
