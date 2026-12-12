@@ -518,6 +518,42 @@
   typed, runtime, and binding combinations, including copies, allocations,
   and memory. Keep advertised coverage within the tested matrix.
 
+### R package benchmarks
+
+Extend the [Gaussian lasso benchmark against glmnet](benches/r-glmnet/README.md)
+one penalty at a time. Start with single-threaded fits on dense,
+full-column-rank designs with a centered response, no intercept, and no
+standardization. Match the penalties on Shrinkage's average-loss scale and check
+the objective and optimality independently before comparing fit times. Include
+solver setup in the timing and record package versions.
+
+- [ ] **SLOPE:** Compare with `SLOPE::SLOPE()` at one explicitly supplied
+  penalty using the same nonincreasing rank weights. Use the released R
+  package's hybrid solver. [SLOPE
+  reference](https://jolars.github.io/SLOPE/reference/SLOPE.html)
+- [ ] **Chain fused lasso:** Start with unit edge weights and compare with
+  `genlasso::fusedlasso1d()`. With positive fusion strength, set lambda to
+  `n * fusion` and gamma to `l1 / fusion`. Verify that the path covers the
+  requested lambda and include path computation in the fit time. Check
+  `penalized::penalized(fusedl = TRUE)` against the same objective as a
+  candidate for timing a single fit. [genlasso
+  reference](https://search.r-project.org/CRAN/refmans/genlasso/html/fusedlasso.html)
+  [penalized
+  reference](https://search.r-project.org/CRAN/refmans/penalized/html/penalized.html)
+- [ ] **Clustered lasso:** Pass a complete graph incidence matrix to
+  `genlasso::fusedlasso()` and use the same penalty conversion as for the
+  chain. Each unordered pair contributes one absolute difference of signed
+  coefficients. Start with small designs because the number of edges grows
+  quadratically with the predictor count. [genlasso
+  reference](https://search.r-project.org/CRAN/refmans/genlasso/html/fusedlasso.html)
+- [ ] **Hypergraph total variation:** Expose the penalty in R, then compare with
+  `CVXR` and Clarabel. Use lower and upper bounds on the coefficients in
+  each hyperedge to model its weighted range, alongside the L1 penalty.
+  Match the [existing reference
+  fixtures](scripts/hypergraph_total_variation_fixtures.py) and start with
+  overlapping hyperedges of size three or larger. [CVXR solver
+  reference](https://www.cvxgrp.org/CVXR/reference/psolve.html)
+
 ### Optional accelerators
 
 - [ ] **Accelerator workload:** Select one representative bulk workload and
