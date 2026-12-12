@@ -1,0 +1,11 @@
+{
+  "manifest-version": 1,
+  "path": "packages/r",
+  "baseline-sha": "36c217ec53641804345d0a9fdc410e93aeb78633",
+  "release-target": {
+    "path": "packages/r",
+    "version": "0.1.0",
+    "tag": "shrinkage-r-v0.1.0"
+  },
+  "release-branch": "versionary/release-shrinkage-r-739827d114f5"
+}
