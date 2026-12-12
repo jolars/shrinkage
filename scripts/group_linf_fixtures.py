@@ -62,7 +62,9 @@ def main():
                 loss = (
                     cp.sum(cp.logistic(predictor) - cp.multiply(labels, predictor)) / n
                 )
-        problem = cp.Problem(cp.Minimize(loss + strength * weights @ maxima), constraints)
+        problem = cp.Problem(
+            cp.Minimize(loss + strength * weights @ maxima), constraints
+        )
         problem.solve(
             solver="CLARABEL", tol_gap_abs=1e-11, tol_gap_rel=1e-11, tol_feas=1e-11
         )
