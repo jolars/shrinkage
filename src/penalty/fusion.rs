@@ -1,6 +1,7 @@
-//! Shared arithmetic and minimum cuts for fusion penalties.
+//! Shared arithmetic and minimum cuts for fusion and group penalties.
 
 mod flow;
+pub(super) mod threshold;
 
 pub(super) use flow::Flow;
 use num_bigint::BigInt;
@@ -12,10 +13,10 @@ use crate::FitError;
 use crate::error::{finite, invalid};
 
 pub(super) fn checked_mass(a: f64, b: f64) -> Result<f64, FitError> {
-    let mass = finite(a * b, "scaling a fusion weight", 0)?;
+    let mass = finite(a * b, "scaling a penalty weight", 0)?;
     if a > 0.0 && b > 0.0 && mass == 0.0 {
         return Err(FitError::NumericalFailure {
-            operation: "scaling a fusion weight without underflow",
+            operation: "scaling a penalty weight without underflow",
             iteration: 0,
         });
     }
@@ -171,6 +172,17 @@ impl CutGrid {
     }
 }
 
+fn correlation_grid(correlations: &[f64], errors: &[f64], l1: f64) -> i32 {
+    let size_bits = usize::BITS - correlations.len().leading_zeros();
+    let peak = correlations
+        .iter()
+        .chain(errors)
+        .map(|g| g.abs())
+        .fold(l1, f64::max);
+    let (mantissa, exponent) = binary(peak);
+    exponent + (128 - mantissa.leading_zeros()) as i32 + size_bits as i32 - 123
+}
+
 /// Check the signed subset inequalities on a conservative integer grid.
 pub(super) fn cut_feasible(
     correlations: &[f64],
@@ -184,14 +196,7 @@ pub(super) fn cut_feasible(
         return false;
     }
     let n = correlations.len();
-    let size_bits = usize::BITS - n.leading_zeros();
-    let peak = correlations
-        .iter()
-        .chain(errors)
-        .map(|g| g.abs())
-        .fold(l1, f64::max);
-    let (mantissa, exponent) = binary(peak);
-    let unit = exponent + (128 - mantissa.leading_zeros()) as i32 + size_bits as i32 - 123;
+    let unit = correlation_grid(correlations, errors, l1);
     let (mantissa, exponent) = binary(l1);
     let allowance = grid(mantissa, exponent, unit, false) as i128;
     for sign in [-1.0, 1.0] {
@@ -218,6 +223,45 @@ pub(super) fn cut_feasible(
         }
     }
     true
+}
+
+/// Allocate absolute correlation demands to the incident group budgets.
+pub(super) fn coverage_feasible<'a>(
+    correlations: &[f64],
+    errors: &[f64],
+    groups: impl ExactSizeIterator<Item = (&'a [usize], f64)>,
+    flow: &mut Flow<u128>,
+) -> bool {
+    if errors.iter().any(|e| !e.is_finite()) {
+        return false;
+    }
+    let unit = correlation_grid(correlations, errors, 0.0);
+    let source = correlations.len();
+    let sink = source + 1;
+    let first_group = sink + 1;
+    flow.reset(first_group + groups.len());
+    let mut supply = 0;
+    for (j, (&correlation, &error)) in correlations.iter().zip(errors).enumerate() {
+        let (g, exp) = binary(correlation.abs());
+        let (e, error_exp) = binary(error);
+        let demand = grid(g, exp, unit, true) + grid(e, error_exp, unit, true);
+        if demand > 0 {
+            flow.edge(source, j, demand);
+            supply += demand;
+        }
+    }
+    let grid = CutGrid { unit, supply };
+    for ((members, mass), group) in groups.zip(first_group..) {
+        let capacity = grid.capacity(mass);
+        if capacity > 0 {
+            flow.edge(group, sink, capacity);
+            for &j in members {
+                flow.edge(j, group, capacity);
+            }
+        }
+    }
+    flow.cut(source, sink);
+    flow.saturated(source)
 }
 
 pub(super) fn validate_errors(nfeatures: usize, errors: &[f64]) -> Result<(), FitError> {

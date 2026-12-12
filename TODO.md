@@ -513,7 +513,7 @@ columns densely.
   to guide the prox, dual certificate, and reduced updates for blocks tied
   at hyperedge extrema. Check small fits against independent references and
   verify agreement with graph fusion on size-two hyperedges.
-- [ ] **Overlapping group L-infinity:** Add the weighted sum of maximum
+- [x] **Overlapping group L-infinity:** Add the weighted sum of maximum
   coefficient magnitudes over overlapping groups. Implement the complete
   prox, dual certificate, and sweeps over signed magnitude blocks. Test
   shared coefficients, tied maxima, and uncovered coefficients against

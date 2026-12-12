@@ -300,6 +300,6 @@ fn runtime_unsupported<E>() -> FitError<E> {
     unsupported(
         "HybridCoordinateDescent",
         "erased proximal oracles do not expose cluster or segment columns",
-        "use a typed Gaussian or Binomial problem with ClusteredLasso, ChainFusedLasso, GraphFusedLasso, HypergraphTotalVariation, or Slope, or runtime ProximalGradient",
+        "use a typed Gaussian or Binomial problem with ClusteredLasso, ChainFusedLasso, GraphFusedLasso, GroupLinf, HypergraphTotalVariation, or Slope, or runtime ProximalGradient",
     )
 }

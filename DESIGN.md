@@ -910,6 +910,32 @@ cross-validation over explicit grids. Independent epigraph fixtures and
 threshold-cut enumeration check the proximal map and dual constraints. The
 weighted-grid benchmark checks stationarity before comparing complete solves.
 
+### Overlapping group infinity norms
+
+`GroupLinf::new(nfeatures, strength, groups)` adds the weighted maximum
+magnitude in each group. A group pairs zero-based feature indices with a weight.
+Repeated groups add, singleton groups give weighted L1 terms, and uncovered
+coefficients are unpenalized.
+
+The proximal map runs exact threshold cuts on magnitudes and restores the input
+signs. Each group charges its full weight when any member is selected. Fixed
+zeros leave the weight on the free group members. The dual check allocates
+absolute correlation bounds to the incident group budgets in a single flow.
+Singleton weights provide safe zero bounds.
+
+The hybrid uses the full scalar update from `clustlasso-cd` revision
+`52f5604a55092c169f5f38c0cfb9d2f9e302bae5`. It forms signed aggregates of
+exactly equal nonzero magnitudes. Each incident group supplies two knots at the
+current maximum magnitude outside the block and its negative. Sweeps permit sign
+flips and crossings. A proximal step can activate zeros and split blocks. The
+fitted magnitudes are in increasing order and reconstruct optimization-scale
+coefficients with the fitted signs and labels.
+
+Rust supports Gaussian and binomial fits, explicit warm-start paths, and
+cross-validation over explicit grids. Independent epigraph programs verify the
+fits, and the cyclic-group benchmark compares complete solves at a common
+mapping tolerance.
+
 ## 7. Specialized SLOPE support
 
 `Slope` implements the generic sorted L1 penalty with an exact proximal map. It

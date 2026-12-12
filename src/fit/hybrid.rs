@@ -147,9 +147,9 @@ impl HybridFit {
     /// Clustered lasso returns strictly increasing values. Chain fused lasso
     /// returns signed segment values in feature order, which may repeat. Graph
     /// fused lasso and hypergraph total variation likewise return signed values
-    /// that may repeat. SLOPE
-    /// returns strictly decreasing nonnegative magnitudes, with zero last when
-    /// present. For SLOPE, coefficient `j` on the optimization scale equals
+    /// that may repeat. Group infinity returns strictly increasing nonnegative
+    /// magnitudes. SLOPE returns them in strictly decreasing order. For both
+    /// magnitude penalties, coefficient `j` on the optimization scale equals
     /// `coefficient_signs()[j] * cluster_values()[cluster_labels()[j]]`. Equal
     /// original-scale values need not share a label when training scales differ.
     pub fn cluster_values(&self) -> &[f64] {
@@ -158,7 +158,8 @@ impl HybridFit {
 
     /// Optimization-scale coefficient signs in feature order: -1, 0, or 1.
     /// Both signed zeros have sign zero. Signs are recorded before coefficient
-    /// back-transformation; SLOPE clusters may contain both nonzero signs.
+    /// back-transformation. Group infinity and SLOPE blocks may contain both
+    /// nonzero signs.
     pub fn coefficient_signs(&self) -> &[f64] {
         &self.signs
     }

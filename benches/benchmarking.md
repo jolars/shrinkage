@@ -14,6 +14,7 @@ the repository root. Use the smallest harness that answers the question.
   | Warm paths versus independent cold fits                        | `benches/hybrid_paths.rs` and path tests                                                                                 |
   | Native products, normalized products, and vector bridge copies | `benches/proximal.rs` and `benches/proximal_buffers.rs`                                                                  |
   | Complete clustered, chain-fused, or SLOPE hybrid fits          | `benches/clustered_lasso.rs`, `benches/chain_fused_lasso.rs`, and `benches/slope_hybrid.rs`                              |
+  | Proximal and hybrid fits for overlapping infinity groups       | `benches/group_linf.rs`                                                                                                  |
   | Exact and approximate TV fits on Datamonger datasets           | [Graph and hypergraph TV on real data](tv_pdhg/README.md)                                                                |
   | Proximal maps and penalty composition                          | `benches/slope.rs`, `benches/group_lasso.rs`, `benches/scaled.rs`, `benches/masked.rs`, and `benches/row_composition.rs` |
   | Fit allocations, reusable buffers, and peak live heap          | The corresponding `benches/*_heap.rs` harness                                                                            |
@@ -43,6 +44,30 @@ alternate measurement order when drift could obscure a small effect. Keep the
 whole paired comparison in one session. Complete preparation before timing.
 Avoid measuring debug builds, tracing observers, or a copied implementation of
 the suspected production kernel.
+
+## Overlapping group infinity
+
+```sh
+devenv shell -- cargo bench --locked --no-default-features \
+  --features ndarray_v0_17 --bench group_linf
+```
+
+The harness uses a 128-feature bidiagonal Gaussian design and cyclic groups of
+width eight and stride four. It constructs the response from a known subgradient
+at a signed, three-level solution. Both solvers start from zero with the same
+curvature seed. The design uses \`Normalization::None), and the fits disable
+intercepts and screening.
+
+The timer covers complete fitting. The harness independently recomputes the
+objective and uses an exact proximal evaluation to check the full mapping. The
+median over nine paired runs on one logical CPU of an AMD Ryzen 7 8700G was
+4.545 ms for proximal gradient and 3.683 ms for hybrid coordinate descent.
+Proximal gradient took 57 updates. Hybrid took 11 proximal updates and 39
+sweeps. Every measured fit reached a mapping at most `1e-8`.
+
+The [raw timings](group_linf_results.tsv) include the warmup as repetition zero.
+The benchmark used Rust 1.100.1 and the `ndarray_v0_17` feature. The executable
+SHA-256 was `8e06c4f8867a47bd67fc074480744191eba4a397b38225225c754256ff870e55`.
 
 ## Python comparison
 

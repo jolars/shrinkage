@@ -1,13 +1,12 @@
 //! Weighted ranges over sets of coefficients.
 
-mod tv;
-
 use std::cell::RefCell;
 
 use crate::error::{finite, invalid};
 use crate::sum::CompensatedSum;
 use crate::{FitError, GapSafePenalty, Penalty, ProximalPenalty};
 
+use super::fusion::threshold;
 use super::fusion::{Flow, checked_mass, cut_feasible, screen_zeros, validate_errors};
 use super::pdhg;
 
@@ -37,7 +36,7 @@ pub struct HypergraphTotalVariation {
     hyperedges: Vec<Hyperedge>,
     effective: Vec<(usize, f64)>,
     incident: Vec<Vec<usize>>,
-    proximal: RefCell<tv::Workspace>,
+    proximal: RefCell<threshold::Workspace>,
     pdhg: Option<pdhg::Prox>,
     dual_flow: RefCell<Flow<u128>>,
 }
@@ -149,9 +148,14 @@ impl HypergraphTotalVariation {
         if !step.is_finite() || step <= 0.0 {
             return Err(invalid("proximal step must be finite and positive"));
         }
-        self.proximal
-            .borrow_mut()
-            .prox(input, zeroed, step, self.l1, self.effective(), output)
+        self.proximal.borrow_mut().prox(
+            input,
+            zeroed,
+            step,
+            threshold::Form::Range { l1: self.l1 },
+            self.effective(),
+            output,
+        )
     }
 }
 

@@ -4,12 +4,17 @@ use num_bigint::BigInt;
 
 use crate::FitError;
 
-use super::super::fusion::{Capacity, Dyadic, Flow, cut_scale, level, root};
+use super::{Capacity, Dyadic, Flow, cut_scale, level, root};
 
 #[derive(Clone, Debug)]
-pub(super) struct Workspace {
+pub(in crate::penalty) struct Workspace {
     small: Flow<i128>,
     wide: Flow<BigInt>,
+}
+
+pub(in crate::penalty) enum Form {
+    Range { l1: f64 },
+    MaxMagnitude,
 }
 
 impl Default for Workspace {
@@ -106,15 +111,19 @@ impl Term {
 }
 
 impl Workspace {
-    pub(super) fn prox<'a>(
+    pub(in crate::penalty) fn prox<'a>(
         &mut self,
         input: &[f64],
         zeroed: &[bool],
         step: f64,
-        l1: f64,
-        hyperedges: impl ExactSizeIterator<Item = (&'a [usize], f64)>,
+        form: Form,
+        groups: impl ExactSizeIterator<Item = (&'a [usize], f64)>,
         output: &mut [f64],
     ) -> Result<(), FitError> {
+        let (l1, magnitudes) = match form {
+            Form::Range { l1 } => (l1, false),
+            Form::MaxMagnitude => (0.0, true),
+        };
         let fixed = |j| zeroed.get(j).copied().unwrap_or(false);
         let mut free = Vec::with_capacity(input.len());
         let mut position = vec![0; input.len()];
@@ -123,17 +132,18 @@ impl Workspace {
             if !fixed(j) {
                 position[j] = free.len();
                 free.push(j);
-                values.push(Dyadic::product(value, 1.0));
+                let level = if magnitudes { value.abs() } else { value };
+                values.push(Dyadic::product(level, 1.0));
             }
         }
         output.fill(0.0);
         if free.is_empty() {
             return Ok(());
         }
-        let mut masses = Vec::with_capacity(hyperedges.len());
-        let mut terms = Vec::with_capacity(hyperedges.len());
+        let mut masses = Vec::with_capacity(groups.len());
+        let mut terms = Vec::with_capacity(groups.len());
         let mut has_boundary = false;
-        for (members, weight) in hyperedges {
+        for (members, weight) in groups {
             let active: Vec<_> = members
                 .iter()
                 .copied()
@@ -148,7 +158,11 @@ impl Workspace {
             terms.push(Term {
                 members: active,
                 mass: masses.len(),
-                kind: if mixed { Kind::Maximum } else { Kind::Range },
+                kind: if magnitudes || mixed {
+                    Kind::Maximum
+                } else {
+                    Kind::Range
+                },
             });
             masses.push(Dyadic::product(weight, step));
         }
@@ -159,21 +173,35 @@ impl Workspace {
             .chain([threshold])
             .chain(masses.iter().copied());
         let (unit, fits_i128) = cut_scale(dyadics, values.len(), masses.len());
+        let domain = if magnitudes {
+            Domain::Magnitude
+        } else if has_boundary {
+            Domain::GroundedRange
+        } else {
+            Domain::SignedRange
+        };
         let problem = Problem {
             values,
             masses,
             terms,
             free,
             threshold,
-            has_boundary,
+            domain,
             unit,
         };
         if fits_i128 {
-            problem.solve(&mut self.small, output)
+            problem.solve(&mut self.small, input, output)
         } else {
-            problem.solve(&mut self.wide, output)
+            problem.solve(&mut self.wide, input, output)
         }
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Domain {
+    SignedRange,
+    GroundedRange,
+    Magnitude,
 }
 
 struct Problem {
@@ -182,46 +210,64 @@ struct Problem {
     terms: Vec<Term>,
     free: Vec<usize>,
     threshold: Dyadic,
-    has_boundary: bool,
+    domain: Domain,
     unit: i32,
 }
 
 impl Problem {
-    fn solve<T: Capacity>(self, flow: &mut Flow<T>, output: &mut [f64]) -> Result<(), FitError> {
+    fn solve<T: Capacity>(
+        self,
+        flow: &mut Flow<T>,
+        input: &[f64],
+        output: &mut [f64],
+    ) -> Result<(), FitError> {
         let values: Vec<T> = self.values.iter().map(|x| x.encode(self.unit)).collect();
         let masses: Vec<T> = self.masses.iter().map(|x| x.encode(self.unit)).collect();
         let threshold: T = self.threshold.encode(self.unit);
         let mut write = |vertices: &[usize], numerator: T, count| {
             let value = level(numerator.into(), count, self.unit)?;
             for &j in vertices {
-                output[self.free[j]] += value;
+                let feature = self.free[j];
+                output[feature] += if self.domain == Domain::Magnitude {
+                    value.copysign(input[feature])
+                } else {
+                    value
+                };
             }
             Ok(())
         };
-        if self.has_boundary {
-            // At positive thresholds a fixed zero is on the sink side. A
-            // mixed edge then charges its mass if any free member is selected.
-            let positive = values
-                .iter()
-                .map(|v| v.clone() - threshold.clone())
-                .collect();
-            total_variation(
-                positive,
-                self.terms.clone(),
-                &masses,
-                flow,
-                |vertices, numerator, count| write(vertices, numerator.max(T::zero()), count),
-            )?;
-            let reflected = values.into_iter().map(|v| -v - threshold.clone()).collect();
-            total_variation(
-                reflected,
+        match self.domain {
+            Domain::Magnitude => threshold_cuts(
+                values,
                 self.terms,
                 &masses,
                 flow,
-                |vertices, numerator, count| write(vertices, -numerator.max(T::zero()), count),
-            )
-        } else {
-            total_variation(
+                |vertices, numerator, count| write(vertices, numerator.max(T::zero()), count),
+            ),
+            Domain::GroundedRange => {
+                // At positive thresholds a fixed zero is on the sink side. A
+                // mixed edge then charges its mass if any free member is selected.
+                let positive = values
+                    .iter()
+                    .map(|v| v.clone() - threshold.clone())
+                    .collect();
+                threshold_cuts(
+                    positive,
+                    self.terms.clone(),
+                    &masses,
+                    flow,
+                    |vertices, numerator, count| write(vertices, numerator.max(T::zero()), count),
+                )?;
+                let reflected = values.into_iter().map(|v| -v - threshold.clone()).collect();
+                threshold_cuts(
+                    reflected,
+                    self.terms,
+                    &masses,
+                    flow,
+                    |vertices, numerator, count| write(vertices, -numerator.max(T::zero()), count),
+                )
+            }
+            Domain::SignedRange => threshold_cuts(
                 values,
                 self.terms,
                 &masses,
@@ -231,7 +277,7 @@ impl Problem {
                     let shrunk = (numerator.abs() - shrinkage).max(T::zero()) * numerator.signum();
                     write(vertices, shrunk, count)
                 },
-            )
+            ),
         }
     }
 }
@@ -264,7 +310,7 @@ fn components(n: usize, terms: Vec<Term>) -> Vec<Component> {
     components
 }
 
-fn total_variation<T: Capacity>(
+fn threshold_cuts<T: Capacity>(
     mut adjusted: Vec<T>,
     terms: Vec<Term>,
     masses: &[T],

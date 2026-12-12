@@ -1,44 +1,17 @@
 //! Coordinate sweeps over components joined at hyperedge extrema.
 
 use lazymatrix::{LazyMatrix, MatrixErrorType, RawColumns};
-use std::{cmp::Ordering, collections::BTreeSet};
+use std::collections::BTreeSet;
 
 use super::{
     Partition,
-    cluster::{Block, scalar_minimum_with_jumps},
+    cluster::{Block, BlockLevel, scalar_minimum_with_jumps},
     quadratic::Weights,
 };
 use crate::error::finite;
 use crate::penalty::fusion::root;
 use crate::solver::observer::notify_inner;
 use crate::{FitError, HypergraphTotalVariation, SolverObserver, StepKind};
-
-struct BlockLevel {
-    value: f64,
-    block: usize,
-}
-
-impl PartialEq for BlockLevel {
-    fn eq(&self, other: &Self) -> bool {
-        self.cmp(other).is_eq()
-    }
-}
-
-impl Eq for BlockLevel {}
-
-impl PartialOrd for BlockLevel {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl Ord for BlockLevel {
-    fn cmp(&self, other: &Self) -> Ordering {
-        self.value
-            .total_cmp(&other.value)
-            .then(self.block.cmp(&other.block))
-    }
-}
 
 #[derive(Default)]
 struct Boundary {

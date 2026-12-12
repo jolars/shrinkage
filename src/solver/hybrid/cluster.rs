@@ -3,6 +3,7 @@
 use lazymatrix::{LazyMatrix, RawColumns};
 use num_rational::BigRational;
 use num_traits::{Signed, ToPrimitive, Zero};
+use std::cmp::Ordering;
 
 use super::quadratic::Weights;
 use crate::error::finite;
@@ -18,6 +19,33 @@ pub(super) struct Block {
     pub(super) value: f64,
     pub(super) column: Vec<f64>,
     pub(super) curvature: f64,
+}
+
+pub(super) struct BlockLevel {
+    pub(super) value: f64,
+    pub(super) block: usize,
+}
+
+impl PartialEq for BlockLevel {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other).is_eq()
+    }
+}
+
+impl Eq for BlockLevel {}
+
+impl PartialOrd for BlockLevel {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for BlockLevel {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.value
+            .total_cmp(&other.value)
+            .then(self.block.cmp(&other.block))
+    }
 }
 
 fn numerical<E>(operation: &'static str, iteration: usize) -> FitError<E> {

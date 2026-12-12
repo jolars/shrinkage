@@ -239,6 +239,11 @@ harness = false
 required-features = ["ndarray_v0_17"]
 
 [[bench]]
+name = "group_linf"
+harness = false
+required-features = ["ndarray_v0_17"]
+
+[[bench]]
 name = "tv_pdhg"
 path = "benches/tv_pdhg/fit.rs"
 harness = false
