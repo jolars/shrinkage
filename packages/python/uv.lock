@@ -1817,6 +1817,11 @@ dependencies = [
     { name = "numpy", version = "2.5.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
 ]
 
+[package.optional-dependencies]
+plot = [
+    { name = "matplotlib" },
+]
+
 [package.dev-dependencies]
 benchmark = [
     { name = "matplotlib" },
@@ -1825,6 +1830,7 @@ benchmark = [
     { name = "skglm" },
 ]
 dev = [
+    { name = "matplotlib" },
     { name = "maturin" },
     { name = "mypy" },
     { name = "pytest" },
@@ -1837,7 +1843,11 @@ docs = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "numpy", specifier = ">=2.0" }]
+requires-dist = [
+    { name = "matplotlib", marker = "extra == 'plot'", specifier = ">=3.10" },
+    { name = "numpy", specifier = ">=2.0" },
+]
+provides-extras = ["plot"]
 
 [package.metadata.requires-dev]
 benchmark = [
@@ -1847,6 +1857,7 @@ benchmark = [
     { name = "skglm", specifier = ">=0.5" },
 ]
 dev = [
+    { name = "matplotlib", specifier = ">=3.10" },
     { name = "maturin", specifier = ">=1.15,<2" },
     { name = "mypy", specifier = ">=1.14" },
     { name = "pytest", specifier = ">=8.3" },

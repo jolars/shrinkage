@@ -1,7 +1,9 @@
 //! Coarse dispatch into typed hybrid and runtime proximal fitting.
 
+mod cross_validation;
 mod path;
 
+pub(crate) use cross_validation::PyModelCrossValidation;
 pub(crate) use path::PyModelPath;
 
 use std::sync::Arc;
@@ -12,7 +14,7 @@ use pyo3::prelude::*;
 use shrinkage::{
     Binomial, ChainFusedLasso, ClusteredLasso, Gaussian, HybridCoordinateDescent, HybridFit,
     HybridStep, MatrixDesign, Normalization, Problem, ProximalFit, ProximalGradient,
-    ProximalPenalty, RuntimeProblem, Slope, SmoothDatafit, WorkingSetPolicy,
+    ProximalPenalty, RuntimeProblem, Slope, SmoothDatafit, StoppingCriterion, WorkingSetPolicy,
 };
 
 use crate::common::{
@@ -147,10 +149,40 @@ fn step((kind, initial_curvature, max_backtracks): StepInput) -> PyResult<Hybrid
 #[derive(Clone)]
 enum Method {
     Hybrid(HybridCoordinateDescent<Array1<f64>>),
-    Proximal(ProximalGradient),
+    Proximal(ProximalSettings),
+}
+
+#[derive(Clone, Copy)]
+struct ProximalSettings {
+    stopping: Option<StoppingCriterion>,
+    max_iterations: usize,
+    initial_step: f64,
+    max_backtracks: usize,
+    screening: bool,
+}
+
+impl ProximalSettings {
+    fn solver<V>(self) -> ProximalGradient<V> {
+        let solver = ProximalGradient::new()
+            .max_iterations(self.max_iterations)
+            .initial_step(self.initial_step)
+            .max_backtracks(self.max_backtracks)
+            .screening(self.screening);
+        match self.stopping {
+            Some(stopping) => solver.terminate_on(stopping),
+            None => solver,
+        }
+    }
 }
 
 impl Method {
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Hybrid(_) => "hybrid",
+            Self::Proximal(_) => "proximal_gradient",
+        }
+    }
+
     fn solve(
         self,
         data: &DenseInputs,
@@ -191,7 +223,7 @@ impl Method {
                 fit.map(|fit| NativeFit::Hybrid(Box::new(fit)))
                     .map_err(DetachedError::from)
             }
-            Self::Proximal(solver) => {
+            Self::Proximal(settings) => {
                 let datafit: Box<dyn SmoothDatafit> = match family {
                     Family::Gaussian => {
                         Box::new(Gaussian::new(&data.response).fit_intercept(fit_intercept))
@@ -207,7 +239,7 @@ impl Method {
                 )
                 .normalize(normalization);
                 problem
-                    .fit_with(&solver)
+                    .fit_with(&settings.solver())
                     .map(|fit| NativeFit::Proximal(Box::new(fit)))
                     .map_err(DetachedError::from)
             }
@@ -262,16 +294,14 @@ impl PySolver {
         max_backtracks: isize,
         screening: bool,
     ) -> PyResult<Self> {
-        let mut solver = ProximalGradient::new()
-            .max_iterations(positive("max_iterations", max_iterations)?)
-            .initial_step(initial_step)
-            .max_backtracks(nonnegative("max_backtracks", max_backtracks)?)
-            .screening(screening);
-        if let Some(stopping) = stopping {
-            solver = solver.terminate_on(parse_stopping(stopping)?);
-        }
         Ok(Self {
-            method: Method::Proximal(solver),
+            method: Method::Proximal(ProximalSettings {
+                max_iterations: positive("max_iterations", max_iterations)?,
+                initial_step,
+                max_backtracks: nonnegative("max_backtracks", max_backtracks)?,
+                screening,
+                stopping: stopping.map(parse_stopping).transpose()?,
+            }),
         })
     }
 
@@ -334,6 +364,45 @@ impl PySolver {
                 normalization,
                 penalty,
                 request,
+            )
+        })
+        .map_err(DetachedError::into_python)
+    }
+
+    #[pyo3(signature = (x, y, family, fit_intercept, normalization_name, penalty, *, cv, penalties = None, options = None, copy = true))]
+    #[allow(clippy::too_many_arguments)]
+    fn cross_validate(
+        &self,
+        py: Python<'_>,
+        x: &Bound<'_, PyAny>,
+        y: &Bound<'_, PyAny>,
+        family: &str,
+        fit_intercept: bool,
+        normalization_name: &str,
+        penalty: PenaltyInput,
+        cv: cross_validation::OptionsInput,
+        penalties: Option<Vec<PenaltyInput>>,
+        options: Option<path::OptionsInput>,
+        copy: bool,
+    ) -> PyResult<cross_validation::Output> {
+        let family = Family::parse(family)?;
+        let normalization = normalization(normalization_name)?;
+        let penalty = Penalty::parse(penalty)?;
+        let request = path::Request::parse(penalties, options)?;
+        let cv = cross_validation::Options::parse(cv, family)?;
+        let method = self.method.clone();
+        let data = DenseInputs::from_python(x, y, copy)?;
+        py.detach(move || {
+            let cv = cv.build(&data.response)?;
+            cross_validation::solve(
+                method,
+                &data,
+                family,
+                fit_intercept,
+                normalization,
+                penalty,
+                request,
+                &cv,
             )
         })
         .map_err(DetachedError::into_python)

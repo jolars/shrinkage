@@ -41,13 +41,30 @@ def check_wheel(wheel: Path, directory: Path, tests: Path) -> None:
     run(
         str(executable),
         "-I",
+        "-c",
+        "import importlib.util; assert importlib.util.find_spec('matplotlib') is None",
+        cwd=directory,
+    )
+    discover = (
+        str(executable),
+        "-I",
         "-m",
         "unittest",
         "discover",
         "--start-directory",
         str(tests),
+    )
+    run(*discover, cwd=directory)
+    run(
+        "uv",
+        "pip",
+        "install",
+        "--python",
+        str(executable),
+        f"{wheel}[plot]",
         cwd=directory,
     )
+    run(*discover, "--pattern", "test_cross_validation_plot.py", cwd=directory)
 
 
 def main() -> None:

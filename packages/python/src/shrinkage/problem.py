@@ -7,13 +7,22 @@ from dataclasses import dataclass, field
 from typing import overload
 
 from ._common import Family, Normalization
+from .cross_validation import CrossValidation, CrossValidationFit
 from .datafit import Binomial, Gaussian
 from .fit import HybridFit, ProximalFit
-from .path import PathFit, PathOptions
-from .penalty import ChainFusedLasso, ClusteredLasso, Slope
+from .path import OptionsSpec, PathFit, PathOptions
+from .penalty import ChainFusedLasso, ClusteredLasso, PenaltySpec, Slope
 from .solver import HybridCoordinateDescent, ProximalGradient
 
 __all__ = ["Problem"]
+
+
+def _path_options(options: PathOptions | None) -> OptionsSpec:
+    if options is None:
+        options = PathOptions()
+    if not isinstance(options, PathOptions):
+        raise TypeError("options must be PathOptions")
+    return options._spec()
 
 
 @dataclass(frozen=True, eq=False)
@@ -42,6 +51,16 @@ class Problem:
                 "solver must be HybridCoordinateDescent or ProximalGradient"
             )
         return "gaussian" if isinstance(self.datafit, Gaussian) else "binomial"
+
+    def _path_penalties(
+        self, penalties: Iterable[ClusteredLasso | ChainFusedLasso | Slope]
+    ) -> list[PenaltySpec]:
+        points = tuple(penalties)
+        if any(type(point) is not type(self.penalty) for point in points):
+            raise TypeError(
+                "path penalties must have the same type as the problem penalty"
+            )
+        return [point._spec() for point in points]
 
     @overload
     def fit_with(
@@ -117,11 +136,7 @@ class Problem:
         without returning a partial path. Dense input and GIL rules match fit.
         """
         family = self._validate(solver)
-        points = tuple(penalties)
-        if any(type(point) is not type(self.penalty) for point in points):
-            raise TypeError(
-                "path penalties must have the same type as the problem penalty"
-            )
+        points = self._path_penalties(penalties)
         native = solver._native().path(
             self.x,
             self.datafit.y,
@@ -129,7 +144,7 @@ class Problem:
             self.datafit.fit_intercept,
             self.normalization,
             self.penalty._spec(),
-            penalties=[point._spec() for point in points],
+            penalties=points,
             copy=copy,
         )
         return (
@@ -172,10 +187,7 @@ class Problem:
         null optimum is not finite. Inputs are copied once for the whole path.
         """
         family = self._validate(solver)
-        if options is None:
-            options = PathOptions()
-        if not isinstance(options, PathOptions):
-            raise TypeError("options must be PathOptions")
+        path_options = _path_options(options)
         native = solver._native().path(
             self.x,
             self.datafit.y,
@@ -183,11 +195,127 @@ class Problem:
             self.datafit.fit_intercept,
             self.normalization,
             self.penalty._spec(),
-            options=options._spec(),
+            options=path_options,
             copy=copy,
         )
         return (
             PathFit(native, HybridFit)
             if isinstance(solver, HybridCoordinateDescent)
             else PathFit(native, ProximalFit)
+        )
+
+    @overload
+    def cross_validate_path_with(
+        self,
+        solver: HybridCoordinateDescent,
+        penalties: Iterable[ClusteredLasso | ChainFusedLasso | Slope],
+        *,
+        cv: CrossValidation | None = None,
+        copy: bool = True,
+    ) -> CrossValidationFit[HybridFit]: ...
+
+    @overload
+    def cross_validate_path_with(
+        self,
+        solver: ProximalGradient,
+        penalties: Iterable[ClusteredLasso | ChainFusedLasso | Slope],
+        *,
+        cv: CrossValidation | None = None,
+        copy: bool = True,
+    ) -> CrossValidationFit[ProximalFit]: ...
+
+    def cross_validate_path_with(
+        self,
+        solver: HybridCoordinateDescent | ProximalGradient,
+        penalties: Iterable[ClusteredLasso | ChainFusedLasso | Slope],
+        *,
+        cv: CrossValidation | None = None,
+        copy: bool = True,
+    ) -> CrossValidationFit[HybridFit] | CrossValidationFit[ProximalFit]:
+        """Score explicit candidates and refit the complete path on all rows.
+
+        Order the nonempty sequence by preference for simpler models. Each
+        fold estimates preprocessing on its training rows and fits every
+        candidate. Failed or nonconverged points raise an error with fold or
+        refit context. Dense input and GIL rules match ``fit_with``.
+        """
+        return self._cross_validate(
+            solver, cv, copy=copy, penalties=self._path_penalties(penalties)
+        )
+
+    @overload
+    def cross_validate_regularization_path_with(
+        self,
+        solver: HybridCoordinateDescent,
+        options: PathOptions | None = None,
+        *,
+        cv: CrossValidation | None = None,
+        copy: bool = True,
+    ) -> CrossValidationFit[HybridFit]: ...
+
+    @overload
+    def cross_validate_regularization_path_with(
+        self,
+        solver: ProximalGradient,
+        options: PathOptions | None = None,
+        *,
+        cv: CrossValidation | None = None,
+        copy: bool = True,
+    ) -> CrossValidationFit[ProximalFit]: ...
+
+    def cross_validate_regularization_path_with(
+        self,
+        solver: HybridCoordinateDescent | ProximalGradient,
+        options: PathOptions | None = None,
+        *,
+        cv: CrossValidation | None = None,
+        copy: bool = True,
+    ) -> CrossValidationFit[HybridFit] | CrossValidationFit[ProximalFit]:
+        """Score automatic candidates at fractions of each training-fold anchor.
+
+        Each fold estimates its own preprocessing and starting anchor, unless
+        ``lambda_start`` supplies a common anchor. The full-data path is
+        fitted after selection. Cross-validation disables early stopping so
+        every fold and the refit path use all requested fractions.
+        """
+        return self._cross_validate(
+            solver, cv, copy=copy, options=_path_options(options)
+        )
+
+    def _cross_validate(
+        self,
+        solver: HybridCoordinateDescent | ProximalGradient,
+        cv: CrossValidation | None,
+        *,
+        copy: bool,
+        penalties: list[PenaltySpec] | None = None,
+        options: OptionsSpec | None = None,
+    ) -> CrossValidationFit[HybridFit] | CrossValidationFit[ProximalFit]:
+        family = self._validate(solver)
+        if cv is None:
+            cv = CrossValidation()
+        if not isinstance(cv, CrossValidation):
+            raise TypeError("cv must be CrossValidation")
+        native, folds, refit = solver._native().cross_validate(
+            self.x,
+            self.datafit.y,
+            family,
+            self.datafit.fit_intercept,
+            self.normalization,
+            self.penalty._spec(),
+            cv=cv._spec(),
+            penalties=penalties,
+            options=options,
+            copy=copy,
+        )
+        if isinstance(solver, HybridCoordinateDescent):
+            return CrossValidationFit(
+                native,
+                tuple(PathFit(path, HybridFit) for path in folds),
+                PathFit(refit, HybridFit),
+            )
+        return CrossValidationFit(
+            native,
+            tuple(PathFit(path, ProximalFit) for path in folds),
+            PathFit(refit, ProximalFit),
         )

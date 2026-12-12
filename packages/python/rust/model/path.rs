@@ -6,8 +6,8 @@ use shrinkage::{PathFit, PathOptions, PathTermination, PenaltyMaximum, RuntimeDe
 pub(super) type OptionsInput = (isize, Option<f64>, Option<f64>, bool, isize, f64, f64);
 type Predictions = (usize, Vec<Vec<f64>>);
 
-pub(super) enum Request {
-    Explicit(Vec<Penalty>),
+pub(super) enum Request<P = Penalty> {
+    Explicit(Vec<P>),
     Automatic(PathOptions),
 }
 
@@ -43,7 +43,65 @@ impl Request {
             )),
         }
     }
+
+    pub(super) fn map<P>(
+        self,
+        convert: impl FnMut(Penalty) -> Result<P, DetachedError>,
+    ) -> Result<Request<P>, DetachedError> {
+        match self {
+            Self::Explicit(points) => Ok(Request::Explicit(
+                points.into_iter().map(convert).collect::<Result<_, _>>()?,
+            )),
+            Self::Automatic(options) => Ok(Request::Automatic(options)),
+        }
+    }
 }
+
+// Match the complete penalty type before solving so each path can reuse its
+// workspace. Both the ordinary path and CV use the same converters and records.
+macro_rules! with_penalty {
+    ($base:expr, $request:expr, $solve:ident) => {{
+        let mismatch = || {
+            DetachedError::from(
+                shrinkage::FitError::<std::convert::Infallible>::InvalidInput {
+                    message: "path penalties must have the same type as the problem penalty".into(),
+                },
+            )
+        };
+        macro_rules! dispatch {
+            ($typed_base:expr, $candidate:pat => $typed:expr, $record:expr) => {{
+                let request = $request.map(|penalty| match penalty {
+                    $candidate => Ok($typed),
+                    _ => Err(mismatch()),
+                })?;
+                $solve!($typed_base, request, $record)
+            }};
+        }
+        match $base {
+            Penalty::Clustered(l1, fusion) => dispatch!(
+                ClusteredLasso::new(l1, fusion),
+                Penalty::Clustered(l1, fusion) => ClusteredLasso::new(l1, fusion),
+                |p: &ClusteredLasso| ("clustered_lasso".into(), p.l1(), p.fusion(), None)
+            ),
+            Penalty::Chain(l1, fusion, weights) => dispatch!(
+                chain(l1, fusion, weights),
+                Penalty::Chain(l1, fusion, weights) => chain(l1, fusion, weights),
+                |p: &ChainFusedLasso| (
+                    "chain_fused_lasso".into(),
+                    p.l1(),
+                    p.fusion(),
+                    p.weights().map(<[f64]>::to_vec)
+                )
+            ),
+            Penalty::Slope(weights) => dispatch!(
+                Slope::new(weights),
+                Penalty::Slope(weights) => Slope::new(weights),
+                |p: &Slope| ("slope".into(), 0.0, 0.0, Some(p.weights().to_vec()))
+            ),
+        }
+    }};
+}
+pub(super) use with_penalty;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn solve(
@@ -57,32 +115,17 @@ pub(super) fn solve(
 ) -> Result<PyModelPath, DetachedError> {
     let matrix = data.design.matrix();
     let nfeatures = matrix.ncols();
-    let solver_name = match method {
-        Method::Hybrid(_) => "hybrid",
-        Method::Proximal(_) => "proximal_gradient",
-    };
-    // The same penalty type is required across points so hybrid workspaces can
-    // retain their cluster storage, screening certificates, and working sets.
+    let solver_name = method.name();
     macro_rules! solve {
-        ($base:expr, $convert:expr, $record:expr) => {{
-            let (points, options) = match request {
-                Request::Explicit(points) => (
-                    Some(
-                        points
-                            .into_iter()
-                            .map($convert)
-                            .collect::<Result<Vec<_>, _>>()?,
-                    ),
-                    None,
-                ),
-                Request::Automatic(options) => (None, Some(options)),
-            };
+        ($base:expr, $request:expr, $record:expr) => {{
             macro_rules! fit {
                 ($problem:expr, $solver:expr, $wrap:expr) => {{
                     let problem = $problem.normalize(normalization);
-                    let path = match points {
-                        Some(points) => problem.fit_path_with(&$solver, points),
-                        None => problem.fit_regularization_path_with(&$solver, &options.unwrap()),
+                    let path = match $request {
+                        Request::Explicit(points) => problem.fit_path_with(&$solver, points),
+                        Request::Automatic(options) => {
+                            problem.fit_regularization_path_with(&$solver, &options)
+                        }
                     }
                     .map_err(DetachedError::from)?;
                     Ok(collect(
@@ -104,14 +147,14 @@ pub(super) fn solve(
                                 NativeFit::Hybrid(Box::new(fit))
                             })
                         }
-                        Method::Proximal(solver) => fit!(
+                        Method::Proximal(settings) => fit!(
                             Problem::new(
                                 Box::new(MatrixDesign::<_, Array1<f64>>::new(&matrix))
                                     as Box<dyn RuntimeDesign>,
                                 datafit,
                                 $base,
                             ),
-                            solver,
+                            settings.solver(),
                             |fit| NativeFit::Proximal(Box::new(fit))
                         ),
                     }
@@ -123,47 +166,10 @@ pub(super) fn solve(
             }
         }};
     }
-    let mismatch = || {
-        DetachedError::from(
-            shrinkage::FitError::<std::convert::Infallible>::InvalidInput {
-                message: "path penalties must have the same type as the problem penalty".into(),
-            },
-        )
-    };
-    match base {
-        Penalty::Clustered(l1, fusion) => solve!(
-            ClusteredLasso::new(l1, fusion),
-            |penalty| match penalty {
-                Penalty::Clustered(l1, fusion) => Ok(ClusteredLasso::new(l1, fusion)),
-                _ => Err(mismatch()),
-            },
-            |p: &ClusteredLasso| ("clustered_lasso".into(), p.l1(), p.fusion(), None)
-        ),
-        Penalty::Chain(l1, fusion, weights) => solve!(
-            chain(l1, fusion, weights),
-            |penalty| match penalty {
-                Penalty::Chain(l1, fusion, weights) => Ok(chain(l1, fusion, weights)),
-                _ => Err(mismatch()),
-            },
-            |p: &ChainFusedLasso| (
-                "chain_fused_lasso".into(),
-                p.l1(),
-                p.fusion(),
-                p.weights().map(<[f64]>::to_vec)
-            )
-        ),
-        Penalty::Slope(weights) => solve!(
-            Slope::new(weights),
-            |penalty| match penalty {
-                Penalty::Slope(weights) => Ok(Slope::new(weights)),
-                _ => Err(mismatch()),
-            },
-            |p: &Slope| ("slope".into(), 0.0, 0.0, Some(p.weights().to_vec()))
-        ),
-    }
+    with_penalty!(base, request, solve)
 }
 
-fn collect<F, P>(
+pub(super) fn collect<F, P>(
     path: PathFit<F, P>,
     family: Family,
     solver: &'static str,

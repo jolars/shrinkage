@@ -5,6 +5,7 @@ _PolicySpec = tuple[str, int, bool]
 _PolicyRecord = tuple[Literal["auto", "disabled", "ever_active", "adaptive"], int, bool]
 _StepSpec = tuple[str, float | None, int]
 _OptionsSpec = tuple[int, float | None, float | None, bool, int, float, float]
+_CVSpec = tuple[tuple[int, ...] | None, int | None, int, bool, str | None, str]
 
 __version__: str
 
@@ -115,6 +116,42 @@ class _Solver:
         options: _OptionsSpec | None = None,
         copy: bool = True,
     ) -> _ModelPath: ...
+    def cross_validate(
+        self,
+        x: object,
+        y: object,
+        family: str,
+        fit_intercept: bool,
+        normalization_name: str,
+        penalty: _PenaltySpec,
+        *,
+        cv: _CVSpec,
+        penalties: list[_PenaltySpec] | None = None,
+        options: _OptionsSpec | None = None,
+        copy: bool = True,
+    ) -> tuple[_ModelCrossValidation, list[_ModelPath], _ModelPath]: ...
+
+class _ModelCrossValidation:
+    @property
+    def fold_ids(self) -> list[int]: ...
+    @property
+    def fold_scores(self) -> list[list[float]]: ...
+    @property
+    def mean_scores(self) -> list[float]: ...
+    @property
+    def standard_errors(self) -> list[float]: ...
+    @property
+    def relative_strengths(self) -> list[float] | None: ...
+    @property
+    def metric(self) -> Literal["mse", "mae", "log_loss", "deviance"]: ...
+    @property
+    def selection_rule(self) -> Literal["minimum_error", "one_standard_error"]: ...
+    @property
+    def minimum_index(self) -> int: ...
+    @property
+    def one_standard_error_index(self) -> int: ...
+    @property
+    def selected_index(self) -> int: ...
 
 class _ModelPath:
     @property

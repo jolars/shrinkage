@@ -197,7 +197,7 @@
   fused coefficient trajectories. Return plot objects for customization,
   keep plotting dependencies optional, and verify plotted data and
   noninteractive rendering with runnable examples.
-- [ ] **Cross-validation plotting:** Plot mean validation scores, uncertainty,
+- [x] **Cross-validation plotting:** Plot mean validation scores, uncertainty,
   and selected tuning points from cross-validation results. Support the
   documented multi-parameter tuning representation and both selection rules.
   Verify plotted values against result arrays and add an example that fits,
@@ -216,7 +216,7 @@
   with explicit output shapes, complete tuning metadata, per-point
   diagnostics, and prediction. Compare warm starts, failures, screening,
   working sets, and predictions with Rust paths in installed-package tests.
-- [ ] **Python cross-validation:** Bind fold configuration, scoring, selection,
+- [x] **Python cross-validation:** Bind fold configuration, scoring, selection,
   and refitting, and connect the result objects to plotting. Verify selected
   penalties, uncertainty, refits, failure handling, and leakage checks
   against Rust results. Add an installed-package workflow for each MVP

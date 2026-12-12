@@ -4,7 +4,10 @@ use std::fmt::Display;
 
 use pyo3::exceptions::{PyFloatingPointError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
-use shrinkage::{Centering, FitError, Normalization, Scaling, StoppingCriterion, Termination};
+use shrinkage::{
+    Centering, CrossValidationError, FitError, Normalization, Scaling, StoppingCriterion,
+    Termination,
+};
 
 pub(crate) fn normalization(value: &str) -> PyResult<Normalization> {
     match value {
@@ -97,6 +100,16 @@ enum ErrorKind {
     Runtime,
 }
 
+impl<E> From<&FitError<E>> for ErrorKind {
+    fn from(error: &FitError<E>) -> Self {
+        match error {
+            FitError::InvalidInput { .. } | FitError::UnsupportedCombination { .. } => Self::Value,
+            FitError::NumericalFailure { .. } => Self::FloatingPoint,
+            FitError::LineSearchFailure { .. } | FitError::Backend { .. } => Self::Runtime,
+        }
+    }
+}
+
 /// Runtime backend sources need not be Send, so transport only their owned message.
 pub(crate) struct DetachedError {
     kind: ErrorKind,
@@ -105,15 +118,25 @@ pub(crate) struct DetachedError {
 
 impl<E: Display> From<FitError<E>> for DetachedError {
     fn from(error: FitError<E>) -> Self {
-        let message = error.to_string();
-        let kind = match error {
-            FitError::InvalidInput { .. } | FitError::UnsupportedCombination { .. } => {
-                ErrorKind::Value
-            }
-            FitError::NumericalFailure { .. } => ErrorKind::FloatingPoint,
-            FitError::LineSearchFailure { .. } | FitError::Backend { .. } => ErrorKind::Runtime,
+        Self {
+            kind: ErrorKind::from(&error),
+            message: error.to_string(),
+        }
+    }
+}
+
+impl<E: Display> From<CrossValidationError<E>> for DetachedError {
+    fn from(error: CrossValidationError<E>) -> Self {
+        let kind = match &error {
+            CrossValidationError::InvalidInput { source }
+            | CrossValidationError::Fold { source, .. }
+            | CrossValidationError::Refit { source } => ErrorKind::from(source),
+            CrossValidationError::NonConverged { .. } => ErrorKind::Runtime,
         };
-        Self { kind, message }
+        Self {
+            kind,
+            message: error.to_string(),
+        }
     }
 }
 

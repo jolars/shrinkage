@@ -1781,9 +1781,8 @@ adds cluster metadata, working-set diagnostics, and inner and outer work
 counters. Cluster labels and values use the optimization scale; SLOPE
 additionally retains individual signs. Array-valued properties return
 independent NumPy copies. `predict` returns Gaussian means or binomial logits
-with shape `(n_samples,)`. Neither prediction nor result inspection refits
-normalization. Python cross-validation and plotting remain subsequent
-milestones.
+with shape `(n_samples,)`. Prediction and result inspection use the fitted
+normalization.
 
 The `python_model_fixture` generator checks all twelve penalty, family, and
 solver combinations against typed public Rust fits, including normalization,
@@ -1834,6 +1833,16 @@ iteration-limit continuation, screening, working sets, early stopping, and
 failures against public typed Rust paths. The same comparisons and a runnable
 six-combination path example run against installed wheels and wheels rebuilt
 from isolated source distributions.
+
+### Python cross-validation
+
+Both Python path solvers use Rust's typed cross-validation with the same dense
+input snapshots as ordinary fitting. `CrossValidationFit` exposes the fold paths
+and full-data refit as `PathFit` objects. Fold scores use the shape
+`(n_folds, n_candidates)`, with selection indices along the candidate axis.
+Automatic paths expose shared relative strengths. Explicit paths retain their
+full penalty settings in caller order. The optional `plot` extra uses these
+coordinates, the recorded standard errors, and both selection indices.
 
 ## 12. Results, correctness, and performance
 

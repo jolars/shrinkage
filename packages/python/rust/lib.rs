@@ -27,5 +27,6 @@ fn _shrinkage(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<model::PySolver>()?;
     module.add_class::<model::PyModelFit>()?;
     module.add_class::<model::PyModelPath>()?;
+    module.add_class::<model::PyModelCrossValidation>()?;
     Ok(())
 }

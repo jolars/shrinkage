@@ -31,6 +31,10 @@ from ._common import (
 from ._common import (
     Termination as Termination,
 )
+from .cross_validation import CrossValidation as CrossValidation
+from .cross_validation import CrossValidationFit as CrossValidationFit
+from .cross_validation import SelectionRule as SelectionRule
+from .cross_validation import ValidationMetric as ValidationMetric
 from .datafit import Binomial as Binomial
 from .datafit import Gaussian as Gaussian
 from .fit import (
@@ -78,6 +82,8 @@ __all__ = [
     "Binomial",
     "ChainFusedLasso",
     "ClusteredLasso",
+    "CrossValidation",
+    "CrossValidationFit",
     "Gaussian",
     "HybridCoordinateDescent",
     "HybridFit",
@@ -93,9 +99,11 @@ __all__ = [
     "ProximalFit",
     "ProximalGradient",
     "ScreeningDiagnostics",
+    "SelectionRule",
     "Slope",
     "StoppingCriterion",
     "Termination",
+    "ValidationMetric",
     "WorkingSetDiagnostics",
     "WorkingSetPolicy",
     "__version__",
