@@ -78,10 +78,10 @@ convergence. No chain-specific duality gap is implemented.
 Use `ProximalGradient::<Col<f64>>::new()` on the same problem for the reference
 solver. The complete prox applies weighted taut strings followed by uniform L1
 soft-thresholding in `O(p)` time with reusable `O(p)` scratch. Runtime problems
-support PG; hybrid fits use typed Gaussian or binomial problems and dense
-segment aggregates. Each retained aggregate set costs approximately `8 * n * K`
-bytes for `K` segments, and PG transitions stage a second set. Buffers retain
-their high-water capacities.
+support PG. Hybrid fits use typed Gaussian or binomial problems with dense or
+CSC input. A dense aggregate set costs approximately `8 * n * K` bytes for `K`
+segments. CSC input stores occupied rows and the common value introduced by
+centering for each sparse aggregate. PG transitions stage a second set.
 
 ## Reproduce validation
 
@@ -93,21 +93,21 @@ limits, and intercepts. Regenerate them with the pinned generator:
 devenv shell -- uv run --script scripts/chain_fused_lasso_fixtures.py
 devenv shell -- cargo run --locked --example chain_fused_lasso --features faer_v0_24
 devenv shell -- task bench:chain
+devenv shell -- task bench:chain:csc
 devenv shell -- task bench:chain:heap
 ```
 
 Timing benchmarks include complete solves at matched accuracy and bounded runs
 covering setup, the first PG step, and a subsequent rebuild after five sweeps.
 Those bounded timings include preprocessing and final diagnostics. Heap checks
-measure warmed proximal allocations and complete-solve storage with few segments
-and nearly one segment per feature. Replace `Gaussian::new(&y)` with
-`Binomial::new(&y)` to fit logistic regression through hybrid IRLS. See the
-[logistic fitting controls](clustered-lasso.md) for budgets, diagnostics, and
-benchmarks. Predictions remain logits.
+measure warmed proximal allocations and complete-solve storage on dense and CSC
+inputs. Replace `Gaussian::new(&y)` with `Binomial::new(&y)` to fit logistic
+regression through hybrid IRLS. See the [logistic fitting
+controls](clustered-lasso.md) for budgets, diagnostics, and benchmarks.
+Predictions remain logits.
 
 Gaussian and binomial [hybrid paths](../modeling.md#regularization-paths)
 support explicit strength pairs and automatic fixed-ratio sequences. Python
 exposes fits, paths, and prediction with explicit hybrid or PG selection; see
 the [Python path
-guide](../../../packages/python/docs/overview.md#regularization-paths). Fusion
-screening and sparse-specific optimizations follow later roadmap milestones.
+guide](../../../packages/python/docs/overview.md#regularization-paths).

@@ -10,6 +10,8 @@ use shrinkage::{
 
 #[path = "common/chain.rs"]
 mod fixture;
+#[path = "common/chain_csc.rs"]
+mod sparse;
 
 #[global_allocator]
 static ALLOCATOR: dhat::Alloc = dhat::Alloc;
@@ -66,6 +68,31 @@ fn main() {
             println!(
                 "{label},{n},{p},{segments},{pg_steps},{sweeps},{},{},{}",
                 stats.total_blocks, stats.total_bytes, stats.max_bytes
+            );
+        }
+    }
+    for (name, sparsity, fusion) in sparse::CASES {
+        let case = sparse::Case::new(sparsity, fusion);
+        for label in ["dense", "csc"] {
+            let profiler = dhat::Profiler::builder().testing().build();
+            let fit = if label == "dense" {
+                case.design.fit(&case.design.dense, case.penalty())
+            } else {
+                case.design.fit(&case.design.csc, case.penalty())
+            };
+            let stats = dhat::HeapStats::get();
+            drop(profiler);
+            case.check(&format!("{name}/{label}"), &fit);
+            println!(
+                "{name}_{label},{},{},{},{},{},{},{},{}",
+                case.design.dense.nrows(),
+                case.design.dense.ncols(),
+                fit.cluster_values().len(),
+                fit.pg_steps(),
+                fit.coordinate_sweeps(),
+                stats.total_blocks,
+                stats.total_bytes,
+                stats.max_bytes,
             );
         }
     }

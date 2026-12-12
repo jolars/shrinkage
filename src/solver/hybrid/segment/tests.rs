@@ -50,6 +50,7 @@ fn assert_state(
     penalty: &ChainFusedLasso,
 ) {
     let mut end = 0;
+    let mut buffer = Vec::new();
     for (label, segment) in state.segments.iter().enumerate() {
         assert_eq!(segment.start, end);
         assert!(segment.end > segment.start);
@@ -69,7 +70,8 @@ fn assert_state(
             .iter()
             .map(|row| row[segment.start..segment.end].iter().sum())
             .collect();
-        for (&a, &b) in segment.column.iter().zip(&column) {
+        let aggregate = segment.column.as_slice(&mut buffer, rows.len());
+        for (&a, &b) in aggregate.iter().zip(&column) {
             close(a, b);
         }
         close(
@@ -281,27 +283,32 @@ fn sweeps_match_independently_rebuilt_restricted_problems() {
 
 #[test]
 fn adjacent_merges_include_cross_terms_and_preserve_the_moving_identity() {
-    let x = Matrix::from_rows(&[&[1.0, 2.0, 3.0]]);
     let penalty = ChainFusedLasso::new(0.0, 1.0);
-    let mut state = State::new(1, 3);
-    state
-        .rebuild(
-            &LazyMatrix::from_column_parts(&x, None, None),
-            &[1.0, 0.0, 1.0],
-            &[0.0],
-            &penalty,
-            0,
-        )
-        .unwrap();
-    state
-        .move_segment::<std::convert::Infallible>(1, 1.0, 1)
-        .unwrap();
-    assert_eq!(state.segments.len(), 1);
-    assert_eq!(state.segments[0].id, 1);
-    assert_eq!(state.segments[0].column, [6.0]);
-    assert_eq!(state.segments[0].curvature, 36.0);
-    assert_eq!(state.positions, [usize::MAX, 0, usize::MAX]);
-    assert_eq!(state.labels, [0, 0, 0]);
+    for n in [1, 16] {
+        let mut rows = vec![&[0.0, 0.0, 0.0][..]; n];
+        rows[0] = &[1.0, 2.0, 3.0];
+        let x = Matrix::from_rows(&rows);
+        let matrix = LazyMatrix::from_column_parts(&x, Some(vec![0.25, 0.5, 0.75]), None);
+        let mut state = State::new(n, 3);
+        state
+            .rebuild(&matrix, &[1.0, 0.0, 1.0], &vec![0.0; n], &penalty, 0)
+            .unwrap();
+        state
+            .move_segment::<std::convert::Infallible>(1, 1.0, 1)
+            .unwrap();
+        assert_eq!(state.segments.len(), 1);
+        assert_eq!(state.segments[0].id, 1);
+        let mut expected = vec![-1.5; n];
+        expected[0] = 4.5;
+        assert_eq!(
+            state.segments[0].column.as_slice(&mut Vec::new(), n),
+            expected
+        );
+        let curvature = expected.iter().map(|a| a * a).sum::<f64>() / n as f64;
+        assert_eq!(state.segments[0].curvature, curvature);
+        assert_eq!(state.positions, [usize::MAX, 0, usize::MAX]);
+        assert_eq!(state.labels, [0, 0, 0]);
+    }
 }
 
 #[test]
@@ -389,15 +396,83 @@ fn rebuilds_reuse_columns_even_when_only_segment_boundaries_change() {
     state
         .rebuild(&matrix, &[1.0, 1.0, 2.0], &[0.0; 2], &penalty, 0)
         .unwrap();
-    let mut pointers: Vec<_> = state.segments.iter().map(|s| s.column.as_ptr()).collect();
+    let mut buffer = Vec::new();
+    let mut pointers: Vec<_> = state
+        .segments
+        .iter()
+        .map(|s| s.column.as_slice(&mut buffer, 2).as_ptr())
+        .collect();
     state
         .rebuild(&matrix, &[1.0, 2.0, 2.0], &[1.0; 2], &penalty, 1)
         .unwrap();
-    let mut rebuilt: Vec<_> = state.segments.iter().map(|s| s.column.as_ptr()).collect();
+    let mut rebuilt: Vec<_> = state
+        .segments
+        .iter()
+        .map(|s| s.column.as_slice(&mut buffer, 2).as_ptr())
+        .collect();
     pointers.sort();
     rebuilt.sort();
     assert_eq!(pointers, rebuilt);
     assert_eq!(state.labels, [0, 1, 1]);
-    assert_eq!(state.segments[0].column, [1.0, 2.0]);
-    assert_eq!(state.segments[1].column, [5.0, 0.0]);
+    assert_eq!(
+        state.segments[0].column.as_slice(&mut buffer, 2),
+        [1.0, 2.0]
+    );
+    assert_eq!(
+        state.segments[1].column.as_slice(&mut buffer, 2),
+        [5.0, 0.0]
+    );
+}
+
+#[test]
+fn sparse_segment_rebuilds_bound_capacity_and_refresh_residuals() {
+    let (n, p) = (512, 16);
+    let rows: Vec<_> = (0..n)
+        .map(|i| {
+            (0..p)
+                .map(|j| match i {
+                    0 => 2.0,
+                    i if i == 2 * j + 1 => -0.75,
+                    _ => 0.0,
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let x = Matrix::from_rows(&rows.iter().map(Vec::as_slice).collect::<Vec<_>>());
+    let centers: Vec<_> = (0..p).map(|j| (j + 1) as f64 / 256.0).collect();
+    let scales: Vec<_> = (0..p).map(|j| 1.0 + j as f64 / 16.0).collect();
+    let normalized: Vec<_> = rows
+        .iter()
+        .map(|row| (0..p).map(|j| (row[j] - centers[j]) / scales[j]).collect())
+        .collect();
+    let matrix = LazyMatrix::from_column_parts(&x, Some(centers), Some(scales));
+    let y: Vec<_> = (0..n).map(|i| (i % 7) as f64 - 2.0).collect();
+    let penalty = ChainFusedLasso::new(0.0, 0.001)
+        .with_weights((0..p - 1).map(|j| (j % 7) as f64 / 3.0).collect());
+    let mut state = State::new(n, p);
+    let aggregate_bytes = |state: &State| {
+        state
+            .segments
+            .iter()
+            .chain(&state.spare)
+            .map(|segment| segment.column.capacity_bytes())
+            .sum::<usize>()
+    };
+    let budget = 2 * 2 * p * size_of::<(usize, f64)>();
+    for (iteration, width) in [1, p, 4, 1].into_iter().enumerate() {
+        let mut beta: Vec<_> = (0..p).map(|j| (j / width) as f64 / 4.0).collect();
+        let mut intercept = 0.5;
+        let fresh = residual(&normalized, &y, &beta, intercept);
+        state.residual.fill(1e6);
+        state
+            .rebuild(&matrix, &beta, &fresh, &penalty, iteration)
+            .unwrap();
+        assert!(aggregate_bytes(&state) <= budget);
+        assert_state(&state, &normalized, &y, &beta, intercept, &penalty);
+        state
+            .sweep::<std::convert::Infallible>(&mut beta, &mut intercept, true, &penalty, iteration)
+            .unwrap();
+        assert_state(&state, &normalized, &y, &beta, intercept, &penalty);
+        assert!(aggregate_bytes(&state) <= budget);
+    }
 }

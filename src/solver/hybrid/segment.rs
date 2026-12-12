@@ -6,6 +6,7 @@ mod tests;
 use lazymatrix::{LazyMatrix, RawColumns};
 
 use super::Partition;
+use super::aggregate::{Aggregate, has_sparse_columns};
 use super::cluster::scalar_minimum;
 use super::quadratic::Weights;
 use crate::error::finite;
@@ -21,7 +22,7 @@ struct Segment {
     value: f64,
     left_weight: f64,
     right_weight: f64,
-    column: Vec<f64>,
+    column: Aggregate,
     curvature: f64,
 }
 
@@ -34,6 +35,8 @@ pub(super) struct State {
     sweep_order: Vec<usize>,
     knots: Vec<(f64, f64)>,
     spare: Vec<Segment>,
+    sparse_design: bool,
+    aggregate_buffer: Vec<f64>,
     screened: Vec<bool>,
     visits: (usize, usize),
 }
@@ -50,6 +53,8 @@ impl Partition<ChainFusedLasso> for State {
             sweep_order: Vec::with_capacity(p),
             knots: Vec::with_capacity(3),
             spare: Vec::new(),
+            sparse_design: false,
+            aggregate_buffer: Vec::new(),
             screened: vec![false; p],
         }
     }
@@ -87,8 +92,6 @@ impl Partition<ChainFusedLasso> for State {
                 segment.end = j;
                 segment.value = value;
                 segment.left_weight = if j == 0 { 0.0 } else { penalty.weight(j - 1) };
-                segment.column.resize(residual.len(), 0.0);
-                segment.column.fill(0.0);
                 self.positions[j] = self.segments.len();
                 self.segments.push(segment);
             }
@@ -101,14 +104,26 @@ impl Partition<ChainFusedLasso> for State {
             } else {
                 penalty.weight(j)
             };
-            // Feature order fixes aggregate arithmetic independently of earlier
-            // merges, including when a PG transition changes only the boundary.
-            if !self.screened.get(j).copied().unwrap_or(false) {
-                matrix.column(j).scaled_add_to(1.0, &mut segment.column);
-            }
         }
+        let n = residual.len();
+        self.sparse_design = has_sparse_columns(matrix);
         for segment in &mut self.segments {
-            segment.curvature = self.weights.curvature(&segment.column, iteration)?;
+            // Rebuild in feature order even when only a boundary changed.
+            let columns = (segment.start..segment.end)
+                .filter(|&j| !self.screened.get(j).copied().unwrap_or(false))
+                .map(|j| matrix.column(j));
+            segment.column.rebuild(columns, n, self.sparse_design);
+            segment.curvature = segment.column.curvature(
+                &self.weights,
+                &mut self.aggregate_buffer,
+                n,
+                iteration,
+            )?;
+        }
+        if self.sparse_design {
+            for segment in &mut self.spare {
+                segment.column = Aggregate::default();
+            }
         }
         self.residual.copy_from_slice(residual);
         Ok(())
@@ -141,9 +156,12 @@ impl Partition<ChainFusedLasso> for State {
             }
             self.visits.0 += segment.end - segment.start;
             self.visits.1 += 1;
-            let linear =
-                self.weights
-                    .linear(&segment.column, &self.residual, segment.value, iteration)?;
+            let column = segment
+                .column
+                .as_slice(&mut self.aggregate_buffer, self.residual.len());
+            let linear = self
+                .weights
+                .linear(column, &self.residual, segment.value, iteration)?;
             self.knots.clear();
             self.knots
                 .push((0.0, penalty.l1() * (segment.end - segment.start) as f64));
@@ -174,7 +192,7 @@ impl Partition<ChainFusedLasso> for State {
                 continue;
             }
             self.weights
-                .subtract(&segment.column, &mut self.residual, delta, iteration)?;
+                .subtract(column, &mut self.residual, delta, iteration)?;
             coefficients[segment.start..segment.end].fill(value);
             self.move_segment(index, value, iteration)?;
             notify_inner(
@@ -249,7 +267,12 @@ impl State {
             moved.right_weight = other.right_weight;
             self.absorb(&mut moved, other);
         }
-        moved.curvature = self.weights.curvature(&moved.column, iteration)?;
+        moved.curvature = moved.column.curvature(
+            &self.weights,
+            &mut self.aggregate_buffer,
+            self.residual.len(),
+            iteration,
+        )?;
         self.segments.insert(index, moved);
         for (label, segment) in self.segments.iter().enumerate().skip(index) {
             self.positions[segment.id] = label;
@@ -258,10 +281,15 @@ impl State {
         Ok(())
     }
 
-    fn absorb(&mut self, moved: &mut Segment, other: Segment) {
+    fn absorb(&mut self, moved: &mut Segment, mut other: Segment) {
         self.positions[other.id] = usize::MAX;
-        for (a, &b) in moved.column.iter_mut().zip(&other.column) {
-            *a += b;
+        moved.column.merge(
+            &mut other.column,
+            &mut self.aggregate_buffer,
+            self.residual.len(),
+        );
+        if self.sparse_design {
+            other.column = Aggregate::default();
         }
         self.spare.push(other);
     }

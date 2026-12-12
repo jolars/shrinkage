@@ -79,6 +79,35 @@ respectively. The independently computed mapping was at most `5.4e-12` on each
 case. Dense and CSC fits agreed within `1e-9` in objective value. The allocation
 counts rose from 485 to 824, 576 to 694, and 379 to 629.
 
+## Chain fused lasso on CSC input
+
+```sh
+devenv shell -- task bench:chain:csc
+devenv shell -- task bench:chain:heap
+```
+
+The chain benchmark uses the same dimensions, matrix densities, preprocessing,
+timing boundaries, solver settings, and toolchain as the clustered-lasso CSC
+benchmark. The response uses coefficient levels in contiguous groups of 16. The
+L1 strength is `0.01`, the fusion strengths are `0.25` and `1e-6`, and the chain
+has nonuniform weights with one zero-weight edge.
+
+The baseline is `f3d2103`, which stored dense segment aggregates for CSC input.
+Times are medians with interquartile ranges over 40 Criterion samples per build
+in two paired runs, pinned to one logical CPU of an AMD Ryzen 7 8700G.
+
+  | CSC case                   | Segments | Baseline time (ms)      | Sparse time (ms)        | Baseline peak (MiB) | Sparse peak (MiB) |
+  | -------------------------- | -------: | ----------------------- | ----------------------- | ------------------: | ----------------: |
+  | 0.76% density, segmented   |       32 | 6.009 [6.004, 6.015]    | 4.436 [4.432, 4.440]    |               2.349 |             0.460 |
+  | 0.76% density, weak fusion |      128 | 20.624 [20.588, 20.702] | 14.836 [14.832, 14.839] |               8.282 |             0.482 |
+  | 10.04% density, segmented  |       26 | 5.589 [5.580, 5.603]    | 5.492 [5.489, 5.495]    |               2.065 |             1.442 |
+
+Every case took four proximal steps and 16 sweeps. The independently computed
+mapping was at most `9.7e-12`, and dense and CSC objectives agreed within
+`1e-9`. Peak live heap excludes the input matrices. Allocation counts rose from
+134 to 253, 320 to 446, and 124 to 263. The 10.04% case also went from 2.08 to
+3.54 MiB in cumulative allocated bytes.
+
 ## Overlapping group infinity
 
 ```sh

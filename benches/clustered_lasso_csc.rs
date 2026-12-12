@@ -14,16 +14,16 @@ fn benchmark_csc(c: &mut Criterion) {
     group.measurement_time(Duration::from_secs(2));
     for (name, sparsity, fusion) in sparse::CASES {
         let case = sparse::Case::new(sparsity, fusion);
-        let dense = case.fit(&case.dense);
-        let csc = case.fit(&case.csc);
+        let dense = case.design.fit(&case.design.dense, case.penalty());
+        let csc = case.design.fit(&case.design.csc, case.penalty());
         case.check(&format!("{name}/dense"), &dense);
         case.check(&format!("{name}/csc"), &csc);
         assert!((dense.objective() - csc.objective()).abs() < 1e-9);
         group.bench_function(BenchmarkId::new(name, "dense"), |b| {
-            b.iter(|| black_box(&case).fit(black_box(&case.dense)))
+            b.iter(|| black_box(&case.design).fit(black_box(&case.design.dense), case.penalty()))
         });
         group.bench_function(BenchmarkId::new(name, "csc"), |b| {
-            b.iter(|| black_box(&case).fit(black_box(&case.csc)))
+            b.iter(|| black_box(&case.design).fit(black_box(&case.design.csc), case.penalty()))
         });
     }
     group.finish();

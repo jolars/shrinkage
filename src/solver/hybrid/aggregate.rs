@@ -1,12 +1,17 @@
 use std::cmp::Ordering;
 
-use lazymatrix::{LazyColumn, RawColumn};
+use lazymatrix::{LazyColumn, LazyMatrix, RawColumn, RawColumns};
 
+use super::quadratic::{Weights, checked_curvature};
 use crate::FitError;
 use crate::error::finite;
-use crate::solver::hybrid::quadratic::{Weights, checked_curvature};
 
-pub(in super::super) enum Aggregate {
+pub(super) fn has_sparse_columns<M: RawColumns<f64>>(matrix: &LazyMatrix<M>) -> bool {
+    let rows = matrix.nrows();
+    (0..matrix.ncols()).any(|j| matrix.column(j).raw().stored_len() < rows)
+}
+
+pub(super) enum Aggregate {
     Dense(Vec<f64>),
     Sparse(Sparse),
 }
@@ -17,7 +22,7 @@ impl Default for Aggregate {
     }
 }
 
-pub(in super::super) struct Sparse {
+pub(super) struct Sparse {
     background: f64,
     entries: Vec<(usize, f64)>,
 }

@@ -316,12 +316,12 @@ fn faer_borrowed_csc() {
 
 #[cfg(feature = "faer_v0_24")]
 #[test]
-fn clustered_csc_matches_dense_and_materialized_normalization() {
+fn hybrid_csc_matches_dense_and_materialized_normalization() {
     use faer::sparse::{SparseColMat, Triplet};
     use faer::{Col, Mat};
     use shrinkage::{
-        Binomial, ClusteredLasso, Gaussian, HybridCoordinateDescent, Normalization, Problem,
-        Termination,
+        Binomial, ChainFusedLasso, ClusteredLasso, Gaussian, HybridCoordinateDescent,
+        Normalization, Problem, Termination,
     };
 
     let (n, p) = (64, 4);
@@ -343,7 +343,8 @@ fn clustered_csc_matches_dense_and_materialized_normalization() {
         })
         .collect();
     let probabilities: Vec<_> = y.iter().map(|&y| 1.0 / (1.0 + (-y / 5.0).exp())).collect();
-    let penalty = || ClusteredLasso::new(0.003, 0.003);
+    let clustered = || ClusteredLasso::new(0.003, 0.003);
+    let chain = || ChainFusedLasso::new(0.003, 0.003).with_weights(vec![1.0, 0.0, 2.0]);
     let solver = HybridCoordinateDescent::<Col<f64>>::new().tolerance(1e-10);
     for fit_intercept in [false, true] {
         for normalization in [
@@ -352,13 +353,13 @@ fn clustered_csc_matches_dense_and_materialized_normalization() {
             Normalization::MinMax,
         ] {
             macro_rules! compare {
-                ($datafit:expr) => {{
+                ($datafit:expr, $penalty:expr) => {{
                     let datafit = $datafit.fit_intercept(fit_intercept);
-                    let fit = Problem::new(&csc, datafit, penalty())
+                    let fit = Problem::new(&csc, datafit, $penalty)
                         .normalize(normalization)
                         .fit_with(&solver)
                         .unwrap();
-                    let dense_fit = Problem::new(&dense, datafit, penalty())
+                    let dense_fit = Problem::new(&dense, datafit, $penalty)
                         .normalize(normalization)
                         .fit_with(&solver)
                         .unwrap();
@@ -368,7 +369,7 @@ fn clustered_csc_matches_dense_and_materialized_normalization() {
                         (value - means.map_or(0.0, |v| v[j])) / scales.map_or(1.0, |s| s[j])
                     };
                     let explicit = Mat::from_fn(n, p, |i, j| normalize(dense[(i, j)], j));
-                    let explicit_fit = Problem::new(&explicit, datafit, penalty())
+                    let explicit_fit = Problem::new(&explicit, datafit, $penalty)
                         .normalize(Normalization::None)
                         .fit_with(&solver)
                         .unwrap();
@@ -392,8 +393,10 @@ fn clustered_csc_matches_dense_and_materialized_normalization() {
                     }
                 }};
             }
-            compare!(Gaussian::new(&y));
-            compare!(Binomial::new(&probabilities));
+            compare!(Gaussian::new(&y), clustered());
+            compare!(Binomial::new(&probabilities), clustered());
+            compare!(Gaussian::new(&y), chain());
+            compare!(Binomial::new(&probabilities), chain());
         }
     }
 }

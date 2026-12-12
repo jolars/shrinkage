@@ -1,13 +1,11 @@
 //! Exact signed blocks and scalar restrictions of the averaged objective.
 
-mod aggregate;
-
-use aggregate::Aggregate;
-use lazymatrix::{LazyMatrix, RawColumn, RawColumns};
+use lazymatrix::{LazyMatrix, RawColumns};
 use num_rational::BigRational;
 use num_traits::{Signed, ToPrimitive, Zero};
 use std::cmp::Ordering;
 
+use super::aggregate::{Aggregate, has_sparse_columns};
 use super::quadratic::Weights;
 use crate::error::finite;
 use crate::solver::observer::notify_inner;
@@ -412,8 +410,7 @@ impl State {
             self.labels[member] = label;
         }
         let n = residual.len();
-        self.sparse_design =
-            (0..coefficients.len()).any(|j| matrix.column(j).raw().stored_len() < n);
+        self.sparse_design = has_sparse_columns(matrix);
         for block in &mut self.blocks {
             if self.sparse_design {
                 block.members.shrink_to(2 * block.members.len().max(8));

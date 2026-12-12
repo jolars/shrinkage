@@ -155,9 +155,14 @@ tasks:
       - cargo bench --locked --no-default-features --features faer_v0_24 --bench chain_fused_lasso
 
   bench:chain:heap:
-    desc: Check chain proximal scratch reuse and dense segment storage
+    desc: Check chain proximal scratch reuse and peak heap on dense and CSC input
     cmds:
       - cargo bench --locked --no-default-features --features faer_v0_24 --bench chain_fused_lasso_heap
+
+  bench:chain:csc:
+    desc: Compare complete dense and CSC Gaussian chain fused-lasso fits
+    cmds:
+      - cargo bench --locked --no-default-features --features faer_v0_24 --bench chain_fused_lasso_csc
 
   bench:working-sets:
     desc: Compare working-set policies on complete fits and paths

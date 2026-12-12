@@ -78,17 +78,17 @@ fn main() {
         for label in ["dense", "csc"] {
             let profiler = dhat::Profiler::builder().testing().build();
             let fit = if label == "dense" {
-                case.fit(&case.dense)
+                case.design.fit(&case.design.dense, case.penalty())
             } else {
-                case.fit(&case.csc)
+                case.design.fit(&case.design.csc, case.penalty())
             };
             let stats = dhat::HeapStats::get();
             drop(profiler);
             case.check(&format!("{name}/{label}"), &fit);
             println!(
                 "{name}_{label},{},{},{},{},{},{},{},{}",
-                case.dense.nrows(),
-                case.dense.ncols(),
+                case.design.dense.nrows(),
+                case.design.dense.ncols(),
                 fit.cluster_values().len(),
                 fit.pg_steps(),
                 fit.coordinate_sweeps(),

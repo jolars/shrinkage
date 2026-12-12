@@ -848,17 +848,22 @@ and rebuilds take `O(np + p)` on dense designs. Scalar restrictions use only
 boundary knots; merges can still require `O(pK + K²)` label and range
 bookkeeping over a sweep, in addition to `O(nK)` aggregate work.
 
+CSC segments use the same aggregate representation as clustered lasso.
+Normalized entries at occupied rows share a constant background for the implicit
+rows. Dense fallback bounds the cost of a segment with large support, and
+retired segments release their aggregate columns. The committed and staged
+partitions each use `O(nnz + p + n)` storage.
+
 Independent epigraph-QP fixtures and their dual certificates verify proximal
 maps and Gaussian fits. Sweep tests rebuild each restriction independently and
 check reconstruction, residuals, curvature cross terms, objective descent, cuts,
 crossings, merges, and PG-required splits. The `chain_fused_lasso` example
 includes nonuniform weights, a cut, normalization, and a free intercept.
 `task bench:chain` compares proximal operations and complete solves at matched
-accuracy; bounded runs include setup, first PG, and subsequent rebuild work.
-`task bench:chain:heap` checks warmed scratch reuse and complete-solve storage
-for strongly fused and nearly singleton partitions. Python fits, paths, and
-prediction are available; fusion screening and sparse-specific optimizations
-remain later milestones.
+accuracy. Its bounded runs include setup, the first PG step, and subsequent
+rebuilds. `task bench:chain:csc` compares complete dense and CSC fits.
+`task bench:chain:heap` measures peak live heap across both storage formats and
+checks warmed scratch reuse. Python exposes fits, paths, and prediction.
 
 ### Weighted graph fused lasso
 

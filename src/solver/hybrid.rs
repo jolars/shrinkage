@@ -1,6 +1,7 @@
 //! Quadratic PG transitions interleaved with exact cluster or segment sweeps.
 
 use super::working_set::{WorkingSetPolicy, Workspace as WorkingSet};
+mod aggregate;
 mod cluster;
 mod graph;
 mod group_linf;
@@ -164,9 +165,9 @@ impl Default for HybridStep {
 ///
 /// `V` is the backend's native vector, as for [`crate::ProximalGradient`].
 /// Dense aggregate storage takes `O(n * K + p + n)` for `K` clusters.
-/// Clustered lasso on CSC input uses `O(nnz + p + n)` storage per partition,
-/// including one row-sized buffer for sparse aggregates. A PG rebuild stages
-/// a candidate partition alongside the committed partition.
+/// Clustered lasso and chain fused lasso on CSC input use `O(nnz + p + n)`
+/// storage per partition, including one row-sized buffer for sparse aggregates.
+/// A PG rebuild stages a candidate partition alongside the committed partition.
 ///
 /// ```
 /// # #[cfg(feature = "faer_v0_24")] {
