@@ -23,6 +23,12 @@
       "groupName": "npm dependencies"
     },
     {
+      "description": "Keep num-bigint compatible with num-rational's BigRational type.",
+      "matchManagers": ["cargo"],
+      "matchPackageNames": ["num-bigint"],
+      "allowedVersions": "<0.5.0"
+    },
+    {
       "description": "Keep faer aligned with LazyMatrix's faer_v0_24 adapter.",
       "matchManagers": ["cargo"],
       "matchPackageNames": ["faer"],
