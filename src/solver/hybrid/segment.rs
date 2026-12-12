@@ -111,7 +111,7 @@ impl Partition<ChainFusedLasso> for State {
             // Rebuild in feature order even when only a boundary changed.
             let columns = (segment.start..segment.end)
                 .filter(|&j| !self.screened.get(j).copied().unwrap_or(false))
-                .map(|j| matrix.column(j));
+                .map(|j| (matrix.column(j), 1.0));
             segment.column.rebuild(columns, n, self.sparse_design);
             segment.curvature = segment.column.curvature(
                 &self.weights,

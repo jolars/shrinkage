@@ -85,11 +85,11 @@ coordinate sweeps, checks, backtracks, and step size.
 
 The default backtracking policy checks the averaged Gaussian quadratic model and
 retains accepted curvature. `HybridStep::FixedBound` uses a computed Frobenius
-upper bound. Both include the intercept when enabled. No Gram matrix or
-normalized design is materialized. Each partition stores dense aggregates using
-`O(n K_max + p + n)` memory, with buffers retained at the high-water cluster
-count. PG rebuild staging retains two partition states. At `K_max=p`, each
-aggregate set is about the size of another dense design.
+upper bound. Both include the intercept when enabled. Dense input uses
+`O(n K_max + p + n)` memory per partition, where `K_max` is the high-water
+cluster count. For CSC input, each sparse aggregate stores the signed values at
+occupied rows and the common value introduced by centering. The zero block
+stores its membership. PG rebuilds stage a second partition.
 
 ## Reproduce validation
 
@@ -104,6 +104,7 @@ devenv shell -- uv run --script scripts/slope_fixtures.py
 devenv shell -- cargo run --locked --example slope --features faer_v0_24
 devenv shell -- task bench:slope
 devenv shell -- task bench:slope:hybrid
+devenv shell -- task bench:slope:csc
 devenv shell -- task bench:slope:heap
 ```
 
@@ -111,9 +112,9 @@ The complete-solve benchmarks construct known distinct, tied, and highly
 clustered optima and verify convergence at matched accuracy before timing PG and
 both hybrid policies. Setup, rebuilds, and final diagnostics are included.
 Additional bounded runs measure setup through the first PG and through the
-second PG after five sweeps. Heap checks cover low, high, and changing cluster
-counts and warmed proximal buffers. Results depend on the design and solution
-structure; solver selection remains explicit.
+second PG after five sweeps. The CSC benchmark compares complete fits on the
+same inputs represented as dense and CSC matrices. Heap checks measure both
+formats and warmed proximal buffers.
 
 A local release-build run on October 26, 2026, on an AMD Ryzen 9 7900 gave the
 following point estimates for 256 observations and 64 features, triangular
@@ -144,4 +145,4 @@ Runtime problems support SLOPE through proximal gradient. Gaussian and binomial
 profile. Python exposes fits, paths, and prediction with explicit hybrid or PG
 selection; see the [Python path
 guide](../../../packages/python/docs/overview.md#regularization-paths). Fusion
-screening and sparse-specific optimization follow later roadmap milestones.
+screening follows later roadmap milestones.

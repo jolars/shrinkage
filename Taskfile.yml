@@ -124,9 +124,14 @@ tasks:
       - cargo bench --locked --no-default-features --features faer_v0_24 --bench slope_hybrid
 
   bench:slope:heap:
-    desc: Check SLOPE proximal scratch reuse and dense magnitude-cluster storage
+    desc: Check SLOPE proximal scratch reuse and peak heap on dense and CSC input
     cmds:
       - cargo bench --locked --no-default-features --features faer_v0_24 --bench slope_hybrid_heap
+
+  bench:slope:csc:
+    desc: Compare complete dense and CSC Gaussian SLOPE fits
+    cmds:
+      - cargo bench --locked --no-default-features --features faer_v0_24 --bench slope_hybrid_csc
 
   bench:groups:
     desc: Benchmark weighted Group LASSO values, proximal maps, and Gaussian fits

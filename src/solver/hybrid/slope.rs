@@ -6,6 +6,7 @@ mod tests;
 use lazymatrix::{LazyMatrix, RawColumns};
 
 use super::Partition;
+use super::aggregate::{Aggregate, has_sparse_columns};
 use super::cluster::Sum;
 use super::quadratic::Weights;
 use crate::error::finite;
@@ -18,7 +19,7 @@ struct Block {
     id: usize,
     members: Vec<usize>,
     value: f64,
-    column: Vec<f64>,
+    column: Aggregate,
     curvature: f64,
 }
 
@@ -33,6 +34,8 @@ pub(super) struct State {
     sweep_order: Vec<usize>,
     others: Vec<(f64, usize)>,
     spare: Vec<Block>,
+    sparse_design: bool,
+    aggregate_buffer: Vec<f64>,
     visits: (usize, usize),
 }
 
@@ -111,6 +114,8 @@ impl Partition<Slope> for State {
             sweep_order: Vec::with_capacity(p),
             others: Vec::with_capacity(p),
             spare: Vec::new(),
+            sparse_design: false,
+            aggregate_buffer: Vec::new(),
         }
     }
 
@@ -153,8 +158,6 @@ impl Partition<Slope> for State {
                 block.id = self.blocks.len();
                 block.value = value;
                 block.members.clear();
-                block.column.resize(residual.len(), 0.0);
-                block.column.fill(0.0);
                 self.positions[block.id] = self.blocks.len();
                 self.blocks.push(block);
             }
@@ -162,19 +165,33 @@ impl Partition<Slope> for State {
             self.blocks[label].members.push(j);
             self.labels[j] = label;
         }
-        for (j, &sign) in self.signs.iter().enumerate() {
-            if sign != 0.0 {
-                matrix
-                    .column(j)
-                    .scaled_add_to(sign, &mut self.blocks[self.labels[j]].column);
-            }
-        }
+        let n = residual.len();
+        self.sparse_design = has_sparse_columns(matrix);
         for block in &mut self.blocks {
-            block.curvature = self.weights.curvature(&block.column, iteration)?;
+            if self.sparse_design {
+                block.members.shrink_to(2 * block.members.len().max(8));
+            }
+            if block.value == 0.0 {
+                block.column = Aggregate::default();
+                block.curvature = 0.0;
+                continue;
+            }
+            let columns = block
+                .members
+                .iter()
+                .map(|&j| (matrix.column(j), self.signs[j]));
+            block.column.rebuild(columns, n, self.sparse_design);
+            block.curvature =
+                block
+                    .column
+                    .curvature(&self.weights, &mut self.aggregate_buffer, n, iteration)?;
         }
         for block in &mut self.spare {
             block.members.clear();
             block.members.shrink_to(8);
+            if self.sparse_design {
+                block.column = Aggregate::default();
+            }
         }
         self.residual.copy_from_slice(residual);
         Ok(())
@@ -205,9 +222,12 @@ impl Partition<Slope> for State {
             let block = &self.blocks[index];
             self.visits.0 += block.members.len();
             self.visits.1 += 1;
-            let linear =
-                self.weights
-                    .linear(&block.column, &self.residual, block.value, iteration)?;
+            let column = block
+                .column
+                .as_slice(&mut self.aggregate_buffer, self.residual.len());
+            let linear = self
+                .weights
+                .linear(column, &self.residual, block.value, iteration)?;
             self.others.clear();
             self.others.extend(
                 self.blocks
@@ -231,7 +251,7 @@ impl Partition<Slope> for State {
                 continue;
             }
             self.weights
-                .subtract(&block.column, &mut self.residual, delta, iteration)?;
+                .subtract(column, &mut self.residual, delta, iteration)?;
             for &j in &block.members {
                 coefficients[j] = if value == 0.0 {
                     0.0
@@ -293,15 +313,13 @@ impl State {
             for &j in &moved.members {
                 self.signs[j] = 0.0;
             }
-            moved.column.fill(0.0);
+            moved.column = Aggregate::default();
             moved.curvature = 0.0;
         } else if value < 0.0 {
             for &j in &moved.members {
                 self.signs[j] = -self.signs[j];
             }
-            for a in &mut moved.column {
-                *a = -*a;
-            }
+            moved.column.negate();
         }
         let position = self
             .blocks
@@ -318,12 +336,23 @@ impl State {
             }
             moved.members.extend_from_slice(&other.members);
             moved.members.sort_unstable();
-            for (a, b) in moved.column.iter_mut().zip(&other.column) {
-                *a += b;
+            if moved.value > 0.0 {
+                let n = self.residual.len();
+                moved
+                    .column
+                    .merge(&mut other.column, &mut self.aggregate_buffer, n);
+                moved.curvature = moved.column.curvature(
+                    &self.weights,
+                    &mut self.aggregate_buffer,
+                    n,
+                    iteration,
+                )?;
             }
-            moved.curvature = self.weights.curvature(&moved.column, iteration)?;
             other.members.clear();
             other.members.shrink_to(8);
+            if self.sparse_design {
+                other.column = Aggregate::default();
+            }
             self.spare.push(other);
         }
         self.blocks.insert(position, moved);

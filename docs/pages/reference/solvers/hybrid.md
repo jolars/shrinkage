@@ -52,9 +52,10 @@ semantics.
 Typed Gaussian and binomial problems support single fits and paths. Supply
 explicit penalty grids for graph fused lasso and hypergraph total variation
 through the Rust API. Dense aggregates require $O(nK + p + n)$ storage for $K$
-stored blocks. Rebuilds stage a second aggregate set. At one stored block per
-feature, each aggregate set approaches the size of a dense design. Graph fused
-lasso and hypergraph total variation also store edge memberships.
+stored blocks. Clustered lasso, chain fused lasso, and SLOPE use
+$O(nnz + p + n)$ aggregate storage for CSC input. Rebuilds stage a second
+aggregate set. Graph fused lasso and hypergraph total variation also store edge
+memberships.
 
 ## Working sets
 

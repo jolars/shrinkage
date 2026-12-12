@@ -123,6 +123,7 @@ fn assert_state(state: &State, rows: &[Vec<f64>], y: &[f64], beta: &[f64], inter
     );
     let mut seen = vec![false; beta.len()];
     let mut prediction = vec![intercept; y.len()];
+    let mut buffer = Vec::new();
     for (label, block) in state.blocks.iter().enumerate() {
         assert!(!block.value.is_sign_negative());
         assert_eq!(state.positions[block.id], label);
@@ -145,9 +146,16 @@ fn assert_state(state: &State, rows: &[Vec<f64>], y: &[f64], beta: &[f64], inter
             .iter()
             .map(|row| block.members.iter().map(|&j| row[j] * state.signs[j]).sum())
             .collect();
-        for ((&actual, &expected), value) in block.column.iter().zip(&column).zip(&mut prediction) {
-            close(actual, expected);
-            *value += actual * block.value;
+        let aggregate = block.column.as_slice(&mut buffer, y.len());
+        if block.value == 0.0 {
+            assert!(aggregate.is_empty());
+        } else {
+            assert_eq!(aggregate.len(), y.len());
+            for ((&actual, &expected), value) in aggregate.iter().zip(&column).zip(&mut prediction)
+            {
+                close(actual, expected);
+                *value += actual * block.value;
+            }
         }
         close(
             block.curvature,
@@ -383,29 +391,39 @@ fn sweeps_match_rebuilding_every_restriction_and_preserve_state() {
 
 #[test]
 fn sign_flip_merges_recompute_cross_terms_and_retire_absorbed_ids() {
-    let rows = vec![vec![1.0, 2.0, 3.0]];
-    let x = Matrix::from_rows(&[&rows[0]]);
-    let y = [-5.0];
-    let penalty = Slope::new(vec![3.0, 1.0, 0.0]);
-    let mut beta = [3.0, -1.0, 0.0];
-    let mut state = State::new(1, 3);
-    state
-        .rebuild(
-            &LazyMatrix::from_column_parts(&x, None, None),
-            &beta,
-            &residual(&rows, &y, &beta, 0.0),
-            &penalty,
-            0,
-        )
-        .unwrap();
-    state
-        .sweep::<std::convert::Infallible>(&mut beta, &mut 0.0, false, &penalty, 1)
-        .unwrap();
-    assert_eq!(beta, [-1.0, -1.0, 0.0]);
-    assert_eq!(state.blocks[0].column, [-3.0]);
-    assert_eq!(state.blocks[0].curvature, 9.0);
-    assert_eq!(state.positions, [0, usize::MAX, 1]);
-    assert_state(&state, &rows, &y, &beta, 0.0);
+    for n in [1, 16] {
+        let mut rows = vec![vec![0.0; 3]; n];
+        rows[0] = vec![1.0, 2.0, 3.0];
+        let x = Matrix::from_rows(&rows.iter().map(Vec::as_slice).collect::<Vec<_>>());
+        let centers = [0.125, 0.25, 0.375];
+        let matrix = LazyMatrix::from_column_parts(&x, Some(centers.to_vec()), None);
+        for row in &mut rows {
+            for (value, center) in row.iter_mut().zip(centers) {
+                *value -= center;
+            }
+        }
+        let y: Vec<_> = rows.iter().map(|row| -5.0 * row[0]).collect();
+        let q = rows.iter().map(|row| row[0].powi(2)).sum::<f64>() / n as f64;
+        let penalty = Slope::new(vec![3.0 * q, q, 0.0]);
+        let mut beta = [3.0, -1.0, 0.0];
+        let mut state = State::new(n, 3);
+        state
+            .rebuild(
+                &matrix,
+                &beta,
+                &residual(&rows, &y, &beta, 0.0),
+                &penalty,
+                0,
+            )
+            .unwrap();
+        state
+            .sweep::<std::convert::Infallible>(&mut beta, &mut 0.0, false, &penalty, 1)
+            .unwrap();
+        assert_eq!(beta, [-1.0, -1.0, 0.0]);
+        assert_eq!(state.blocks[0].curvature, 9.0 * q);
+        assert_eq!(state.positions, [0, usize::MAX, 1]);
+        assert_state(&state, &rows, &y, &beta, 0.0);
+    }
 }
 
 #[test]
@@ -465,7 +483,10 @@ fn opposite_signs_can_cancel_an_aggregate_without_zero_design_columns() {
             0,
         )
         .unwrap();
-    assert_eq!(state.blocks[0].column, [0.0; 2]);
+    assert_eq!(
+        state.blocks[0].column.as_slice(&mut Vec::new(), 2),
+        [0.0; 2]
+    );
     assert_eq!(state.blocks[0].curvature, 0.0);
     state
         .sweep::<std::convert::Infallible>(&mut beta, &mut 0.0, false, &penalty, 1)
@@ -484,17 +505,83 @@ fn rebuilds_reuse_storage_when_signs_and_membership_change() {
     state
         .rebuild(&matrix, &[1.0, -1.0, 2.0], &[0.0; 2], &penalty, 0)
         .unwrap();
-    let mut pointers: Vec<_> = state.blocks.iter().map(|b| b.column.as_ptr()).collect();
+    let mut buffer = Vec::new();
+    let mut pointers: Vec<_> = state
+        .blocks
+        .iter()
+        .map(|b| b.column.as_slice(&mut buffer, 2).as_ptr())
+        .collect();
     state
         .rebuild(&matrix, &[-1.0, -2.0, 2.0], &[1.0; 2], &penalty, 1)
         .unwrap();
-    let mut rebuilt: Vec<_> = state.blocks.iter().map(|b| b.column.as_ptr()).collect();
+    let mut rebuilt: Vec<_> = state
+        .blocks
+        .iter()
+        .map(|b| b.column.as_slice(&mut buffer, 2).as_ptr())
+        .collect();
     pointers.sort();
     rebuilt.sort();
     assert_eq!(pointers, rebuilt);
     assert_eq!(state.labels, [1, 0, 0]);
-    assert_eq!(state.blocks[0].column, [1.0, 2.0]);
-    assert_eq!(state.blocks[1].column, [-1.0, -2.0]);
+    assert_eq!(state.blocks[0].column.as_slice(&mut buffer, 2), [1.0, 2.0]);
+    assert_eq!(
+        state.blocks[1].column.as_slice(&mut buffer, 2),
+        [-1.0, -2.0]
+    );
+}
+
+#[test]
+fn sparse_magnitude_blocks_bound_capacity_and_refresh_residuals() {
+    let (n, p) = (256, 16);
+    let rows: Vec<Vec<f64>> = (0..n)
+        .map(|i| {
+            (0..p)
+                .map(|j| match i {
+                    0 => 2.0,
+                    i if i == 2 * j + 1 => -0.75,
+                    _ => 0.0,
+                })
+                .collect()
+        })
+        .collect();
+    let x = Matrix::from_rows(&rows.iter().map(Vec::as_slice).collect::<Vec<_>>());
+    let centers: Vec<_> = (0..p).map(|j| (j + 1) as f64 / 128.0).collect();
+    let scales: Vec<_> = (0..p).map(|j| 1.0 + j as f64 / 16.0).collect();
+    let normalized: Vec<_> = rows
+        .iter()
+        .map(|row| (0..p).map(|j| (row[j] - centers[j]) / scales[j]).collect())
+        .collect();
+    let matrix = LazyMatrix::from_column_parts(&x, Some(centers), Some(scales));
+    let y: Vec<_> = (0..n).map(|i| (i % 7) as f64 - 2.0).collect();
+    let penalty = Slope::new((0..p).map(|j| (p - j) as f64 / 1000.0).collect());
+    let mut state = State::new(n, p);
+    let bytes = |state: &State| {
+        state
+            .blocks
+            .iter()
+            .chain(&state.spare)
+            .map(|block| block.column.capacity_bytes())
+            .sum::<usize>()
+    };
+    let budget = 2 * 2 * p * size_of::<(usize, f64)>();
+    for (iteration, width) in [1, p, 4, 1].into_iter().enumerate() {
+        let mut beta: Vec<_> = (0..p)
+            .map(|j| (j / width) as f64 * if j % 2 == 0 { 0.25 } else { -0.25 })
+            .collect();
+        let mut intercept = 0.5;
+        let fresh = residual(&normalized, &y, &beta, intercept);
+        state.residual.fill(1e6);
+        state
+            .rebuild(&matrix, &beta, &fresh, &penalty, iteration)
+            .unwrap();
+        assert!(bytes(&state) <= budget);
+        assert_state(&state, &normalized, &y, &beta, intercept);
+        state
+            .sweep::<std::convert::Infallible>(&mut beta, &mut intercept, true, &penalty, iteration)
+            .unwrap();
+        assert_state(&state, &normalized, &y, &beta, intercept);
+        assert!(bytes(&state) <= budget);
+    }
 }
 
 #[test]

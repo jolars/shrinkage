@@ -108,6 +108,38 @@ mapping was at most `9.7e-12`, and dense and CSC objectives agreed within
 134 to 253, 320 to 446, and 124 to 263. The 10.04% case also went from 2.08 to
 3.54 MiB in cumulative allocated bytes.
 
+## SLOPE on CSC input
+
+```sh
+devenv shell -- task bench:slope:csc
+devenv shell -- task bench:slope:heap
+```
+
+The SLOPE benchmark uses the same dimensions, matrix densities, preprocessing,
+timing boundaries, solver settings, and toolchain as the other CSC benchmarks.
+The response uses alternating signs with magnitudes repeated in groups of 16 or
+distinct across the features. Rank weights decrease linearly from `0.3` to `0.1`
+for the tied cases and from `1e-6` to one third of that value for the distinct
+case.
+
+The baseline is `1aa329c`. Both builds used the same optimized harness. Times
+are medians with interquartile ranges over 40 Criterion samples per build in two
+paired runs pinned to one logical CPU of an AMD Ryzen 7 8700G.
+
+  | CSC case                | Clusters | Baseline time (ms)      | Sparse time (ms)        | Baseline peak (MiB) | Sparse peak (MiB) |
+  | ----------------------- | -------: | ----------------------- | ----------------------- | ------------------: | ----------------: |
+  | 0.76% density, tied     |      104 | 23.995 [23.987, 24.013] | 18.345 [18.339, 18.357] |               7.452 |             0.500 |
+  | 0.76% density, distinct |      128 | 21.307 [21.293, 21.331] | 15.761 [15.742, 15.772] |               8.296 |             0.498 |
+  | 10.04% density, tied    |      112 | 23.029 [23.019, 23.040] | 21.524 [21.490, 21.542] |               7.358 |             2.132 |
+
+Both builds took five proximal steps and 25 sweeps in the tied cases, and four
+steps and 16 sweeps in the distinct case. All independently computed mappings
+were at most `4.9e-9`. Dense and CSC objectives agreed within `1e-9`. Peak live
+heap excludes the input matrices. Allocation counts rose from 545 to 916, 577 to
+703, and 537 to 1,589. Cumulative requested bytes fell from 7.49 to 0.84 MiB and
+from 8.32 to 0.58 MiB in the two low-density cases. The higher-density case
+increased from 7.40 to 10.79 MiB.
+
 ## Overlapping group infinity
 
 ```sh

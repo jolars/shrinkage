@@ -1054,14 +1054,19 @@ Reconstruct `beta_j` as `signs[j] * values[labels[j]]`. Clustered lasso and
 chain fused lasso continue to return signed block values. Unequal feature scales
 can change equalities and ordering among original-scale coefficient magnitudes.
 
-**Storage and validation.** Each partition retains `O(nK_max + p + n)` storage,
-where `K_max` is its high-water block count. Staging a PG rebuild retains both
-committed and candidate states. At `K_max=p`, each aggregate set uses roughly
-`8np` bytes. Membership and sorting buffers are reused; retired large membership
-buffers are released. A scalar restriction scans at most `O(p)` weights and
-`O(K)` knots. A sweep spends `O(nK)` on residual updates and `O(pK)` on scalar
-scans, with additional membership sorting, label maintenance, and curvature
-recomputation when blocks merge. Full PG rebuilds take `O(np + p log p)` time.
+**Storage and validation.** Each dense partition retains `O(nK_max + p + n)`
+storage, where `K_max` is its high-water block count. At `K_max=p`, each
+aggregate set uses roughly `8np` bytes. CSC partitions use the shared
+`O(nnz + p + n)` aggregate storage. The implicit rows of a signed block share
+the background `sum_{j in C} (-sign_j * center_j / scale_j)`. A sign flip
+negates both the background and the values at stored rows. The zero block stores
+only its membership. Staging a PG rebuild retains both committed and candidate
+partitions.
+
+A scalar restriction scans at most `O(p)` weights and `O(K)` knots. A sweep
+spends `O(nK)` on residual updates and `O(pK)` on scalar scans, with additional
+membership sorting, label maintenance, and curvature recomputation when blocks
+merge. Full PG rebuilds take `O(np + p log p)` time.
 
 Tests compare scalar updates with independent signed-interval enumeration and
 complete sweeps with rebuilding each restricted problem. Committed top-k
@@ -1071,10 +1076,10 @@ zero-weight limits. Backend tests check normalization, strided views, and
 prediction-preserving back-transformation. `task bench:slope:hybrid` compares
 complete PG and hybrid solves on constructed distinct, tied, and highly
 clustered optima at matched accuracy. Bounded runs include setup, the first PG,
-and a subsequent rebuild. `task bench:slope:heap` measures warmed proximal
-allocations and complete-solve peak storage at low, high, and changing block
-counts. Python fits, paths, and prediction are available; fusion screening and
-sparse-specific optimization remain later milestones.
+and a subsequent rebuild. `task bench:slope:csc` compares complete dense and CSC
+solves. `task bench:slope:heap` measures warmed proximal allocations and
+complete-solve peak heap across both storage formats. Python exposes fits,
+paths, and prediction.
 
 ### Logistic hybrid IRLS
 

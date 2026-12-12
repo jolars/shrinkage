@@ -499,8 +499,8 @@ publication; they do not gate the MVP or its Python release.
 Uniform clustered lasso, weighted chain fused lasso, and SLOPE already support
 Gaussian and logistic fits, proximal gradient, hybrid coordinate descent, and
 warm-start paths. Rust and R also expose cross-validation. Python supports dense
-fits and paths. Rust accepts CSC input for these hybrids. Clustered lasso and
-chain fused lasso compress aggregate columns with small support.
+fits and paths. Rust accepts CSC input for these hybrids and compresses
+aggregate columns with small support.
 
 - [x] **Weighted graph fused lasso:** Add L1 plus weighted absolute coefficient
   differences on arbitrary undirected edges. Validate the edge list,
@@ -541,7 +541,7 @@ chain fused lasso compress aggregate columns with small support.
   residual refreshes and original-scale predictions, and measure aggregate
   storage and complete solve costs.
 
-- [ ] **Sparse SLOPE hybrid:** Reduce signed cluster aggregate storage for CSC
+- [x] **Sparse SLOPE hybrid:** Reduce signed cluster aggregate storage for CSC
   input with lazy normalization. Check agreement between dense and sparse
   fits and between explicit and lazy normalization. Verify intercepts and
   prediction-preserving back-transformation, and benchmark allocations and

@@ -71,14 +71,14 @@ fn sparse_limit(n: usize) -> usize {
 impl Aggregate {
     pub(super) fn rebuild<C: RawColumn<f64>>(
         &mut self,
-        columns: impl Iterator<Item = LazyColumn<C, f64>> + Clone,
+        columns: impl Iterator<Item = (LazyColumn<C, f64>, f64)> + Clone,
         n: usize,
         sparse_design: bool,
     ) {
         if sparse_design {
             let stored = columns
                 .clone()
-                .map(|column| column.raw().stored_len())
+                .map(|(column, _)| column.raw().stored_len())
                 .fold(0, usize::saturating_add);
             if stored <= sparse_limit(n) {
                 self.rebuild_sparse(columns, stored);
@@ -94,14 +94,14 @@ impl Aggregate {
         };
         aggregate.resize(n, 0.0);
         aggregate.fill(0.0);
-        for column in columns {
-            column.scaled_add_to(1.0, aggregate);
+        for (column, sign) in columns {
+            column.scaled_add_to(sign, aggregate);
         }
     }
 
     fn rebuild_sparse<C: RawColumn<f64>>(
         &mut self,
-        columns: impl Iterator<Item = LazyColumn<C, f64>>,
+        columns: impl Iterator<Item = (LazyColumn<C, f64>, f64)>,
         stored: usize,
     ) {
         if !matches!(self, Self::Sparse(_)) {
@@ -120,9 +120,9 @@ impl Aggregate {
             aggregate.entries = Vec::new();
         }
         aggregate.entries.reserve_exact(stored);
-        for column in columns {
-            aggregate.background += -column.center() / column.scale();
-            let multiplier = 1.0 / column.scale();
+        for (column, sign) in columns {
+            aggregate.background += -sign * column.center() / column.scale();
+            let multiplier = sign / column.scale();
             column.raw().for_each_stored(|row, value| {
                 aggregate.entries.push((row, multiplier * value));
             });
@@ -174,6 +174,22 @@ impl Aggregate {
             Self::Sparse(column) => {
                 column.materialize_into(buffer, n);
                 buffer
+            }
+        }
+    }
+
+    pub(super) fn negate(&mut self) {
+        match self {
+            Self::Dense(values) => {
+                for value in values {
+                    *value = -*value;
+                }
+            }
+            Self::Sparse(column) => {
+                column.background = -column.background;
+                for (_, value) in &mut column.entries {
+                    *value = -*value;
+                }
             }
         }
     }

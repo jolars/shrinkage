@@ -422,7 +422,7 @@ impl State {
                 .iter()
                 .copied()
                 .filter(|&j| !self.screened.get(j).copied().unwrap_or(false))
-                .map(|j| matrix.column(j));
+                .map(|j| (matrix.column(j), 1.0));
             block.column.rebuild(columns, n, self.sparse_design);
             block.curvature =
                 block

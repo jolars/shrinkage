@@ -321,7 +321,7 @@ fn hybrid_csc_matches_dense_and_materialized_normalization() {
     use faer::{Col, Mat};
     use shrinkage::{
         Binomial, ChainFusedLasso, ClusteredLasso, Gaussian, HybridCoordinateDescent,
-        Normalization, Problem, Termination,
+        Normalization, Problem, Slope, Termination,
     };
 
     let (n, p) = (64, 4);
@@ -345,6 +345,7 @@ fn hybrid_csc_matches_dense_and_materialized_normalization() {
     let probabilities: Vec<_> = y.iter().map(|&y| 1.0 / (1.0 + (-y / 5.0).exp())).collect();
     let clustered = || ClusteredLasso::new(0.003, 0.003);
     let chain = || ChainFusedLasso::new(0.003, 0.003).with_weights(vec![1.0, 0.0, 2.0]);
+    let slope = || Slope::new(vec![0.01, 0.006, 0.003, 0.001]);
     let solver = HybridCoordinateDescent::<Col<f64>>::new().tolerance(1e-10);
     for fit_intercept in [false, true] {
         for normalization in [
@@ -379,6 +380,18 @@ fn hybrid_csc_matches_dense_and_materialized_normalization() {
                     }
                     assert_eq!(fit.termination(), Termination::Converged);
                     assert!(fit.coordinate_sweeps() > 0);
+                    let center_correction = means.map_or(0.0, |centers| {
+                        fit.coefficients()
+                            .iter()
+                            .zip(centers)
+                            .map(|(b, c)| b * c)
+                            .sum()
+                    });
+                    assert!((fit.intercept() - dense_fit.intercept()).abs() < 2e-7);
+                    assert!(
+                        (fit.intercept() + center_correction - explicit_fit.intercept()).abs()
+                            < 2e-7
+                    );
 
                     let held_out = Mat::from_fn(3, p, |i, j| ((i * 3 + j) % 4) as f64 - 1.5);
                     let normalized = Mat::from_fn(3, p, |i, j| normalize(held_out[(i, j)], j));
@@ -397,6 +410,8 @@ fn hybrid_csc_matches_dense_and_materialized_normalization() {
             compare!(Binomial::new(&probabilities), clustered());
             compare!(Gaussian::new(&y), chain());
             compare!(Binomial::new(&probabilities), chain());
+            compare!(Gaussian::new(&y), slope());
+            compare!(Binomial::new(&probabilities), slope());
         }
     }
 }

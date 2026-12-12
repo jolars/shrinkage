@@ -165,9 +165,10 @@ impl Default for HybridStep {
 ///
 /// `V` is the backend's native vector, as for [`crate::ProximalGradient`].
 /// Dense aggregate storage takes `O(n * K + p + n)` for `K` clusters.
-/// Clustered lasso and chain fused lasso on CSC input use `O(nnz + p + n)`
-/// storage per partition, including one row-sized buffer for sparse aggregates.
-/// A PG rebuild stages a candidate partition alongside the committed partition.
+/// Clustered lasso, chain fused lasso, and SLOPE on CSC input use
+/// `O(nnz + p + n)` storage per partition, including one row-sized buffer for
+/// sparse aggregates. A PG rebuild stages a candidate alongside the committed
+/// partition.
 ///
 /// ```
 /// # #[cfg(feature = "faer_v0_24")] {
