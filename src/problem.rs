@@ -7,9 +7,12 @@ pub use runtime::{
 
 use crate::error::{finite, invalid};
 use crate::solver::{ObservedSolver, Solver, SolverObserver, coordinate};
-use crate::{Centering, LassoError, LassoFit, Normalization, Preprocessing, Scaling};
+use crate::{LassoError, LassoFit, Normalization, Preprocessing};
 pub use crate::{datafit::Gaussian, penalty::L1, solver::CoordinateDescent};
-use lazymatrix::{ColumnStats, LazyMatrix, RawColumn, RawColumns};
+use lazymatrix::{
+    ColumnNormalizationFitError, ColumnNormalizationOverrides, ColumnStats, LazyMatrix, RawColumn,
+    RawColumns,
+};
 
 /// A typed design, datafit, and penalty with training normalization settings.
 ///
@@ -303,79 +306,51 @@ where
     let spec = normalization.specification(fit_intercept);
     validate_supplied(supplied_centers, x.ncols(), false)?;
     validate_supplied(supplied_scales, x.ncols(), true)?;
-    let center_rule = if supplied_centers.is_some() {
-        Centering::None
-    } else {
-        spec.center
-    };
-    let scale_rule = if supplied_scales.is_some() {
-        Scaling::None
-    } else {
-        spec.scale
-    };
-    let centered_scale = supplied_centers.is_some()
-        && matches!(scale_rule, Scaling::L1 | Scaling::L2 | Scaling::MaxAbs);
-    let stats_spec = lazymatrix::ColumnNormalization::new(
-        center_rule,
-        if centered_scale {
-            Scaling::None
-        } else {
-            scale_rule
-        },
-    );
-    let (computed_centers, mut computed_scales) =
-        if stats_spec.center != Centering::None || stats_spec.scale != Scaling::None {
-            x.normalization_stats(stats_spec)
-                .map_err(|source| LassoError::Backend {
-                    operation: "computing training normalization statistics",
-                    source,
-                })?
-        } else {
-            (None, None)
-        };
-    if centered_scale {
-        let centers = supplied_centers.unwrap();
-        computed_scales = Some(
-            match scale_rule {
-                Scaling::L1 => x.col_l1_centered(centers),
-                Scaling::L2 => x.col_l2_centered(centers),
-                Scaling::MaxAbs => x.col_maxabs_centered(centers),
-                _ => unreachable!(),
-            }
-            .map_err(|source| LassoError::Backend {
+    let params = spec
+        .fit_with_overrides(
+            x,
+            ColumnNormalizationOverrides {
+                centers: supplied_centers,
+                scales: supplied_scales,
+            },
+        )
+        .map_err(|error| match error {
+            ColumnNormalizationFitError::Backend(source) => LassoError::Backend {
                 operation: "computing training normalization statistics",
                 source,
-            })?,
-        );
-    }
-    let centers = supplied_centers.map(<[f64]>::to_vec).or(computed_centers);
-    let mut scales = supplied_scales.map(<[f64]>::to_vec).or(computed_scales);
-    validate_statistics(
-        &centers,
-        x.ncols(),
-        supplied_centers.is_some() || spec.center != Centering::None,
-        "column centers",
-    )?;
-    validate_statistics(
-        &scales,
-        x.ncols(),
-        supplied_scales.is_some() || spec.scale != Scaling::None,
-        "column scales",
-    )?;
-    if let Some(scales) = &mut scales {
-        for scale in scales {
-            if *scale < 0.0 {
-                return Err(invalid(
-                    "matrix backend returned a negative normalization scale",
-                ));
+            },
+            ColumnNormalizationFitError::InvalidStatistics {
+                expected_centers,
+                actual_centers,
+                ..
+            } => {
+                let statistic = if expected_centers != actual_centers {
+                    "column centers"
+                } else {
+                    "column scales"
+                };
+                invalid(format!("matrix backend returned unexpected {statistic}"))
             }
-            if *scale == 0.0 {
-                *scale = 1.0;
-            }
+            error => invalid(error.to_string()),
+        })?;
+    for (values, operation) in [
+        (params.centers(), "column centers"),
+        (params.scales(), "column scales"),
+    ] {
+        for &value in values.into_iter().flatten() {
+            finite(value, operation, 0)?;
         }
     }
+    if params
+        .scales()
+        .is_some_and(|scales| scales.iter().any(|&scale| scale < 0.0))
+    {
+        return Err(invalid(
+            "matrix backend returned a negative normalization scale",
+        ));
+    }
     Ok(Prepared {
-        matrix: LazyMatrix::from_column_parts(x, centers, scales),
+        matrix: params.apply(x),
         spec,
         supplied_centers: supplied_centers.is_some(),
         supplied_scales: supplied_scales.is_some(),
@@ -442,25 +417,6 @@ pub(crate) fn validate_matrix<M: RawColumns<f64> + ?Sized, E>(x: &M) -> Result<(
             return Err(invalid(format!(
                 "invalid matrix entry at row {i}, column {j}: expected an in-bounds, finite value"
             )));
-        }
-    }
-    Ok(())
-}
-
-fn validate_statistics<E>(
-    values: &Option<Vec<f64>>,
-    ncols: usize,
-    expected: bool,
-    operation: &'static str,
-) -> Result<(), LassoError<E>> {
-    if values.is_some() != expected || values.as_ref().is_some_and(|v| v.len() != ncols) {
-        return Err(invalid(format!(
-            "matrix backend returned unexpected {operation}"
-        )));
-    }
-    if let Some(values) = values {
-        for &value in values {
-            finite(value, operation, 0)?;
         }
     }
     Ok(())

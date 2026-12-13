@@ -308,6 +308,16 @@ fn nalgebra_dense_and_csc_agree() {
 
 #[cfg(feature = "ndarray_v0_17")]
 #[test]
+fn decimal_constant_column_has_exact_normalization() {
+    let x = ndarray::Array2::from_elem((3, 1), 0.1);
+    let fit = Lasso::new(0.0).fit(&x, &[2.0, 3.0, 4.0]).unwrap();
+    assert_eq!(fit.preprocessing().centers(), Some([0.1].as_slice()));
+    assert_eq!(fit.preprocessing().scales(), Some([1.0].as_slice()));
+    assert_eq!(fit.coefficients(), &[0.0]);
+}
+
+#[cfg(feature = "ndarray_v0_17")]
+#[test]
 fn ndarray_layouts_and_views_agree() {
     use ndarray::{Array2, Axis, ShapeBuilder, Slice};
 

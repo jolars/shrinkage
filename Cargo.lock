@@ -1018,9 +1018,9 @@ checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 
 [[package]]
 name = "lazymatrix"
-version = "0.12.0"
+version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "80279b096fdeebabd143eb3d04ef66b6796f3ceb139540006fdbb6f62f764983"
+checksum = "da9b8e8c8217dee40544e5fedb881ab966eaedef5b5b1a46e770ea463f444597"
 dependencies = [
  "faer",
  "faer-traits",
