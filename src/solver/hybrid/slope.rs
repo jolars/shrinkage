@@ -327,11 +327,11 @@ impl State {
         let position = self
             .blocks
             .partition_point(|block| block.value > moved.value);
-        if self
+        let merged = self
             .blocks
             .get(position)
-            .is_some_and(|block| block.value == moved.value)
-        {
+            .is_some_and(|block| block.value == moved.value);
+        if merged {
             let mut other = self.blocks.remove(position);
             self.positions[other.id] = usize::MAX;
             if other.members.capacity() > moved.members.capacity() {
@@ -359,10 +359,20 @@ impl State {
             self.spare.push(other);
         }
         self.blocks.insert(position, moved);
-        for (label, block) in self.blocks.iter().enumerate().skip(index.min(position)) {
-            self.positions[block.id] = label;
-            for &j in &block.members {
-                self.labels[j] = label;
+        // A merge can shift the tail and adds members even if the destination
+        // keeps its previous label. A move alone only shifts the crossed ranks.
+        let end = if merged {
+            self.blocks.len()
+        } else {
+            index.max(position) + 1
+        };
+        for label in index.min(position)..end {
+            let block = &self.blocks[label];
+            if self.positions[block.id] != label || (merged && label == position) {
+                self.positions[block.id] = label;
+                for &j in &block.members {
+                    self.labels[j] = label;
+                }
             }
         }
         Ok(())
