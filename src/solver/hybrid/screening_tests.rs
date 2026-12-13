@@ -100,6 +100,59 @@ fn binomial_certificates_use_original_outer_iterates() {
 }
 
 #[test]
+fn full_hybrid_check_uses_narrow_working_set_for_predictor_and_scores_every_feature() {
+    let x = Matrix::from_rows(&[
+        &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0],
+        &[3.0, 2.0, 1.0, 0.0, 1.0, 2.0, 3.0, 4.0],
+    ]);
+    let y = [1.0, 7.0];
+    let datafit = Gaussian::new(&y);
+    let problem =
+        Problem::new(&x, datafit, Slope::new(vec![0.1; 8])).normalize(Normalization::None);
+    let mut design = NativeDesign::<_, Vec<f64>>::new_screenable(problem.prepare(true).unwrap());
+    let mut work = Workspace::<Slope>::new(y.len(), 8);
+    work.coefficients[0] = 2.0;
+    work.intercept = 0.5;
+    work.working.begin(
+        WorkingSetPolicy::Adaptive {
+            initial_size: 1,
+            prune: false,
+        },
+        false,
+        &work.coefficients,
+    );
+
+    x.visits.set(0);
+    let full = work
+        .diagnostics(&mut design, datafit, problem.penalty(), 1.0, 0)
+        .unwrap();
+    let full_visits = x.visits.get();
+    assert_eq!(work.product, [2.5, 6.5]);
+    let gradient = work.gradient.clone();
+    let scores = work.working.scores.clone();
+    assert!(scores[7] > 0.0);
+    work.working.select(
+        &work.coefficients,
+        &work.screening.zeroed,
+        false,
+        false,
+        0.0,
+    );
+    assert_eq!(work.working.active, [0]);
+
+    work.gradient.fill(0.0);
+    x.visits.set(0);
+    let selected = work
+        .diagnostics(&mut design, datafit, problem.penalty(), 1.0, 1)
+        .unwrap();
+    assert_eq!(work.product, [2.5, 6.5]);
+    assert_eq!(work.gradient, gradient);
+    assert_eq!(work.working.scores, scores);
+    assert_eq!(selected, full);
+    assert!(x.visits.get() < full_visits);
+}
+
+#[test]
 fn screened_hybrid_products_and_aggregates_skip_matrix_entries() {
     let x = fixture();
     let y = [-3.0, 3.0, -3.0, 3.0, -3.0, 3.0];

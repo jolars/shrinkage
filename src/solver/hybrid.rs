@@ -706,15 +706,22 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
         iteration: usize,
         selection: Selection,
     ) -> Result<f64, FitError<O::Error>> {
-        let columns = if matches!(selection, Selection::Working) && self.working.initialized {
+        // The initialized working set contains the support. A narrow set can
+        // also save work on the forward product used by a full check.
+        let use_working_columns = match selection {
+            Selection::Working => true,
+            Selection::Full => self.working.active.len() < self.coefficients.len() / 4,
+            Selection::Screened => false,
+        };
+        let columns = if self.working.initialized && use_working_columns {
             design.screening_design()
         } else {
             None
         };
-        if matches!(selection, Selection::Full) {
-            design.forward(&self.coefficients, &mut self.residual)?;
-        } else if let Some(columns) = columns {
+        if let Some(columns) = columns {
             columns.forward_active(&self.coefficients, &self.working.active, &mut self.residual)?;
+        } else if matches!(selection, Selection::Full) {
+            design.forward(&self.coefficients, &mut self.residual)?;
         } else {
             self.screening
                 .forward(design, &self.coefficients, &mut self.residual)?;
