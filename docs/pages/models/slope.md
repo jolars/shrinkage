@@ -72,9 +72,11 @@ clusters, and reactivate zero coordinates.
 
 Use `.cluster_sweeps(count)`, `.max_iterations(count)`, and
 `.check_every(count)` to control work. One iteration is one committed PG
-transition or complete sweep. The default budget is 10,000 iterations, with
-checks initially, every ten iterations, and at the budget. Unchanged sweeps do
-not establish convergence.
+transition or complete sweep. The default budget is 10,000 iterations, and the
+default check interval is ten iterations. When the working set excludes
+predictors, interval checks use only the working set. A full check runs at the
+start, when the restricted check reaches its target or updates stall, and at the
+iteration limit.
 
 `.tolerance(value)` sets the absolute infinity-norm full PG mapping threshold,
 defaulting to `1e-6`. The check includes the free-intercept derivative and uses

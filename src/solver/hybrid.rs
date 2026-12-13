@@ -273,7 +273,7 @@ impl<V> HybridCoordinateDescent<V> {
     /// Check every positive number of iterations, also initially and at budget.
     /// Gaussian SLOPE uses the interval for restricted checks when features are
     /// excluded. It checks the full mapping when the restricted mapping
-    /// reaches its target, when updates stall, or after four intervals.
+    /// reaches its target or when updates stall.
     pub fn check_every(mut self, count: usize) -> Self {
         self.check_every = count;
         self
@@ -1067,8 +1067,6 @@ where
     let mut target = threshold;
     let restricted_checks_first =
         P::RESTRICTED_CHECKS_FIRST && matches!(datafit, Model::Gaussian(_));
-    let full_check_interval = options.check_every.saturating_mul(4);
-    let mut last_full_check = 0;
     let mut next_screening = 0;
     let mut screening_interval = options.check_every;
     notify(
@@ -1079,17 +1077,13 @@ where
         StepKind::Initial,
     );
     for iteration in 0..=options.max_iterations {
-        let full_check_due =
-            if restricted_checks_first && work.working.active.len() < work.coefficients.len() {
-                iteration - last_full_check >= full_check_interval
-            } else {
-                iteration % options.check_every == 0
-            };
+        let full_check_due = (!restricted_checks_first
+            || work.working.active.len() == work.coefficients.len())
+            && iteration % options.check_every == 0;
         if request_check || full_check_due || iteration == options.max_iterations {
             let (objective, mapping) =
                 work.diagnostics(design, datafit, penalty, curvature, iteration)?;
             diagnostic_checks += 1;
-            last_full_check = iteration;
             let finished = mapping <= threshold || iteration == options.max_iterations;
             if let Model::Gaussian(original) = datafit {
                 if options.screening

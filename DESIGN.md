@@ -1076,11 +1076,10 @@ described for clustered lasso. Full PG rebuilds on dense input take
 `O(np + p log p)` time.
 
 **Gaussian SLOPE checks.** When the working set excludes predictors, scheduled
-checks compute the restricted PG mapping and sort only eligible features.
-Reaching the restricted target or stalling triggers a full mapping check. A full
-check also runs after four intervals to limit time spent on a poor working set.
-The full mapping determines convergence and supplies scores to bring excluded
-predictors back into the working set.
+checks compute the PG mapping on the working set. The solver checks the full
+mapping at the start, when the restricted mapping reaches its target or updates
+stall, and at the iteration limit. The full mapping determines convergence and
+supplies scores to bring excluded predictors back into the working set.
 
 Gap Safe screening can reuse an initial or intermediate full check. The minimum
 time between screening passes starts at one check interval and doubles after

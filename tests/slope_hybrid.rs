@@ -431,6 +431,47 @@ fn restricted_checks_trigger_full_verification_and_reactivate_predictors() {
 }
 
 #[test]
+fn full_checks_wait_for_restricted_progress_or_the_iteration_limit() {
+    // The first predictor and intercept converge slowly without centering.
+    let rows = [vec![5.0, 1.0], vec![6.0, 0.0], vec![4.0, 0.0]];
+    let x = Matrix::from_rows(&rows.iter().map(Vec::as_slice).collect::<Vec<_>>());
+    let y = [0.0, 1.0, -1.0];
+    let penalty = Slope::new(vec![0.1, 0.05]);
+    let fit = Problem::new(&x, Gaussian::new(&y), penalty.clone())
+        .normalize(Normalization::None)
+        .fit_with(
+            &HybridCoordinateDescent::<Vec<f64>>::new()
+                .screening(false)
+                .working_set_policy(WorkingSetPolicy::Adaptive {
+                    initial_size: 1,
+                    prune: false,
+                })
+                .step_policy(HybridStep::FixedBound)
+                .check_every(1)
+                .max_iterations(5),
+        )
+        .unwrap();
+    let work = fit.working_set_diagnostics();
+    assert_eq!(fit.termination(), Termination::IterationLimit);
+    assert_eq!(work.peak_active_dimension, 1);
+    assert_eq!(work.restricted_checks, 5);
+    assert_eq!(work.full_checks, 2);
+    close(
+        fit.stopping_value(),
+        mapping(
+            &rows,
+            &y,
+            fit.coefficients(),
+            fit.intercept(),
+            true,
+            &penalty,
+            fit.step_size(),
+        ),
+        1e-12,
+    );
+}
+
+#[test]
 fn safe_screening_runs_less_often_and_certifies_the_returned_fit() {
     let x = Matrix::from_rows(&[
         &[1.0, 2.0, -1.0],

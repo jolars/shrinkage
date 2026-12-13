@@ -34,9 +34,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 The default schedule starts with one PG transition on the working set, then
 alternates five block sweeps with another PG transition. The Gaussian budget is
 10,000 PG transitions and complete sweeps combined. Checks run initially, every
-ten iterations, at restricted convergence, and at the budget. A changed working
-set can trigger an earlier PG transition. Set `.cluster_sweeps(...)`,
-`.check_every(...)`, and `.max_iterations(...)` to change these policies.
+ten iterations, at restricted convergence, and at the budget. Gaussian SLOPE
+checks the working set at the regular interval when it excludes predictors. A
+changed working set can trigger an earlier PG transition. Set
+`.cluster_sweeps(...)`, `.check_every(...)`, and `.max_iterations(...)` to
+change these policies.
 
 Only the full PG mapping on the original loss certifies convergence, including
 the free-intercept derivative. The default absolute threshold is `1e-6`.
