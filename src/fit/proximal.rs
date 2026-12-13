@@ -25,6 +25,7 @@ pub struct ProximalFit {
     step: f64,
     certificate: Option<crate::DualCertificate>,
     screening: crate::ScreeningDiagnostics,
+    working_set: crate::WorkingSetDiagnostics,
 }
 
 impl ProximalFit {
@@ -52,6 +53,11 @@ impl ProximalFit {
     /// Work and dimension reductions certified by Gap Safe screening.
     pub fn screening_diagnostics(&self) -> &crate::ScreeningDiagnostics {
         &self.screening
+    }
+
+    /// Work performed by the working-set policy.
+    pub fn working_set_diagnostics(&self) -> &crate::WorkingSetDiagnostics {
+        &self.working_set
     }
 
     /// Original-scale coefficients, in training-column order.
@@ -133,6 +139,7 @@ impl ProximalFit {
             step: solution.step,
             certificate: solution.certificate,
             screening: solution.screening,
+            working_set: solution.working_set,
         })
     }
 }

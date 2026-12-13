@@ -43,11 +43,12 @@ strength, the solver's dual construction can yield a loose gap, so absolute KKT
 stopping is the default.
 
 Explicit and automatic regularization paths reuse preprocessing and residual
-storage. Gap Safe screening is enabled for paths by default and controlled with
-`.screening(...)`. Working sets are enabled for single fits and paths; see
-[working sets](index.md#working-sets) for policy selection and diagnostics. A
-sweep visits the current working set. Full checks run at least every ten sweeps
-and before returning.
+storage. Gap Safe screening is enabled for positive penalties and controlled
+with `.screening(...)`. A sweep visits the current [working
+set](index.md#working-sets). Small sets use restricted KKT checks to decide when
+to look for more features. Eligible decreasing paths check sequential strong
+candidates before a full check. The solver refreshes residuals for full checks,
+including at the iteration limit.
 
 Dense and CSC input use column access and $O(n + p)$ solver storage. Sparse
 coordinate updates operate on stored column entries. The solver requires

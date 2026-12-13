@@ -1,5 +1,6 @@
 //! Heuristic restrictions, kept separate from certified zero screening.
 
+use super::{point::CheckContext, strong::StrongSet};
 use crate::FitError;
 use crate::error::invalid;
 
@@ -141,10 +142,50 @@ impl Workspace {
         }
     }
 
+    pub(super) fn size_from_violations(&mut self, tolerance: f64) {
+        debug_assert!(!self.initialized);
+        self.diagnostics.policy = WorkingSetPolicy::Adaptive {
+            initial_size: self
+                .scores
+                .iter()
+                .filter(|&&score| score > tolerance)
+                .count()
+                .clamp(10, 64),
+            prune: true,
+        };
+    }
+
+    /// Return whether the membership changed and whether a strong candidate
+    /// supplied the seed.
+    pub(super) fn select_after_check(
+        &mut self,
+        coefficients: &[f64],
+        screened: &[bool],
+        strong: &StrongSet,
+        context: CheckContext,
+        tolerance: f64,
+    ) -> (bool, bool) {
+        let continuing = context.termination.is_none();
+        if context.iteration == 0 && continuing {
+            if let Some(seed) = strong.first_eligible(screened) {
+                return (self.seed_ever_active(screened, seed), true);
+            }
+        }
+        let changed = self.select(
+            coefficients,
+            screened,
+            continuing && context.expand,
+            continuing && context.stalled,
+            tolerance,
+        );
+        (changed, false)
+    }
+
     pub(crate) fn seed_ever_active(&mut self, screened: &[bool], seed: usize) -> bool {
         debug_assert!(!self.initialized && self.diagnostics.policy == WorkingSetPolicy::EverActive);
         for (j, selected) in self.selected.iter_mut().enumerate() {
-            *selected = !screened[j] && (self.history[j] || j == seed);
+            *selected =
+                !screened.get(j).copied().unwrap_or(false) && (self.history[j] || j == seed);
         }
         self.refresh_active()
     }

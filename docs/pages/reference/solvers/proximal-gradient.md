@@ -46,6 +46,16 @@ penalty sequences; automatic paths additionally need `PathPenalty`.
 [Multivariate regression](../../models/multivariate.md) uses the same iteration
 with `AxisPenalty` and response-major storage.
 
+## Working sets
+
+When the design supplies selected-column products and the penalty supports exact
+fixed-zero updates, proximal gradient can work on a subset of features.
+`.working_set_policy(...)` controls selection and `.working_sets(false)`
+disables heuristic restrictions. The default uses adaptive sets for single fits
+and ever-active sets for paths. Strong candidates from eligible decreasing paths
+can enter before the full mapping check. Inspect `working_set_diagnostics()` to
+see checks and features visited.
+
 ## Dynamic zero screening
 
 Gap Safe zero screening is enabled by default for Gaussian and binomial fits
@@ -59,12 +69,10 @@ original-problem diagnostics. `screening_diagnostics()` reports certificate
 passes, zero tests, certified features, remaining dimensions, and rebuilds. The
 full original-loss PG mapping still controls convergence. At zero sparsity
 strength, a feasible zero certificate can give a loose gap and screening leaves
-features eligible. Fusion screening and new working sets remain deferred.
+features eligible.
 
-Certificates run initially, every ten accepted updates, and at return. Existing
-proximal paths reset restrictions at every penalty point so features can
-reactivate. Boxed runtime components retain screening capabilities; unsupported
-wrappers and product-only designs continue fitting without screening.
+Paths reset zero certificates at every penalty point so features can reactivate.
+Boxed runtime components retain their screening capabilities.
 
 API:
 [`shrinkage::ProximalGradient`](https://shrinkage.cc/packages/rust/reference/dbf207e0ed64fdc5c0f5cc6c364e567527bca92737c69f45f608ed62e8d669d5).

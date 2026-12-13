@@ -438,10 +438,11 @@ stored column entries and the scalar offset, taking `O(nnz_j)` time without an
 residual refreshes, and full convergence checks are separate passes. Test these
 operation counts and compare reconstructed residuals against dense references;
 refresh cached state during full convergence checks to control floating-point
-drift. Gaussian lasso checks convergence at initialization, after every ten
-complete sweeps over the current working set, and at the iteration limit. These
-checks also update the working set. It does not compute restricted KKT checks or
-use an intermediate KKT reduction target between full checks.
+drift. Gaussian lasso checks small working sets using their residual
+correlations. After local progress reaches its target or stalls, the solver
+checks additional strong candidates when available and refreshes the full
+diagnostics as needed. Wide sets use the full check at the regular interval or
+when updates stall.
 
 Without a free intercept, full checks share the correlations of the dual
 candidate `r / n` between KKT and dual feasibility checks. Computing products
@@ -1281,9 +1282,9 @@ the default uses absolute KKT tolerance `1e-6`, because a residual-scaled
 feasible dual vector can give a loose lower bound. For `c_j = X_tilde_j' r / n`,
 use `|c_j - lambda sign(beta_j)|` on active coordinates and
 `max(|c_j| - lambda, 0)` on zero coordinates, together with `|mean(r)|` when
-fitting an intercept. Check the maximum violation after each sweep. Reconstruct
-residuals every 50 sweeps, at the iteration limit, and before accepting
-convergence. An initially optimal fit takes zero sweeps.
+fitting an intercept. Reconstruct residuals for full checks, including at the
+iteration limit and before accepting convergence. An initially optimal fit takes
+zero sweeps.
 
 `LassoFit` owns original-scale parameters, fitted centers and scales, and final
 objective and KKT diagnostics. A finite fit that exhausts its budget returns
@@ -1443,38 +1444,50 @@ and nonconverged points fail the whole cross-validation operation, including
 full-data refits. `CrossValidationError` retains fold and candidate context when
 available, with original backend errors in its source chain.
 
-### Working-set policies
+### Per-point checks and working sets
+
+Explicit and automatic paths share point traversal. The previous fit supplies
+the warm start, and the previous penalty is eligible for a sequential strong
+rule when that fit converged. The penalty provides the rule and checks whether
+its parameters are compatible with the transition. A single fit starts with
+empty path history. A new point resets the safe mask, check schedule, and
+iteration budget.
+
+The point driver asks each kernel to advance on its current set and report
+restricted progress. When the local target is reached or updates stall, the
+driver checks additional strong candidates if they can narrow the work, then
+verifies the original objective. Candidate checks admit violations in batches.
+Full checks certify convergence or update scores so that violations outside the
+strong set can enter. The driver requires a full check at budget. The numerical
+kernels retain their residual updates, weighted models, proximal maps, and
+matrix products.
 
 `WorkingSetPolicy::Auto` resolves to adaptive pruning for single fits and
-`EverActive` for existing coordinate and IRLS paths. Gaussian coordinate descent
-sizes its initial budget from the number of initial KKT violations, with a
-minimum of 10 and a maximum of 64. The cap limits unnecessary early sweeps when
-many correlated features initially violate KKT conditions. Other solvers use
-`Adaptive { initial_size: 10, prune: true }`. The three solvers and the `Lasso`
-builder expose `.working_set_policy(...)` and `.working_sets(...)`; the last
-setter wins, and enabling restores `Auto`. Current nonzeros always remain
-eligible. EverActive retains activation history across path points. Adaptive
-ranks coordinate KKT violations or full HybridCoordinateDescent PG mapping
-components, with deterministic index ordering at tied scores.
+`EverActive` for paths. Gaussian coordinate descent and proximal gradient size
+their automatic initial budget from the number of initial violations, with a
+minimum of 10 and a maximum of 64. Other solvers use
+`Adaptive { initial_size: 10, prune: true }`. The solvers expose
+`.working_set_policy(...)` and `.working_sets(...)`. The last setter wins and
+enabling restores `Auto`. Current nonzeros always remain eligible. EverActive
+retains activation history across path points. Adaptive ranks coordinate KKT
+violations or full PG mapping components, breaking ties by index.
 
 Adaptive starts with the larger of the requested initial size and the support.
 Unsuccessful restricted solves either retain and double the previous set or
 prune to the larger of the initial size and twice the support. A stalled solve
 doubles a persistent minimum budget, allowing jointly necessary coefficients to
-enter. Scores and budgets refresh for each IRLS model and path strength, while
-EverActive history survives. Partial selection and all membership storage reuse
-workspace capacity.
+enter. IRLS selects features on the original loss, and each weighted model uses
+the current working set. Small sets compute weighted summaries through a
+borrowed column view with the fitted normalization. Partial selection and
+membership storage reuse workspace capacity.
 
-Full checks run initially, at most ten inner updates apart by default, when a
-restricted solve converges or stalls, and before returning.
-HybridCoordinateDescent retains its configurable check interval. Inner
-stationarity targets use the larger of the required absolute tolerance and one
-tenth of the current full violation. Gap stopping uses relative stationarity
-reduction only to trigger a full gap check. Only a refreshed original-loss
-check, including the intercept, accepts final convergence. Safe screening stays
-independent: numerical restrictions combine certified zeros with heuristic
-exclusions, and exact fixed-zero proxes retain every original penalty
-interaction. Restricted HybridCoordinateDescent PG can split clusters.
+Restricted stationarity targets use the larger of the required absolute
+stationarity tolerance and one tenth of the last wider check. Gap stopping uses
+restricted stationarity to trigger verification of the full gap. Original checks
+include the intercept. Numerical restrictions combine certified zeros with
+heuristic exclusions and retain every original penalty interaction. Proximal
+working sets require `FixedZeroPenalty` and `SelectedColumns` capabilities.
+These are independent of the dual certificate capabilities.
 
 `WorkingSetDiagnostics` separates full and restricted checks, set rebuilds,
 expansions, reactivations, current and peak dimensions, and feature and block
@@ -1500,15 +1513,13 @@ benchmark command uses five timed repetitions per configuration.
 `HybridCoordinateDescent` and `ProximalGradient` enable zero screening by
 default for Gaussian and binomial losses with `ClusteredLasso`,
 `ChainFusedLasso`, `GraphFusedLasso`, `HypergraphTotalVariation`, and `Slope`.
-`ProximalGradient` also supports `L1`. Gaussian lasso coordinate paths share the
+`ProximalGradient` also supports `L1`. Gaussian lasso coordinate fits share the
 L1 zero test and use their cached residual correlations and full KKT checks.
-`.screening(false)` disables certificates and reductions. Optional
-`GapSafeDatafit`, `GapSafePenalty`, and `ScreeningDesign` capabilities preserve
-external components and runtime composition without additional solver bounds.
-`Box` forwards capabilities. Other wrappers, multivariate layouts, and
-product-only designs retain ordinary fitting. Working sets have independent
-controls. Fusion screening and screening in the separable `Irls` solver remain
-separate capabilities.
+`.screening(false)` disables zero restrictions. Coordinate descent continues to
+compute the dual certificate for its full diagnostics. `GapSafeDatafit`,
+`GapSafePenalty`, and `ScreeningDesign` provide the certificate operations.
+Product-only designs and penalties with a full prox can use ordinary proximal
+fitting through the same point driver.
 
 Let $\theta$ be an observation-scale feasible dual point and
 $G = G(\beta_0,\beta,\theta)$ its original-problem gap. The dual has strong

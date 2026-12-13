@@ -204,6 +204,10 @@ fn threshold(strength: f64, step: f64) -> Result<f64, FitError> {
 }
 
 impl ProximalPenalty for ChainFusedLasso {
+    fn fixed_zero(&self) -> Option<&dyn crate::FixedZeroPenalty> {
+        Some(self)
+    }
+
     fn gap_safe(&self) -> Option<&dyn crate::screening::GapSafePenalty> {
         Some(self)
     }
@@ -261,6 +265,18 @@ impl ProximalPenalty for ChainFusedLasso {
             }
         }
         Ok(())
+    }
+}
+
+impl crate::FixedZeroPenalty for ChainFusedLasso {
+    fn prox_zeroed(
+        &self,
+        input: &[f64],
+        zeroed: &[bool],
+        step: f64,
+        output: &mut [f64],
+    ) -> Result<(), FitError> {
+        self.prox_screened(input, zeroed, step, output)
     }
 }
 

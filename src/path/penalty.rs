@@ -414,6 +414,10 @@ impl<P> ErasedPathPenalty<P> {
 }
 impl<P: ProximalPenalty> Penalty for ErasedPathPenalty<P> {
     type Error = FitError;
+    fn strong_rule(&self) -> Option<crate::penalty::StrongRule<'_>> {
+        self.0.strong_rule()
+    }
+
     fn value(&self, input: &[f64]) -> Result<f64, FitError> {
         self.0.value(input)
     }
@@ -424,6 +428,10 @@ impl<P: ProximalPenalty> Penalty for ErasedPathPenalty<P> {
 impl<P: ProximalPenalty> ProximalPenalty for ErasedPathPenalty<P> {
     fn gap_safe(&self) -> Option<&dyn crate::GapSafePenalty> {
         self.0.gap_safe()
+    }
+
+    fn fixed_zero(&self) -> Option<&dyn crate::FixedZeroPenalty> {
+        self.0.fixed_zero()
     }
 
     fn prox(&self, input: &[f64], step: f64, output: &mut [f64]) -> Result<(), FitError> {

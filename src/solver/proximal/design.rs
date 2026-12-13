@@ -48,8 +48,44 @@ pub trait ProximalDesign {
         None
     }
 
+    /// Borrow selected-column products for restricted solver updates.
+    fn selected_columns(&mut self) -> Option<&mut dyn SelectedColumns<Error = Self::Error>> {
+        None
+    }
+
     /// Consume the prepared design and retain its fitted normalization vectors.
     fn into_preprocessing(self: Box<Self>) -> Preprocessing;
+}
+
+/// Optional products using selected normalized columns.
+pub trait SelectedColumns {
+    /// Backend failure type.
+    type Error;
+
+    /// Multiply using only increasing, unique original indices in `active`.
+    ///
+    /// Input has the original coefficient dimension; output has one entry per row.
+    ///
+    /// # Errors
+    /// Reject invalid dimensions or indices and preserve backend failures.
+    fn forward_active(
+        &mut self,
+        input: &[f64],
+        active: &[usize],
+        output: &mut [f64],
+    ) -> Result<(), FitError<Self::Error>>;
+    /// Write selected correlations into an original-length output, zeroing others.
+    ///
+    /// `active` contains increasing, unique original feature indices.
+    ///
+    /// # Errors
+    /// Reject invalid dimensions or indices and preserve backend failures.
+    fn transpose_active(
+        &mut self,
+        input: &[f64],
+        active: &[usize],
+        output: &mut [f64],
+    ) -> Result<(), FitError<Self::Error>>;
 }
 
 pub(crate) struct NativeDesign<M, V> {
@@ -177,6 +213,11 @@ where
         self.columns.as_ref()?;
         Some(self)
     }
+
+    fn selected_columns(&mut self) -> Option<&mut dyn SelectedColumns<Error = Self::Error>> {
+        self.columns.as_ref()?;
+        Some(self)
+    }
 }
 
 impl<M, V> ScreeningDesign for NativeDesign<M, V>
@@ -203,6 +244,14 @@ where
         (columns.error_scales)(&self.prepared.matrix, output)
             .map_err(|error| FitError::from_component(error, 0))
     }
+}
+
+impl<M, V> SelectedColumns for NativeDesign<M, V>
+where
+    M: MatVecInto<V> + MatTransposeVecInto<V>,
+    V: ProximalVector,
+{
+    type Error = M::Error;
 
     fn forward_active(
         &mut self,
@@ -517,7 +566,9 @@ mod tests {
         assert_eq!(norms[2], 16.0);
         matrix.visits.set(0);
         let mut output = [0.0; 4];
-        columns
+        erased
+            .selected_columns()
+            .unwrap()
             .forward_active(&[2.0, 999.0, -3.0], &[0], &mut output)
             .unwrap();
         assert_eq!(output, [-1.0, 1.0, 3.0, 5.0]);

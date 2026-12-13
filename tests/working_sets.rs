@@ -5,9 +5,9 @@ mod matrix;
 
 use matrix::Matrix;
 use shrinkage::{
-    Binomial, ChainFusedLasso, ClusteredLasso, CoordinateDescent, Gaussian,
-    HybridCoordinateDescent, HybridFit, Irls, L1, Lasso, Normalization, Problem, ProximalPenalty,
-    Slope, SmoothDatafit, Termination, WorkingSetPolicy,
+    Binomial, ChainFusedLasso, ClusteredLasso, CoordinateDescent, ElasticNet, Gaussian,
+    HybridCoordinateDescent, HybridFit, Irls, L1, Lasso, Normalization, Problem, ProximalGradient,
+    ProximalPenalty, Slope, SmoothDatafit, Termination, WorkingSetPolicy,
 };
 
 fn check_mapping<D: SmoothDatafit, P: ProximalPenalty>(
@@ -287,6 +287,56 @@ fn omitted_coordinates_reenter_and_paths_resolve_their_own_default() {
         );
     }
     assert_eq!(path.fits()[4].iterations(), 0);
+}
+
+#[test]
+fn lasso_uses_restricted_checks_before_certifying_the_path_gap() {
+    let x = Matrix::from_rows(&[
+        &[-1.0, -1.0, -1.0],
+        &[-1.0, 1.0, 1.0],
+        &[1.0, -1.0, 1.0],
+        &[1.0, 1.0, -1.0],
+    ]);
+    let y = [-6.0, 0.0, 2.0, 4.0];
+    let path = Problem::new(&x, Gaussian::new(&y), L1::new(1.8))
+        .fit_path_with(
+            &CoordinateDescent::new().screening(false),
+            vec![L1::new(2.5), L1::new(1.8)],
+        )
+        .unwrap();
+    let point = &path.fits()[1];
+    assert_eq!(point.termination(), Termination::Converged);
+    assert!(point.working_set_diagnostics().restricted_checks > 0);
+    assert!(point.duality_gap() <= point.stopping_threshold());
+    for (&actual, expected) in point.coefficients().iter().zip([1.2, 0.2, 0.0]) {
+        assert!((actual - expected).abs() < 1e-10);
+    }
+}
+
+#[test]
+fn proximal_working_set_recovers_features_at_the_original_penalty() {
+    let x = Matrix::from_rows(&[
+        &[-1.0, -1.0, -1.0],
+        &[-1.0, 1.0, 1.0],
+        &[1.0, -1.0, 1.0],
+        &[1.0, 1.0, -1.0],
+    ]);
+    let y = [-6.0, 0.0, 2.0, 4.0];
+    let problem = Problem::new(&x, Gaussian::new(&y), ElasticNet::new(0.1, 0.3));
+    let solver = ProximalGradient::new()
+        .working_set_policy(WorkingSetPolicy::Adaptive {
+            initial_size: 1,
+            prune: true,
+        })
+        .tolerance(1e-10);
+    let fit = problem.fit_with(&solver).unwrap();
+    assert_eq!(fit.termination(), Termination::Converged);
+    assert!(fit.dual_certificate().is_none());
+    assert!(fit.working_set_diagnostics().restricted_checks > 0);
+    assert!(fit.working_set_diagnostics().reactivations > 0);
+    for (&actual, expected) in fit.coefficients().iter().zip([2.9, 1.9, 0.9]) {
+        assert!((actual - expected / 1.3).abs() < 1e-10);
+    }
 }
 
 #[test]

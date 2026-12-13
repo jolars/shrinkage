@@ -1,6 +1,6 @@
 //! Overlapping group infinity penalties and their solver entry points.
 
-use shrinkage::{GapSafePenalty, GroupLinf, Penalty, ProximalPenalty};
+use shrinkage::{FixedZeroPenalty, GapSafePenalty, GroupLinf, Penalty, ProximalPenalty};
 
 fn reference() -> serde_json::Value {
     serde_json::from_str(include_str!("group_linf_reference.json")).unwrap()

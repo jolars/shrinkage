@@ -14,6 +14,7 @@ mod masked;
 mod pdhg;
 mod scaled;
 mod slope;
+mod strong;
 pub use axis::{AxisPenalty, PenaltyAxis};
 pub use chain_fused_lasso::ChainFusedLasso;
 pub use clustered_lasso::ClusteredLasso;
@@ -26,6 +27,7 @@ pub use hypergraph_total_variation::HypergraphTotalVariation;
 pub use masked::{Masked, RestrictedProximalPenalty};
 pub use scaled::Scaled;
 pub use slope::Slope;
+pub use strong::StrongRule;
 
 use crate::FitError;
 use crate::error::{finite, invalid};
@@ -49,6 +51,11 @@ impl L1 {
 pub trait Penalty {
     /// Failure returned by penalty evaluation.
     type Error;
+
+    /// Optional settings for proposing candidates on a decreasing path.
+    fn strong_rule(&self) -> Option<StrongRule<'_>> {
+        None
+    }
 
     /// Evaluate the penalty, including its strength.
     ///
@@ -109,6 +116,13 @@ impl L1 {
 impl Penalty for L1 {
     type Error = FitError;
 
+    fn strong_rule(&self) -> Option<StrongRule<'_>> {
+        (self.lambda > 0.0).then_some(StrongRule::L1 {
+            strength: self.lambda,
+            mixing: 1.0,
+        })
+    }
+
     fn value(&self, coefficients: &[f64]) -> Result<f64, Self::Error> {
         self.validate_input(coefficients)?;
         Ok(finite(
@@ -147,10 +161,15 @@ impl Penalty for L1 {
 /// }
 /// ```
 pub trait ProximalPenalty: Penalty<Error = FitError> {
-    /// Optional dual feasibility, safe zero screening, and exact zero restriction.
+    /// Optional dual feasibility and safe zero screening.
     ///
     /// Implementations without this capability retain ordinary proximal fitting.
     fn gap_safe(&self) -> Option<&dyn crate::screening::GapSafePenalty> {
+        None
+    }
+
+    /// Optional exact proximal map with coordinates constrained to zero.
+    fn fixed_zero(&self) -> Option<&dyn FixedZeroPenalty> {
         None
     }
 
@@ -179,6 +198,24 @@ pub trait ProximalPenalty: Penalty<Error = FitError> {
     ) -> bool {
         false
     }
+}
+
+/// Exact proximal map for a penalty with some coordinates fixed at zero.
+///
+/// The restricted objective evaluates the complete penalty at the embedded
+/// coefficients, including every interaction with a fixed coordinate.
+pub trait FixedZeroPenalty: ProximalPenalty {
+    /// Write the proximal minimizer with `true` coordinates constrained to zero.
+    ///
+    /// # Errors
+    /// Reject invalid parameters, dimensions, steps, or arithmetic.
+    fn prox_zeroed(
+        &self,
+        input: &[f64],
+        zeroed: &[bool],
+        step: f64,
+        output: &mut [f64],
+    ) -> Result<(), FitError>;
 }
 
 /// Ridge penalty `lambda * ||beta||² / 2`, distinct from the L2 norm.
@@ -276,6 +313,13 @@ impl Penalty for Ridge {
 impl Penalty for ElasticNet {
     type Error = FitError;
 
+    fn strong_rule(&self) -> Option<StrongRule<'_>> {
+        (self.l1 > 0.0).then_some(StrongRule::L1 {
+            strength: self.l1,
+            mixing: self.alpha()?,
+        })
+    }
+
     fn value(&self, coefficients: &[f64]) -> Result<f64, FitError> {
         self.validate()?;
         let l1 = L1::new(self.l1).value(coefficients)?;
@@ -300,12 +344,28 @@ impl Penalty for ElasticNet {
 }
 
 impl ProximalPenalty for L1 {
+    fn fixed_zero(&self) -> Option<&dyn crate::FixedZeroPenalty> {
+        Some(self)
+    }
+
     fn gap_safe(&self) -> Option<&dyn crate::GapSafePenalty> {
         Some(self)
     }
 
     fn prox(&self, input: &[f64], step: f64, output: &mut [f64]) -> Result<(), FitError> {
         ElasticNet::new(self.lambda, 0.0).prox(input, step, output)
+    }
+}
+
+impl FixedZeroPenalty for L1 {
+    fn prox_zeroed(
+        &self,
+        input: &[f64],
+        zeroed: &[bool],
+        step: f64,
+        output: &mut [f64],
+    ) -> Result<(), FitError> {
+        ElasticNet::new(self.lambda, 0.0).prox_zeroed(input, zeroed, step, output)
     }
 }
 
@@ -316,6 +376,10 @@ impl ProximalPenalty for Ridge {
 }
 
 impl ProximalPenalty for ElasticNet {
+    fn fixed_zero(&self) -> Option<&dyn FixedZeroPenalty> {
+        Some(self)
+    }
+
     fn prox(&self, input: &[f64], step: f64, output: &mut [f64]) -> Result<(), FitError> {
         self.validate()?;
         if input.len() != output.len() {
@@ -338,8 +402,33 @@ impl ProximalPenalty for ElasticNet {
     }
 }
 
+impl FixedZeroPenalty for ElasticNet {
+    fn prox_zeroed(
+        &self,
+        input: &[f64],
+        zeroed: &[bool],
+        step: f64,
+        output: &mut [f64],
+    ) -> Result<(), FitError> {
+        if input.len() != zeroed.len() {
+            return Err(invalid("zero mask length must match the coefficients"));
+        }
+        self.prox(input, step, output)?;
+        for (&zero, value) in zeroed.iter().zip(output) {
+            if zero {
+                *value = 0.0;
+            }
+        }
+        Ok(())
+    }
+}
+
 impl<P: Penalty + ?Sized> Penalty for Box<P> {
     type Error = P::Error;
+
+    fn strong_rule(&self) -> Option<StrongRule<'_>> {
+        (**self).strong_rule()
+    }
 
     fn value(&self, coefficients: &[f64]) -> Result<f64, Self::Error> {
         (**self).value(coefficients)
@@ -353,6 +442,10 @@ impl<P: Penalty + ?Sized> Penalty for Box<P> {
 impl<P: ProximalPenalty + ?Sized> ProximalPenalty for Box<P> {
     fn gap_safe(&self) -> Option<&dyn crate::screening::GapSafePenalty> {
         (**self).gap_safe()
+    }
+
+    fn fixed_zero(&self) -> Option<&dyn FixedZeroPenalty> {
+        (**self).fixed_zero()
     }
 
     fn prox(&self, input: &[f64], step: f64, output: &mut [f64]) -> Result<(), FitError> {

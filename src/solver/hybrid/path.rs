@@ -23,7 +23,7 @@ trait HybridPathDatafit: SmoothDatafit + NullModelDatafit + Copy {
     fn fit<M, V, P>(
         &self,
         design: &mut NativeDesign<M, V>,
-        penalty: &P,
+        point: PathPoint<'_, P>,
         solver: &HybridCoordinateDescent<V>,
         threshold: f64,
         work: (&mut Workspace<P>, &mut Self::Outer),
@@ -50,7 +50,7 @@ impl HybridPathDatafit for Gaussian<'_> {
     fn fit<M, V, P>(
         &self,
         design: &mut NativeDesign<M, V>,
-        penalty: &P,
+        point: PathPoint<'_, P>,
         solver: &HybridCoordinateDescent<V>,
         threshold: f64,
         work: (&mut Workspace<P>, &mut ()),
@@ -63,7 +63,7 @@ impl HybridPathDatafit for Gaussian<'_> {
         iterate_observed(
             design,
             *self,
-            penalty,
+            point,
             solver,
             threshold,
             work.0,
@@ -96,7 +96,7 @@ impl HybridPathDatafit for Binomial<'_> {
     fn fit<M, V, P>(
         &self,
         design: &mut NativeDesign<M, V>,
-        penalty: &P,
+        point: PathPoint<'_, P>,
         solver: &HybridCoordinateDescent<V>,
         threshold: f64,
         work: (&mut Workspace<P>, &mut Self::Outer),
@@ -110,7 +110,7 @@ impl HybridPathDatafit for Binomial<'_> {
         irls::iterate_with_workspace_observed(
             design,
             *self,
-            penalty,
+            point,
             solver,
             threshold,
             (inner, outer),
@@ -163,23 +163,21 @@ where
         let prepared = problem.prepare(datafit.fits_intercept())?;
         let mut design = NativeDesign::<_, V>::new_screenable(prepared);
         let mut inner = Workspace::<Q>::new(n, p);
-        inner.path = true;
         inner.intercept = datafit
             .initial_intercept()
             .map_err(|e| FitError::from_component(e, 0))?;
         let mut outer = D::outer(n, p);
-        let solutions = penalties
-            .iter()
-            .map(|penalty| {
-                datafit.fit(
-                    &mut design,
-                    penalty,
-                    self,
-                    threshold,
-                    (&mut inner, &mut outer),
-                )
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+        let solutions = crate::path::fit_explicit(&penalties, |point| {
+            let solution = datafit.fit(
+                &mut design,
+                point,
+                self,
+                threshold,
+                (&mut inner, &mut outer),
+            )?;
+            let termination = solution.proximal.termination;
+            Ok::<_, FitError<M::Error>>((solution, termination))
+        })?;
         let preprocessing = design.into_preprocessing();
         let fits = solutions
             .into_iter()
@@ -234,13 +232,12 @@ where
             .map_err(|e| FitError::from_component(e, 0))?;
         let null = crate::path::null_deviance(datafit, n)?;
         let mut inner = Workspace::<P::AtStrength>::new(n, p);
-        inner.path = true;
         inner.intercept = intercept;
         let mut outer = D::outer(n, p);
-        let solutions = sequence.fit(options, null, |penalty| {
+        let solutions = sequence.fit(options, null, |point| {
             let solution = datafit.fit(
                 &mut design,
-                penalty,
+                point,
                 self,
                 threshold,
                 (&mut inner, &mut outer),

@@ -1,6 +1,8 @@
 //! Independent references and solver parity for weighted hypergraph TV.
 
-use shrinkage::{GapSafePenalty, HypergraphTotalVariation, Penalty, ProximalPenalty};
+use shrinkage::{
+    FixedZeroPenalty, GapSafePenalty, HypergraphTotalVariation, Penalty, ProximalPenalty,
+};
 
 fn close(actual: &[f64], expected: &[f64], tolerance: f64) {
     assert_eq!(actual.len(), expected.len());

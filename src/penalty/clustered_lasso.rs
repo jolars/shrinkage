@@ -131,12 +131,28 @@ impl Penalty for ClusteredLasso {
 }
 
 impl ProximalPenalty for ClusteredLasso {
+    fn fixed_zero(&self) -> Option<&dyn crate::FixedZeroPenalty> {
+        Some(self)
+    }
+
     fn gap_safe(&self) -> Option<&dyn crate::screening::GapSafePenalty> {
         Some(self)
     }
 
     fn prox(&self, input: &[f64], step: f64, output: &mut [f64]) -> Result<(), FitError> {
         self.prox_impl(input, None, step, output)
+    }
+}
+
+impl crate::FixedZeroPenalty for ClusteredLasso {
+    fn prox_zeroed(
+        &self,
+        input: &[f64],
+        zeroed: &[bool],
+        step: f64,
+        output: &mut [f64],
+    ) -> Result<(), FitError> {
+        self.prox_screened(input, zeroed, step, output)
     }
 }
 

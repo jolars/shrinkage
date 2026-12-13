@@ -247,13 +247,15 @@ fn failures_during_statistics_and_later_products_stop_and_allow_retry() {
         (19, "computing a forward design product"),
         (25, "computing a transposed design product"),
         (31, "computing a forward design product"),
-        (37, "computing a forward design product"),
+        (37, "computing a transposed design product"),
+        (43, "computing a forward design product"),
     ] {
         store.reset(fail_after);
         buffer.fill(999.0);
         let error = fit_buffered(&problem, &options, [4, 3], &mut buffer).unwrap_err();
         assert!(
-            matches!(error, FitError::Backend { operation: actual, .. } if actual == operation)
+            matches!(error, FitError::Backend { operation: actual, .. } if actual == operation),
+            "expected {operation} after {fail_after} reads, got {error:?}"
         );
         assert!(
             std::error::Error::source(&error)

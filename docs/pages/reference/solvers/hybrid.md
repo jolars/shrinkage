@@ -9,7 +9,7 @@ Clustered lasso groups equal signed effects. Chain fused lasso groups contiguous
 equal segments, and SLOPE groups equal magnitudes while retaining individual
 signs. Graph fused lasso links equal coefficients along edges. Hypergraph total
 variation links coefficients tied at a hyperedge minimum or maximum. PG
-transitions can split blocks and reactivate fixed coordinates.
+transitions can split blocks and reactivate selected zero coefficients.
 
 ## Fit clustered lasso
 
@@ -33,12 +33,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 The default schedule starts with one PG transition on the working set, then
 alternates five block sweeps with another PG transition. The Gaussian budget is
-10,000 PG transitions and complete sweeps combined. Checks run initially, every
-ten iterations, at restricted convergence, and at the budget. Gaussian SLOPE
-checks the working set at the regular interval when it excludes predictors. A
-changed working set can trigger an earlier PG transition. Set
-`.cluster_sweeps(...)`, `.check_every(...)`, and `.max_iterations(...)` to
-change these policies.
+10,000 PG transitions and complete sweeps combined. Gaussian fits check the
+working set at the regular interval, widening the check after local progress
+reaches its target or stalls. A changed working set can trigger an earlier PG
+transition. Set `.cluster_sweeps(...)`, `.check_every(...)`, and
+`.max_iterations(...)` to change these policies.
 
 Only the full PG mapping on the original loss certifies convergence, including
 the free-intercept derivative. The default absolute threshold is `1e-6`.
@@ -69,8 +68,10 @@ zero coefficients. If excluded coefficients must enter together, a stalled
 restricted solve grows the minimum feature budget until progress resumes.
 
 Paths use `EverActive` by default, retaining activation history across tuning
-points. Screening restrictions and partition state refresh for each penalty, and
-logistic paths reuse both inner and outer IRLS buffers. See [regularization
+points. Eligible SLOPE paths check sequential strong candidates before a full
+check. Screening restrictions and partition state refresh for each penalty.
+Logistic fits select features on the original loss and solve their weighted
+models on those features. See [regularization
 paths](../../modeling.md#regularization-paths) for automatic sequences and
 explicit independent strengths.
 
@@ -94,8 +95,9 @@ full original-loss PG mapping still controls convergence. At zero sparsity
 strength, a feasible zero certificate can give a loose gap and screening leaves
 features eligible. Fusion screening remains deferred.
 
-Certificates run at Gaussian checks and accepted logistic outer iterates.
-Quadratic IRLS subproblem gaps never certify original logistic restrictions.
+Certificate passes can reuse full checks on the Gaussian or binomial objective.
+The interval between passes grows over the course of the fit, and the solver
+refreshes the certificate at the returned coefficients.
 
 API:
 [`shrinkage::HybridCoordinateDescent`](https://shrinkage.cc/packages/rust/reference/6e142c2de8c70807e35ff7553fffda094241be993dc7a332ee193688dc1f04bf),

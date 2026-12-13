@@ -41,19 +41,11 @@ where
         let prepared = problem.prepare(problem.datafit().fits_intercept())?;
         let mut work = Workspace::new(prepared.matrix.nrows(), prepared.matrix.ncols());
         work.intercept = intercept;
-        work.path = true;
-        let solutions = penalties
-            .iter()
-            .map(|penalty| {
-                iterate(
-                    &prepared.matrix,
-                    problem.datafit(),
-                    penalty,
-                    self,
-                    &mut work,
-                )
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+        let solutions = super::fit_explicit(&penalties, |point| {
+            let solution = iterate(&prepared.matrix, problem.datafit(), point, self, &mut work)?;
+            let termination = solution.termination;
+            Ok::<_, FitError<M::Error>>((solution, termination))
+        })?;
         let preprocessing = prepared.into_preprocessing();
         let fits = solutions
             .into_iter()
@@ -104,17 +96,10 @@ where
             )
             .map_err(|e| FitError::from_component(e, 0))?;
         let mut work = Workspace::new(prepared.matrix.nrows(), prepared.matrix.ncols());
-        work.path = true;
         work.intercept = intercept;
         let null = super::null_deviance(problem.datafit(), prepared.matrix.nrows())?;
-        let solutions = sequence.fit(options, null, |penalty| {
-            let solution = iterate(
-                &prepared.matrix,
-                problem.datafit(),
-                penalty,
-                self,
-                &mut work,
-            )?;
+        let solutions = sequence.fit(options, null, |point| {
+            let solution = iterate(&prepared.matrix, problem.datafit(), point, self, &mut work)?;
             let deviance = problem
                 .datafit()
                 .deviance(&work.eta)

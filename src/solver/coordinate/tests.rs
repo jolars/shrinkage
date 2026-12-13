@@ -355,15 +355,46 @@ fn path_workspace_retains_storage_and_rebuilds_screening_at_each_strength() {
         work.working.selected.as_ptr(),
         work.screened.as_ptr(),
     );
-    let first = solve_with_workspace(&matrix, datafit, L1::new(1.0), &options, &mut work).unwrap();
+    let first = solve_with_workspace(
+        &matrix,
+        datafit,
+        PathPoint {
+            penalty: &L1::new(1.0),
+            previous: None,
+            on_path: true,
+        },
+        &options,
+        &mut work,
+    )
+    .unwrap();
     assert_eq!(first.termination, Termination::Converged);
     assert!(work.screened[1]);
     assert!(!work.working.selected[1]);
-    let repeated =
-        solve_with_workspace(&matrix, datafit, L1::new(1.0), &options, &mut work).unwrap();
+    let repeated = solve_with_workspace(
+        &matrix,
+        datafit,
+        PathPoint {
+            penalty: &L1::new(1.0),
+            previous: None,
+            on_path: true,
+        },
+        &options,
+        &mut work,
+    )
+    .unwrap();
     assert_eq!(repeated.iterations, 0);
-    let weaker =
-        solve_with_workspace(&matrix, datafit, L1::new(0.01), &options, &mut work).unwrap();
+    let weaker = solve_with_workspace(
+        &matrix,
+        datafit,
+        PathPoint {
+            penalty: &L1::new(0.01),
+            previous: None,
+            on_path: true,
+        },
+        &options,
+        &mut work,
+    )
+    .unwrap();
     assert_eq!(weaker.termination, Termination::Converged);
     close(weaker.coefficients[1], 0.09);
     assert!(!work.screened[1]);
@@ -381,7 +412,18 @@ fn path_workspace_retains_storage_and_rebuilds_screening_at_each_strength() {
             work.screened.as_ptr(),
         )
     );
-    let zero = solve_with_workspace(&matrix, datafit, L1::new(0.0), &options, &mut work).unwrap();
+    let zero = solve_with_workspace(
+        &matrix,
+        datafit,
+        PathPoint {
+            penalty: &L1::new(0.0),
+            previous: None,
+            on_path: true,
+        },
+        &options,
+        &mut work,
+    )
+    .unwrap();
     assert_eq!(zero.termination, Termination::Converged);
     assert!(work.screened.iter().all(|screened| !screened));
 }
@@ -397,8 +439,30 @@ fn path_iteration_limits_keep_optimization_parameters() {
     let datafit = Gaussian::new(&[2.0, 4.0, 8.0]);
     let options = CoordinateDescent::new().tolerance(1e-12).max_iterations(1);
     let mut work = Workspace::new(&matrix, datafit).unwrap();
-    let first = solve_with_workspace(&matrix, datafit, L1::new(0.1), &options, &mut work).unwrap();
-    let second = solve_with_workspace(&matrix, datafit, L1::new(0.1), &options, &mut work).unwrap();
+    let first = solve_with_workspace(
+        &matrix,
+        datafit,
+        PathPoint {
+            penalty: &L1::new(0.1),
+            previous: None,
+            on_path: true,
+        },
+        &options,
+        &mut work,
+    )
+    .unwrap();
+    let second = solve_with_workspace(
+        &matrix,
+        datafit,
+        PathPoint {
+            penalty: &L1::new(0.1),
+            previous: None,
+            on_path: true,
+        },
+        &options,
+        &mut work,
+    )
+    .unwrap();
     assert_eq!(first.termination, Termination::IterationLimit);
     assert_eq!(second.termination, Termination::IterationLimit);
     assert_eq!(first.iterations, 1);
@@ -408,7 +472,7 @@ fn path_iteration_limits_keep_optimization_parameters() {
 }
 
 #[test]
-fn full_checks_wait_for_ten_sweeps_even_when_coordinates_stop_moving() {
+fn full_checks_run_when_coordinates_stop_moving() {
     let raw = Sparse {
         nrows: 2,
         columns: vec![vec![(0, -1.0), (1, 1.0)]],
@@ -435,7 +499,7 @@ fn full_checks_wait_for_ten_sweeps_even_when_coordinates_stop_moving() {
             )
             .unwrap();
             assert_eq!(fit.termination, Termination::Converged);
-            assert_eq!(fit.iterations, 10, "{policy:?}, {criterion:?}");
+            assert_eq!(fit.iterations, 2, "{policy:?}, {criterion:?}");
             assert_eq!(fit.working_set.full_checks, 2);
             assert_eq!(fit.working_set.restricted_checks, 0);
             close(fit.coefficients[0], 1.5);
@@ -522,7 +586,7 @@ fn automatic_initial_set_includes_the_initial_kkt_violators() {
 }
 
 #[test]
-fn scheduled_full_checks_expand_the_working_set_until_all_violations_are_resolved() {
+fn restricted_progress_expands_the_working_set_until_all_violations_are_resolved() {
     let raw = Sparse {
         nrows: 24,
         columns: (0..24).map(|j| vec![(j, 1.0)]).collect(),
@@ -542,9 +606,9 @@ fn scheduled_full_checks_expand_the_working_set_until_all_violations_are_resolve
     )
     .unwrap();
     assert_eq!(fit.termination, Termination::Converged);
-    assert_eq!(fit.iterations, 30);
+    assert!(fit.iterations < CHECK_INTERVAL);
     assert_eq!(fit.working_set.full_checks, 4);
-    assert_eq!(fit.working_set.restricted_checks, 0);
+    assert!(fit.working_set.restricted_checks > 0);
     assert_eq!(fit.working_set.peak_active_dimension, 24);
     for coefficient in fit.coefficients {
         close(coefficient, 0.76);

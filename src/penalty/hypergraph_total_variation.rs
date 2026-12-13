@@ -199,6 +199,10 @@ impl Penalty for HypergraphTotalVariation {
 }
 
 impl ProximalPenalty for HypergraphTotalVariation {
+    fn fixed_zero(&self) -> Option<&dyn crate::FixedZeroPenalty> {
+        Some(self)
+    }
+
     fn prox(&self, input: &[f64], step: f64, output: &mut [f64]) -> Result<(), FitError> {
         self.prox_impl(input, &[], step, output)
     }
@@ -280,7 +284,9 @@ impl GapSafePenalty for HypergraphTotalVariation {
         });
         Ok(())
     }
+}
 
+impl crate::FixedZeroPenalty for HypergraphTotalVariation {
     fn prox_zeroed(
         &self,
         input: &[f64],

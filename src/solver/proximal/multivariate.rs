@@ -5,6 +5,7 @@ use lazymatrix::{ColumnStats, MatTransposeVecInto, MatVecInto, RawColumns};
 use super::{NativeDesign, Workspace, iterate, iterate_with_workspace};
 use crate::datafit::StackedGaussian;
 use crate::error::invalid;
+use crate::path::{PathPoint, fit_explicit};
 use crate::{
     AxisPenalty, BackendError, CoefficientLayout, FitError, MultivariateFit, MultivariateGaussian,
     Penalty, Preprocessing, Problem, ProximalDesign, ProximalGradient, ProximalPenalty,
@@ -285,27 +286,30 @@ where
     if datafit.fits_intercept() && !initial_intercepts.is_empty() {
         work.coefficients[layout.len()..].copy_from_slice(initial_intercepts);
     }
-    penalties
-        .iter()
-        .map(|penalty| {
-            let term = WithIntercepts {
-                penalty,
-                nintercepts: if datafit.fits_intercept() {
-                    layout.nresponses()
-                } else {
-                    0
-                },
-            };
-            iterate_with_workspace(
-                &mut stacked,
-                &StackedGaussian(datafit),
-                &term,
-                options,
-                threshold,
-                &mut work,
-            )
-        })
-        .collect()
+    fit_explicit(penalties, |point| {
+        let term = WithIntercepts {
+            penalty: point.penalty,
+            nintercepts: if datafit.fits_intercept() {
+                layout.nresponses()
+            } else {
+                0
+            },
+        };
+        let solution = iterate_with_workspace(
+            &mut stacked,
+            &StackedGaussian(datafit),
+            PathPoint {
+                penalty: &term,
+                previous: None,
+                on_path: true,
+            },
+            options,
+            threshold,
+            &mut work,
+        )?;
+        let termination = solution.termination;
+        Ok((solution, termination))
+    })
 }
 
 struct JointNull {
@@ -379,7 +383,7 @@ where
     }
     let solutions = sequence.fit(options, null, |point| {
         let term = WithIntercepts {
-            penalty: point,
+            penalty: point.penalty,
             nintercepts: if datafit.fits_intercept() {
                 layout.nresponses()
             } else {
@@ -389,7 +393,11 @@ where
         let solution = iterate_with_workspace(
             &mut stacked,
             &StackedGaussian(datafit),
-            &term,
+            PathPoint {
+                penalty: &term,
+                previous: None,
+                on_path: true,
+            },
             solver,
             threshold,
             &mut work,

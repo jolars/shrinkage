@@ -3,10 +3,13 @@
 mod design;
 mod multivariate;
 pub(crate) use design::NativeDesign;
-pub use design::ProximalDesign;
+pub use design::{ProximalDesign, SelectedColumns};
 
 use super::observer::{NoObserver, notify};
-use super::{ObservedSolver, SolverObserver, StepKind};
+use super::point::{self, Check, CheckContext, Kernel, Limits};
+use super::strong::StrongSet;
+use super::working_set::{WorkingSetPolicy, Workspace as WorkingSet};
+use super::{ObservedSolver, SolverObserver, StepKind, WorkingSetDiagnostics};
 use std::marker::PhantomData;
 
 use lazymatrix::{
@@ -15,6 +18,7 @@ use lazymatrix::{
 };
 
 use crate::error::{finite, invalid, unsupported};
+use crate::path::{PathPoint, fit_explicit};
 use crate::{
     FitError, Problem, ProximalFit, ProximalPenalty, SmoothDatafit, Solver, StoppingCriterion,
     Termination,
@@ -28,7 +32,7 @@ pub(super) fn screened_prox<P: ProximalPenalty + ?Sized>(
     output: &mut [f64],
 ) -> Result<(), FitError> {
     if !zeroed.is_empty() {
-        if let Some(capability) = penalty.gap_safe() {
+        if let Some(capability) = penalty.fixed_zero() {
             return capability.prox_zeroed(input, zeroed, step, output);
         }
     }
@@ -113,6 +117,7 @@ pub struct ProximalGradient<V = Vec<f64>> {
     initial_step: f64,
     max_backtracks: usize,
     screening: bool,
+    working_set_policy: WorkingSetPolicy,
     vector: PhantomData<V>,
 }
 
@@ -126,6 +131,7 @@ impl<V> ProximalGradient<V> {
             initial_step: 1.0,
             max_backtracks: 100,
             screening: true,
+            working_set_policy: WorkingSetPolicy::Auto,
             vector: PhantomData,
         }
     }
@@ -167,6 +173,17 @@ impl<V> ProximalGradient<V> {
     /// unsupported compositions retain ordinary proximal-gradient fitting.
     pub fn screening(mut self, enabled: bool) -> Self {
         self.screening = enabled;
+        self
+    }
+
+    /// Enable automatic working sets for supported designs and penalties.
+    pub fn working_sets(self, enabled: bool) -> Self {
+        self.working_set_policy(WorkingSetPolicy::enabled(enabled))
+    }
+
+    /// Select a policy for exact fixed-zero updates with selected-column products.
+    pub fn working_set_policy(mut self, policy: WorkingSetPolicy) -> Self {
+        self.working_set_policy = policy;
         self
     }
 
@@ -213,6 +230,7 @@ impl<V> ProximalGradient<V> {
     }
 
     pub(crate) fn validate<E>(&self) -> Result<f64, FitError<E>> {
+        self.working_set_policy.validate()?;
         let StoppingCriterion::ProximalGradientMapping { absolute } = self.criterion else {
             return Err(unsupported(
                 "ProximalGradient",
@@ -257,6 +275,7 @@ pub(crate) struct Solution {
     pub step: f64,
     pub certificate: Option<crate::DualCertificate>,
     pub screening: crate::ScreeningDiagnostics,
+    pub working_set: WorkingSetDiagnostics,
 }
 
 impl<M, D, P, V> Solver<Problem<&M, D, P>> for ProximalGradient<V>
@@ -321,7 +340,7 @@ where
         let solution = iterate_with_workspace_observed(
             &mut design,
             problem.datafit(),
-            problem.penalty(),
+            PathPoint::single(problem.penalty()),
             self,
             threshold,
             &mut work,
@@ -343,6 +362,8 @@ pub(crate) struct Workspace {
     candidate: Vec<f64>,
     full_candidate: Vec<f64>,
     screening: crate::screening::ScreeningWorkspace,
+    working: Option<WorkingSet>,
+    strong: StrongSet,
 }
 
 impl Workspace {
@@ -357,26 +378,9 @@ impl Workspace {
             candidate: vec![0.0; p],
             full_candidate: Vec::new(),
             screening: crate::screening::ScreeningWorkspace::new(n, p),
+            working: None,
+            strong: StrongSet::default(),
         }
-    }
-
-    fn predict<O: ProximalDesign + ?Sized>(
-        &mut self,
-        design: &mut O,
-        coefficients: &[f64],
-        intercept: f64,
-        iteration: usize,
-    ) -> Result<(), FitError<O::Error>> {
-        self.screening
-            .forward(design, coefficients, &mut self.eta)?;
-        for value in &mut self.eta {
-            *value = finite(
-                *value + intercept,
-                "computing the linear predictor",
-                iteration,
-            )?;
-        }
-        Ok(())
     }
 }
 
@@ -418,7 +422,13 @@ where
 {
     let mut work = Workspace::new(design.nrows(), design.ncols());
     iterate_with_workspace_observed(
-        design, datafit, penalty, options, threshold, &mut work, observer,
+        design,
+        datafit,
+        PathPoint::single(penalty),
+        options,
+        threshold,
+        &mut work,
+        observer,
     )
 }
 
@@ -435,18 +445,18 @@ where
     P: ProximalPenalty,
 {
     let mut work = Workspace::new(design.nrows(), design.ncols());
-    penalties
-        .iter()
-        .map(|penalty| {
-            iterate_with_workspace(design, datafit, penalty, options, threshold, &mut work)
-        })
-        .collect()
+    fit_explicit(penalties, |point| {
+        let solution =
+            iterate_with_workspace(design, datafit, point, options, threshold, &mut work)?;
+        let termination = solution.termination;
+        Ok((solution, termination))
+    })
 }
 
 pub(crate) fn iterate_with_workspace<O, D, P, V>(
     design: &mut O,
     datafit: &D,
-    penalty: &P,
+    path_point: PathPoint<'_, P>,
     options: &ProximalGradient<V>,
     threshold: f64,
     work: &mut Workspace,
@@ -459,7 +469,7 @@ where
     iterate_with_workspace_observed(
         design,
         datafit,
-        penalty,
+        path_point,
         options,
         threshold,
         work,
@@ -470,7 +480,7 @@ where
 pub(crate) fn iterate_with_workspace_observed<O, D, P, V, T>(
     design: &mut O,
     datafit: &D,
-    penalty: &P,
+    path_point: PathPoint<'_, P>,
     options: &ProximalGradient<V>,
     threshold: f64,
     work: &mut Workspace,
@@ -482,45 +492,251 @@ where
     D: SmoothDatafit + ?Sized,
     P: ProximalPenalty + ?Sized,
 {
-    let mut coefficients = std::mem::take(&mut work.coefficients);
+    let penalty = path_point.penalty;
+    let coefficients = std::mem::take(&mut work.coefficients);
+    let intercept = work.intercept;
     work.screening.reset();
-    let mut intercept = work.intercept;
-    let mut step = options.initial_step;
-    let mut iteration = 0;
-    let mut approximate_prox_steps = 0;
+    let use_working = options.working_set_policy != WorkingSetPolicy::Disabled
+        && penalty.fixed_zero().is_some()
+        && design.selected_columns().is_some()
+        && (options.working_set_policy != WorkingSetPolicy::Auto
+            || penalty.gap_safe().is_some_and(|term| term.has_sparsity())
+            || penalty.strong_rule().is_some());
+    let policy = if use_working {
+        let working = work
+            .working
+            .get_or_insert_with(|| WorkingSet::new(coefficients.len()));
+        working.begin(
+            options.working_set_policy,
+            path_point.on_path,
+            &coefficients,
+        );
+        working.diagnostics.policy
+    } else {
+        WorkingSetPolicy::Disabled
+    };
+    work.strong.begin(&path_point, policy, &work.gradient);
     notify(observer, &coefficients, intercept, 0, StepKind::Initial);
-    loop {
-        work.predict(design, &coefficients, intercept, iteration)?;
+    let mut kernel = ProximalKernel {
+        design,
+        datafit,
+        penalty,
+        options,
+        work,
+        observer,
+        coefficients,
+        intercept,
+        step: options.initial_step,
+        threshold,
+        use_working,
+        on_path: path_point.on_path,
+        trial: None,
+        eta_current: false,
+        approximate_prox_steps: 0,
+        full_checks: 0,
+        feature_visits: 0,
+        next_screening: 0,
+        screening_interval: 10,
+    };
+    let outcome = point::solve(
+        &mut kernel,
+        Limits {
+            iterations: options.max_iterations,
+            tolerance: threshold,
+            stationarity: threshold,
+        },
+    )?;
+    let approximate_prox_steps = kernel.approximate_prox_steps;
+    let step = kernel.step;
+    let mut working_set = if kernel.use_working {
+        kernel.work.working.as_ref().unwrap().diagnostics.clone()
+    } else {
+        let active = kernel.work.screening.active.len();
+        WorkingSetDiagnostics {
+            policy: WorkingSetPolicy::Disabled,
+            active_dimension: active,
+            peak_active_dimension: kernel.coefficients.len(),
+            feature_visits: kernel.feature_visits,
+            ..Default::default()
+        }
+    };
+    working_set.full_checks = kernel.full_checks;
+    kernel.work.coefficients = kernel.coefficients;
+    kernel.work.intercept = kernel.intercept;
+    notify(
+        observer,
+        &work.coefficients,
+        work.intercept,
+        outcome.iteration,
+        StepKind::Final(outcome.termination),
+    );
+    Ok(Solution {
+        coefficients: work.coefficients.clone(),
+        intercept: work.intercept,
+        termination: outcome.termination,
+        iterations: outcome.iteration,
+        approximate_prox_steps,
+        objective: outcome.check.diagnostics,
+        stopping_criterion: options.criterion,
+        stopping_value: outcome.check.value,
+        stopping_threshold: threshold,
+        step,
+        certificate: work.screening.certificate_owned(),
+        screening: work.screening.diagnostics(),
+        working_set,
+    })
+}
+
+#[derive(Clone, Copy)]
+struct Trial {
+    intercept: f64,
+    mapping: f64,
+    objective: f64,
+    approximate: bool,
+    restricted: bool,
+}
+
+struct ProximalKernel<'a, O: ?Sized, D: ?Sized, P: ?Sized, V, T: ?Sized> {
+    design: &'a mut O,
+    datafit: &'a D,
+    penalty: &'a P,
+    options: &'a ProximalGradient<V>,
+    work: &'a mut Workspace,
+    observer: &'a mut T,
+    coefficients: Vec<f64>,
+    intercept: f64,
+    step: f64,
+    threshold: f64,
+    use_working: bool,
+    on_path: bool,
+    trial: Option<Trial>,
+    eta_current: bool,
+    approximate_prox_steps: usize,
+    full_checks: usize,
+    feature_visits: usize,
+    next_screening: usize,
+    screening_interval: usize,
+}
+
+fn predict<O: ProximalDesign + ?Sized>(
+    design: &mut O,
+    screening: &crate::screening::ScreeningWorkspace,
+    active: Option<&[usize]>,
+    coefficients: &[f64],
+    intercept: f64,
+    output: &mut [f64],
+    iteration: usize,
+) -> Result<(), FitError<O::Error>> {
+    if let Some((columns, active)) =
+        active.and_then(|active| design.selected_columns().map(|c| (c, active)))
+    {
+        columns.forward_active(coefficients, active, output)?;
+    } else {
+        screening.forward(design, coefficients, output)?;
+    }
+    for value in output {
+        *value = finite(
+            *value + intercept,
+            "computing the linear predictor",
+            iteration,
+        )?;
+    }
+    Ok(())
+}
+
+impl<O, D, P, V, T> ProximalKernel<'_, O, D, P, V, T>
+where
+    O: ProximalDesign + ?Sized,
+    D: SmoothDatafit + ?Sized,
+    P: ProximalPenalty + ?Sized,
+    T: SolverObserver + ?Sized,
+{
+    fn restore_predictor(&mut self, iteration: usize) -> Result<(), FitError<O::Error>> {
+        if !self.eta_current {
+            self.design
+                .forward(&self.coefficients, &mut self.work.eta)?;
+            for value in &mut self.work.eta {
+                *value = finite(
+                    *value + self.intercept,
+                    "refreshing the accepted predictor",
+                    iteration,
+                )?;
+            }
+            self.eta_current = true;
+        }
+        Ok(())
+    }
+
+    fn prepare_trial(&mut self, iteration: usize) -> Result<Trial, FitError<O::Error>> {
+        if let Some(trial) = self.trial {
+            return Ok(trial);
+        }
+        let work = &mut *self.work;
+        let working = work
+            .working
+            .as_ref()
+            .filter(|w| self.use_working && w.initialized);
+        let active = working
+            .filter(|w| w.active.len() < self.coefficients.len())
+            .map(|w| w.active.as_slice());
+        let coefficients = &self.coefficients;
+        let datafit = self.datafit;
+        let penalty = self.penalty;
+        let options = self.options;
+        let intercept = self.intercept;
+        let mut step = self.step;
+        if !self.eta_current {
+            predict(
+                self.design,
+                &work.screening,
+                active,
+                coefficients,
+                intercept,
+                &mut work.eta,
+                iteration,
+            )?;
+        }
         let loss = datafit
             .value(&work.eta)
             .map_err(|error| FitError::from_component(error, iteration))?;
-        let mut objective = finite(
+        let objective = finite(
             loss + penalty
-                .value(&coefficients)
+                .value(coefficients)
                 .map_err(|error| FitError::from_component(error, iteration))?,
             "computing the objective",
             iteration,
         )?;
-        if options.screening && iteration % 10 == 0 {
+        if options.screening && !self.use_working && iteration % 10 == 0 {
             work.screening.check(
-                design,
+                self.design,
                 datafit,
                 penalty,
-                &coefficients,
+                coefficients,
                 &work.eta,
                 objective,
                 iteration,
-                true,
+                penalty.fixed_zero().is_some(),
             )?;
         }
+        let mask = if let (Some(working), Some(_)) = (working, active) {
+            working.zeroed.as_slice()
+        } else {
+            work.screening.zero_mask()
+        };
         datafit
             .gradient(&work.eta, &mut work.predictor_gradient)
             .map_err(|error| FitError::from_component(error, iteration))?;
         for &value in &work.predictor_gradient {
             finite(value, "checking the predictor gradient", iteration)?;
         }
-        work.screening
-            .transpose(design, &work.predictor_gradient, &mut work.gradient)?;
+        if let Some((columns, active)) =
+            active.and_then(|active| self.design.selected_columns().map(|c| (c, active)))
+        {
+            columns.transpose_active(&work.predictor_gradient, active, &mut work.gradient)?;
+        } else {
+            work.screening
+                .transpose(self.design, &work.predictor_gradient, &mut work.gradient)?;
+        }
         let intercept_gradient = if datafit.fits_intercept() {
             finite(
                 work.predictor_gradient.iter().sum(),
@@ -542,20 +758,14 @@ where
             let approximate = iteration < options.max_iterations
                 && penalty.try_approximate_prox(
                     &work.input,
-                    &coefficients,
-                    &work.screening.zeroed,
+                    coefficients,
+                    mask,
                     step,
                     &mut work.candidate,
                 );
             if !approximate {
-                screened_prox(
-                    penalty,
-                    &work.input,
-                    work.screening.zero_mask(),
-                    step,
-                    &mut work.candidate,
-                )
-                .map_err(|error| FitError::from_component(error, iteration))?;
+                screened_prox(penalty, &work.input, mask, step, &mut work.candidate)
+                    .map_err(|error| FitError::from_component(error, iteration))?;
             }
             let candidate_intercept = finite(
                 intercept - step * intercept_gradient,
@@ -582,12 +792,15 @@ where
                 linear += work.gradient[j] * delta;
                 quadratic += delta * entry;
             }
-            // Temporarily take the candidate out to keep all storage reusable
-            // while a forward product mutably borrows the workspace.
-            let candidate = std::mem::take(&mut work.candidate);
-            let predicted = work.predict(design, &candidate, candidate_intercept, iteration);
-            work.candidate = candidate;
-            predicted?;
+            predict(
+                self.design,
+                &work.screening,
+                active,
+                &work.candidate,
+                candidate_intercept,
+                &mut work.eta,
+                iteration,
+            )?;
             let candidate_loss = datafit
                 .value(&work.eta)
                 .map_err(|error| FitError::from_component(error, iteration))?;
@@ -610,108 +823,273 @@ where
                 }
             }
         }
-        let Some((candidate_intercept, mut mapping, approximate)) = accepted else {
+        let Some((candidate_intercept, mapping, approximate)) = accepted else {
             return Err(FitError::LineSearchFailure { iteration, step });
         };
-        // The mapping belongs to the current coefficients, not the trial
-        // point. Check it before accepting the next update, including at budget.
-        if (mapping <= threshold || iteration == options.max_iterations)
-            && (approximate || work.screening.diagnostics().screened_features > 0)
-        {
-            // Restricted and inexact updates need the exact original mapping.
-            design.forward(&coefficients, &mut work.eta)?;
-            for value in &mut work.eta {
-                *value += intercept;
-            }
-            datafit
-                .gradient(&work.eta, &mut work.predictor_gradient)
-                .map_err(|e| FitError::from_component(e, iteration))?;
-            design.transpose(&work.predictor_gradient, &mut work.gradient)?;
-            for ((input, &coefficient), &gradient) in
-                work.input.iter_mut().zip(&coefficients).zip(&work.gradient)
-            {
-                *input = coefficient - step * gradient;
-            }
-            work.full_candidate.resize(coefficients.len(), 0.0);
-            penalty
-                .prox(&work.input, step, &mut work.full_candidate)
-                .map_err(|e| FitError::from_component(e, iteration))?;
-            mapping = if datafit.fits_intercept() {
-                work.predictor_gradient.iter().sum::<f64>().abs()
-            } else {
-                0.0
-            };
-            for (&current, &candidate) in coefficients.iter().zip(&work.full_candidate) {
-                mapping = mapping.max(((current - candidate) / step).abs());
-            }
-            objective = datafit
-                .value(&work.eta)
-                .map_err(|e| FitError::from_component(e, iteration))?
-                + penalty
-                    .value(&coefficients)
-                    .map_err(|e| FitError::from_component(e, iteration))?;
-        }
-        if mapping <= threshold || iteration == options.max_iterations {
-            if options.screening {
-                // The line search leaves predictor storage at its trial point.
-                design.forward(&coefficients, &mut work.eta)?;
-                for value in &mut work.eta {
-                    *value += intercept;
-                }
-                work.screening.check(
-                    design,
-                    datafit,
-                    penalty,
-                    &coefficients,
-                    &work.eta,
-                    objective,
-                    iteration,
-                    false,
+        self.step = step;
+        self.eta_current = false;
+        let trial = Trial {
+            intercept: candidate_intercept,
+            mapping,
+            objective,
+            approximate,
+            restricted: !mask.is_empty(),
+        };
+        self.trial = Some(trial);
+        Ok(trial)
+    }
+
+    // Exact mappings use the accepted iterate and the current line-search step.
+    fn exact_mapping(&mut self, strong: bool, iteration: usize) -> Result<f64, FitError<O::Error>> {
+        self.restore_predictor(iteration)?;
+        let work = &mut *self.work;
+        let mask = if strong {
+            if let Some(columns) = self.design.selected_columns() {
+                columns.transpose_active(
+                    &work.predictor_gradient,
+                    &work.strong.active,
+                    &mut work.gradient,
                 )?;
+            } else {
+                self.design
+                    .transpose(&work.predictor_gradient, &mut work.gradient)?;
             }
-            notify(
-                observer,
-                &coefficients,
-                intercept,
+            work.strong.zeroed.as_slice()
+        } else {
+            self.datafit
+                .gradient(&work.eta, &mut work.predictor_gradient)
+                .map_err(|error| FitError::from_component(error, iteration))?;
+            self.design
+                .transpose(&work.predictor_gradient, &mut work.gradient)?;
+            &[]
+        };
+        for ((input, &coefficient), &gradient) in work
+            .input
+            .iter_mut()
+            .zip(&self.coefficients)
+            .zip(&work.gradient)
+        {
+            *input = finite(
+                coefficient - self.step * gradient,
+                "taking a diagnostic gradient step",
                 iteration,
-                StepKind::Final(if mapping <= threshold {
-                    Termination::Converged
-                } else {
-                    Termination::IterationLimit
-                }),
-            );
-            work.coefficients = coefficients;
-            work.intercept = intercept;
-            return Ok(Solution {
-                coefficients: work.coefficients.clone(),
-                intercept,
-                termination: if mapping <= threshold {
-                    Termination::Converged
-                } else {
-                    Termination::IterationLimit
-                },
-                iterations: iteration,
-                approximate_prox_steps,
-                objective,
-                stopping_criterion: options.criterion,
-                stopping_value: mapping,
-                stopping_threshold: threshold,
-                step,
-                certificate: work.screening.certificate_owned(),
-                screening: work.screening.diagnostics(),
-            });
+            )?;
         }
-        std::mem::swap(&mut coefficients, &mut work.candidate);
-        approximate_prox_steps += usize::from(approximate);
-        intercept = candidate_intercept;
-        iteration += 1;
+        work.full_candidate.resize(self.coefficients.len(), 0.0);
+        screened_prox(
+            self.penalty,
+            &work.input,
+            mask,
+            self.step,
+            &mut work.full_candidate,
+        )
+        .map_err(|error| FitError::from_component(error, iteration))?;
+        let mut mapping = if self.datafit.fits_intercept() {
+            finite(
+                work.predictor_gradient.iter().sum::<f64>().abs(),
+                "checking the full intercept derivative",
+                iteration,
+            )?
+        } else {
+            0.0
+        };
+        for (&current, &candidate) in self.coefficients.iter().zip(&work.full_candidate) {
+            let score = finite(
+                ((candidate - current) / self.step).abs(),
+                "computing the diagnostic mapping",
+                iteration,
+            )?;
+            mapping = mapping.max(score);
+        }
+        Ok(mapping)
+    }
+}
+
+impl<O, D, P, V, T> Kernel for ProximalKernel<'_, O, D, P, V, T>
+where
+    O: ProximalDesign + ?Sized,
+    D: SmoothDatafit + ?Sized,
+    P: ProximalPenalty + ?Sized,
+    T: SolverObserver + ?Sized,
+{
+    type Error = FitError<O::Error>;
+    type Diagnostics = f64;
+
+    fn initial_check(&mut self) -> Result<bool, Self::Error> {
+        Ok(self.use_working || self.prepare_trial(0)?.mapping <= self.threshold)
+    }
+
+    fn check_full(&mut self, iteration: usize) -> Result<Check<f64>, Self::Error> {
+        let trial = self.prepare_trial(iteration)?;
+        let needs_exact = trial.restricted || trial.approximate;
+        let mapping = if needs_exact {
+            self.exact_mapping(false, iteration)?
+        } else {
+            trial.mapping
+        };
+        let objective = if needs_exact {
+            finite(
+                self.datafit
+                    .value(&self.work.eta)
+                    .map_err(|error| FitError::from_component(error, iteration))?
+                    + self
+                        .penalty
+                        .value(&self.coefficients)
+                        .map_err(|error| FitError::from_component(error, iteration))?,
+                "computing the original objective",
+                iteration,
+            )?
+        } else {
+            trial.objective
+        };
+        if self.use_working {
+            let work = &mut *self.work;
+            let candidate = if needs_exact {
+                &work.full_candidate
+            } else {
+                &work.candidate
+            };
+            let working = work.working.as_mut().unwrap();
+            for ((score, &beta), &next) in working
+                .scores
+                .iter_mut()
+                .zip(&self.coefficients)
+                .zip(candidate)
+            {
+                *score = ((next - beta) / self.step).abs();
+            }
+        }
+        self.full_checks += 1;
+        Ok(Check {
+            value: mapping,
+            stationarity: if self.use_working { mapping } else { 0.0 },
+            diagnostics: objective,
+        })
+    }
+
+    fn update_set(
+        &mut self,
+        check: &Check<f64>,
+        context: CheckContext,
+    ) -> Result<bool, Self::Error> {
+        let finished = context.termination.is_some();
+        let iteration = context.iteration;
+        if finished && self.on_path {
+            self.restore_predictor(iteration)?;
+        }
+        let mut changed_screening = false;
+        if self.options.screening
+            && (finished || (self.use_working && iteration >= self.next_screening))
+        {
+            self.restore_predictor(iteration)?;
+            changed_screening = self.work.screening.check(
+                self.design,
+                self.datafit,
+                self.penalty,
+                &self.coefficients,
+                &self.work.eta,
+                check.diagnostics,
+                iteration,
+                (!finished || iteration == 0) && self.penalty.fixed_zero().is_some(),
+            )?;
+            self.next_screening = iteration.saturating_add(self.screening_interval);
+            self.screening_interval = self.screening_interval.saturating_mul(2);
+        }
+        if self.use_working {
+            let work = &mut *self.work;
+            let working = work.working.as_mut().unwrap();
+            if iteration == 0
+                && !self.on_path
+                && self.options.working_set_policy == WorkingSetPolicy::Auto
+            {
+                working.size_from_violations(self.threshold);
+            }
+            let was_restricted =
+                working.initialized && working.active.len() < self.coefficients.len();
+            let (changed, _) = working.select_after_check(
+                &self.coefficients,
+                &work.screening.zeroed,
+                &work.strong,
+                context,
+                self.threshold,
+            );
+            if !finished
+                && (changed_screening
+                    || (changed
+                        && (was_restricted || working.active.len() < self.coefficients.len())))
+            {
+                self.trial = None;
+            }
+        }
+        Ok(false)
+    }
+
+    fn advance(&mut self, iteration: usize) -> Result<bool, Self::Error> {
+        let trial = self.prepare_trial(iteration)?;
+        let moved = trial.intercept != self.intercept || self.work.candidate != self.coefficients;
+        std::mem::swap(&mut self.coefficients, &mut self.work.candidate);
+        self.intercept = trial.intercept;
+        self.approximate_prox_steps += usize::from(trial.approximate);
+        self.trial = None;
+        // A wide check may have overwritten the trial predictor.
+        self.eta_current = !self.eta_current;
+        if self.use_working {
+            let working = self.work.working.as_mut().unwrap();
+            working.record(&self.coefficients);
+            working.diagnostics.feature_visits += working.active.len();
+        } else {
+            self.feature_visits += self.work.screening.active.len();
+        }
         notify(
-            observer,
-            &coefficients,
-            intercept,
-            iteration,
+            self.observer,
+            &self.coefficients,
+            self.intercept,
+            iteration + 1,
             StepKind::ProximalGradient,
         );
+        Ok(moved)
+    }
+
+    fn check_working(
+        &mut self,
+        iteration: usize,
+        _moved: bool,
+    ) -> Result<Option<f64>, Self::Error> {
+        let trial = self.prepare_trial(iteration)?;
+        if self.use_working && trial.restricted {
+            self.work
+                .working
+                .as_mut()
+                .unwrap()
+                .diagnostics
+                .restricted_checks += 1;
+        }
+        Ok(Some(trial.mapping))
+    }
+
+    fn expand_strong(&mut self, iteration: usize) -> Result<Option<f64>, Self::Error> {
+        if !self.use_working
+            || !self.work.strong.prepare_check(
+                self.work.working.as_ref().unwrap(),
+                &self.work.screening.zeroed,
+                self.work.screening.active.len(),
+            )
+        {
+            return Ok(None);
+        }
+        let mapping = self.exact_mapping(true, iteration)?;
+        let work = &mut *self.work;
+        let working = work.working.as_mut().unwrap();
+        for &j in &work.strong.active {
+            working.scores[j] = ((work.full_candidate[j] - self.coefficients[j]) / self.step).abs();
+        }
+        working.diagnostics.restricted_checks += 1;
+        if working.add_violations(&work.strong.active, self.threshold) {
+            self.trial = None;
+            Ok(Some(mapping))
+        } else {
+            Ok(None)
+        }
     }
 }
 
@@ -768,7 +1146,7 @@ mod tests {
         let first = iterate_with_workspace(
             &mut design,
             &datafit,
-            &Ridge::new(0.2),
+            PathPoint::single(&Ridge::new(0.2)),
             &options,
             1e-10,
             &mut work,
@@ -778,7 +1156,7 @@ mod tests {
         let second = iterate_with_workspace(
             &mut design,
             &datafit,
-            &Ridge::new(0.2),
+            PathPoint::single(&Ridge::new(0.2)),
             &options,
             1e-10,
             &mut work,

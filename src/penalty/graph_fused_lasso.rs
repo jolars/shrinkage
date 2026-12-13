@@ -157,6 +157,10 @@ impl Penalty for GraphFusedLasso {
 }
 
 impl ProximalPenalty for GraphFusedLasso {
+    fn fixed_zero(&self) -> Option<&dyn crate::FixedZeroPenalty> {
+        Some(self)
+    }
+
     fn prox(&self, input: &[f64], step: f64, output: &mut [f64]) -> Result<(), FitError> {
         self.prox_impl(input, &[], step, output)
     }
@@ -228,7 +232,9 @@ impl GapSafePenalty for GraphFusedLasso {
         });
         Ok(())
     }
+}
 
+impl crate::FixedZeroPenalty for GraphFusedLasso {
     fn prox_zeroed(
         &self,
         input: &[f64],

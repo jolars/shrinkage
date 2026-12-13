@@ -183,6 +183,10 @@ impl Penalty for GroupLinf {
 }
 
 impl ProximalPenalty for GroupLinf {
+    fn fixed_zero(&self) -> Option<&dyn crate::FixedZeroPenalty> {
+        Some(self)
+    }
+
     fn gap_safe(&self) -> Option<&dyn GapSafePenalty> {
         Some(self)
     }
@@ -241,7 +245,9 @@ impl GapSafePenalty for GroupLinf {
         }
         Ok(())
     }
+}
 
+impl crate::FixedZeroPenalty for GroupLinf {
     fn prox_zeroed(
         &self,
         input: &[f64],

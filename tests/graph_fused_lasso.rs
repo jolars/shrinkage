@@ -1,7 +1,8 @@
 //! Validation, cut certificates, and fit comparisons for weighted graph fusion.
 
 use shrinkage::{
-    ChainFusedLasso, ClusteredLasso, GapSafePenalty, GraphFusedLasso, Penalty, ProximalPenalty,
+    ChainFusedLasso, ClusteredLasso, FixedZeroPenalty, GapSafePenalty, GraphFusedLasso, Penalty,
+    ProximalPenalty,
 };
 
 fn close(left: &[f64], right: &[f64], tolerance: f64) {

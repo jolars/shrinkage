@@ -11,7 +11,7 @@ return an unsupported-combination error when necessary.
   | [Proximal gradient](proximal-gradient.md)   | Gaussian and binomial | All seven base penalties and compatible wrappers | Explicit; automatic when the penalty provides PathPenalty    | Absolute full PG mapping                            |
   | [Proximal gradient](proximal-gradient.md)   | Multivariate Gaussian | AxisPenalty with an exact inner prox             | Explicit; automatic with a compatible inner path penalty     | Absolute full PG mapping                            |
   | [IRLS](irls.md)                             | Gaussian and binomial | L1, ridge, elastic net                           | Explicit and automatic when the penalty provides PathPenalty | Absolute original-loss KKT                          |
-  | [Hybrid coordinate descent](hybrid.md)      | Gaussian and binomial | Clustered lasso, chain fused lasso, SLOPE        | Not implemented                                              | Absolute original-loss full PG mapping              |
+  | [Hybrid coordinate descent](hybrid.md)      | Gaussian and binomial | SLOPE, fused penalties, overlapping groups       | Explicit and automatic when the penalty provides PathPenalty | Absolute original-loss full PG mapping              |
 
 Coordinate descent and proximal gradient support runtime problems. IRLS and
 hybrid use typed problems; selecting them on an erased runtime problem returns
@@ -41,9 +41,9 @@ Check frequencies and iteration units depend on the solver.
 
 ## Working sets {#working-sets}
 
-`CoordinateDescent`, `Irls`, `HybridCoordinateDescent`, and the `Lasso` builder
-enable working sets by default. `WorkingSetPolicy::Auto` uses adaptive sets for
-single fits and `EverActive` for existing paths. Override it with
+`CoordinateDescent`, `Irls`, `HybridCoordinateDescent`, `ProximalGradient`, and
+the `Lasso` builder support working sets. `WorkingSetPolicy::Auto` uses adaptive
+sets for single fits and `EverActive` for paths. Override it with
 `.working_set_policy(...)`, or use `.working_sets(false)` to disable heuristic
 restrictions. Calling `.working_sets(true)` restores `Auto`; the last setter
 wins.
@@ -63,7 +63,7 @@ violators.
 
 `Adaptive` always retains current nonzeros and fills its budget with the largest
 optimality violations, breaking ties by feature index. Separable penalties use
-coordinate KKT violations; HybridCoordinateDescent uses full PG mapping
+coordinate KKT violations, and proximal and hybrid updates use full PG mapping
 components. With `prune: false`, unsuccessful restricted solves retain and
 double the set. With `prune: true`, they rebuild around twice the current
 support, with the initial size as a floor. Stalled solves increase a persistent
@@ -71,11 +71,12 @@ minimum budget, eventually allowing the full problem. The default initial size
 is ten; it must be positive. This combines Celer-inspired growth with general
 optimality scoring rather than Celer's dual-distance ranking.
 
-Full checks refresh excluded features, and only original-loss checks certify
-convergence. IRLS rebuilds selection for each quadratic model while retaining
-activation history. Path points reset certificates and scores, retaining
-EverActive history even for increasing or repeated strengths. Screening controls
-remain independent of working-set policy.
+Original-loss checks refresh excluded features and certify convergence. IRLS
+updates the working set on the original loss and solves each weighted model on
+that set. Path points reset certificates and scores, retaining EverActive
+history even for increasing or repeated strengths. On eligible decreasing paths,
+a sequential strong rule supplies candidates from the preceding converged fit.
+Screening controls remain independent of working-set policy.
 
 `working_set_diagnostics()` reports the resolved policy, full and restricted
 checks, rebuilds, budget expansions, feature reactivations, eligible dimensions,

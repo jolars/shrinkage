@@ -257,12 +257,60 @@ pub(crate) fn null_deviance<D: NullModelDatafit + ?Sized, E>(
         .map_err(|e| FitError::from_component(e, 0))
 }
 
+/// The current penalty and the immediately preceding converged penalty.
+pub(crate) struct PathPoint<'a, P: ?Sized> {
+    pub penalty: &'a P,
+    pub previous: Option<&'a P>,
+    pub on_path: bool,
+}
+
+impl<'a, P: ?Sized> PathPoint<'a, P> {
+    pub(crate) fn single(penalty: &'a P) -> Self {
+        Self {
+            penalty,
+            previous: None,
+            on_path: false,
+        }
+    }
+}
+
+fn fit_points<P, S, E>(
+    penalties: &[P],
+    mut fit: impl FnMut(PathPoint<'_, P>) -> Result<(S, Termination, bool), E>,
+) -> Result<Vec<S>, E> {
+    let mut previous = None;
+    let mut solutions = Vec::with_capacity(penalties.len());
+    for penalty in penalties {
+        let (solution, termination, stop) = fit(PathPoint {
+            penalty,
+            previous,
+            on_path: true,
+        })?;
+        solutions.push(solution);
+        if stop {
+            break;
+        }
+        previous = (termination == Termination::Converged).then_some(penalty);
+    }
+    Ok(solutions)
+}
+
+pub(crate) fn fit_explicit<P, S, E>(
+    penalties: &[P],
+    mut fit: impl FnMut(PathPoint<'_, P>) -> Result<(S, Termination), E>,
+) -> Result<Vec<S>, E> {
+    fit_points(penalties, |point| {
+        let (solution, termination) = fit(point)?;
+        Ok((solution, termination, false))
+    })
+}
+
 impl<P> Sequence<P> {
     pub(crate) fn fit<S, E>(
         &mut self,
         options: &PathOptions,
         null: Option<f64>,
-        mut fit: impl FnMut(&P) -> Result<(S, Option<f64>, Termination), FitError<E>>,
+        mut fit: impl FnMut(PathPoint<'_, P>) -> Result<(S, Option<f64>, Termination), FitError<E>>,
     ) -> Result<Vec<S>, FitError<E>> {
         if null.is_some_and(|value| !value.is_finite() || value < 0.0) {
             return Err(invalid("null deviance must be finite and nonnegative"));
@@ -270,15 +318,16 @@ impl<P> Sequence<P> {
         self.diagnostics.null_deviance = null;
         self.diagnostics.deviances = null.map(|_| Vec::with_capacity(self.penalties.len()));
         let mut previous = None;
-        let mut solutions = Vec::with_capacity(self.penalties.len());
-        for penalty in &self.penalties {
-            let (solution, deviance, termination) = fit(penalty)?;
-            solutions.push(solution);
+        let mut count = 0;
+        let points = self.penalties.len();
+        let solutions = fit_points(&self.penalties, |point| {
+            let (solution, deviance, termination) = fit(point)?;
+            count += 1;
             if deviance.is_some_and(|value| !value.is_finite() || value < 0.0) {
                 return Err(invalid("path deviance must be finite and nonnegative"));
             }
             let (Some(null), Some(deviances)) = (null, &mut self.diagnostics.deviances) else {
-                continue;
+                return Ok((solution, termination, false));
             };
             let deviance = deviance.ok_or_else(|| {
                 invalid("datafit deviance support must be consistent along a path")
@@ -288,12 +337,12 @@ impl<P> Sequence<P> {
             if options.early_stopping
                 && null > 0.0
                 && converged
-                && solutions.len() >= options.min_points
-                && solutions.len() < self.penalties.len()
+                && count >= options.min_points
+                && count < points
             {
                 if 1.0 - deviance / null >= options.deviance_ratio_tolerance {
                     self.diagnostics.termination = PathTermination::DevianceRatio;
-                    break;
+                    return Ok((solution, termination, true));
                 }
                 if let Some((last, true)) = previous {
                     if last > 0.0
@@ -301,12 +350,13 @@ impl<P> Sequence<P> {
                         && (last - deviance) / last < options.deviance_change_tolerance
                     {
                         self.diagnostics.termination = PathTermination::DevianceChange;
-                        break;
+                        return Ok((solution, termination, true));
                     }
                 }
             }
             previous = Some((deviance, converged));
-        }
+            Ok((solution, termination, false))
+        })?;
         self.penalties.truncate(solutions.len());
         self.lambdas.truncate(solutions.len());
         Ok(solutions)
@@ -456,6 +506,21 @@ pub trait RegularizationPathSolver<Problem> {
 mod tests {
     use super::*;
     use crate::L1;
+
+    #[test]
+    fn only_a_converged_immediately_preceding_point_supplies_path_candidates() {
+        use std::convert::Infallible;
+        let results = fit_explicit(&[3, 2, 1, 0], |point| {
+            let termination = if *point.penalty == 2 {
+                Termination::IterationLimit
+            } else {
+                Termination::Converged
+            };
+            Ok::<_, Infallible>((point.previous.copied(), termination))
+        })
+        .unwrap();
+        assert_eq!(results, [None, Some(3), None, Some(1)]);
+    }
 
     #[test]
     fn unconverged_points_never_trigger_deviance_stopping() {

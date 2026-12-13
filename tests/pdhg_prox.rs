@@ -24,7 +24,7 @@ fn pdhg_trials_keep_fixed_zeros_and_agree_with_the_exact_prox() {
         let mut trial = [0.0; 4];
         for mask in [[false; 4], zeroed] {
             penalty
-                .gap_safe()
+                .fixed_zero()
                 .unwrap()
                 .prox_zeroed(&input, &mask, step, &mut exact)
                 .unwrap();

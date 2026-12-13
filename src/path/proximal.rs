@@ -157,11 +157,11 @@ where
         let mut work = Workspace::new(design.nrows(), design.ncols());
         work.intercept = intercept;
         let null = super::null_deviance(problem.datafit(), design.nrows())?;
-        let solutions = sequence.fit(options, null, |penalty| {
+        let solutions = sequence.fit(options, null, |point| {
             let solution = iterate_with_workspace(
                 design.as_mut(),
                 problem.datafit(),
-                penalty,
+                point,
                 self,
                 threshold,
                 &mut work,
@@ -244,9 +244,9 @@ where
     let mut work = Workspace::new(design.nrows(), design.ncols());
     work.intercept = intercept;
     let null = super::null_deviance(datafit, design.nrows())?;
-    let solutions = sequence.fit(options, null, |penalty| {
+    let solutions = sequence.fit(options, null, |point| {
         let solution =
-            iterate_with_workspace(&mut design, datafit, penalty, solver, threshold, &mut work)?;
+            iterate_with_workspace(&mut design, datafit, point, solver, threshold, &mut work)?;
         let deviance = datafit
             .deviance(&work.eta)
             .map_err(|e| FitError::from_component(e, 0))?;

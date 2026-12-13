@@ -80,10 +80,8 @@ fn compare_binomial<P: ReducedCoordinatePenalty + Clone>(penalty: P) {
     assert_eq!(fit.termination(), Termination::Converged);
     assert_eq!(reference.termination(), Termination::Converged);
     assert_eq!(fit.screening_diagnostics().screened_features, 3);
-    assert_eq!(
-        fit.screening_diagnostics().certificate_passes,
-        fit.outer_iterations() + 1
-    );
+    assert!(fit.screening_diagnostics().certificate_passes >= 2);
+    assert!(fit.screening_diagnostics().certificate_passes <= fit.outer_iterations() + 1);
     assert!(fit.duality_gap().unwrap() < 1e-8);
     assert!((fit.objective() - reference.objective()).abs() < 1e-12);
     for (&actual, &expected) in fit.coefficients().iter().zip(reference.coefficients()) {

@@ -28,17 +28,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Controls and convergence
 
-Defaults are 100 accepted outer steps, 1,000 coordinate sweeps per quadratic
-model, at most 100 outer step halvings, working sets enabled, and absolute KKT
+Defaults are 100 outer iterations, 1,000 coordinate sweeps per quadratic model,
+at most 100 outer step halvings, working sets enabled, and absolute KKT
 tolerance `1e-6`. Configure `.max_iterations(...)`,
 `.max_inner_iterations(...)`, `.max_backtracks(...)`,
 `.working_set_policy(...)`, and `.tolerance(...)`.
 
 The default [working-set policy](index.md#working-sets) uses adaptive sets for
-single fits and ever-active sets for paths. Scores refresh whenever the
-quadratic model changes. Restricted checks run between complete quadratic
-checks, with a full check at least every ten sweeps and before accepting an
-inner solution.
+single fits and ever-active sets for paths. Each weighted quadratic model works
+on the selected set. Checks on the original loss discover additional features
+after the restricted fit makes progress or stalls. Eligible lasso and
+elastic-net paths check sequential strong candidates before a full check.
 
 Only a complete KKT check on the original loss certifies convergence. An inexact
 inner solve can still provide a descent direction; meeting an inner budget does

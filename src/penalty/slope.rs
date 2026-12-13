@@ -143,6 +143,13 @@ impl Workspace {
 impl Penalty for Slope {
     type Error = FitError;
 
+    fn strong_rule(&self) -> Option<super::StrongRule<'_>> {
+        self.weights()
+            .first()
+            .filter(|&&weight| weight > 0.0)
+            .map(|_| super::StrongRule::Slope(self.weights()))
+    }
+
     fn value(&self, coefficients: &[f64]) -> Result<f64, FitError> {
         self.validate(coefficients)?;
         let mut scratch = self.scratch.borrow_mut();
@@ -162,12 +169,28 @@ impl Penalty for Slope {
 }
 
 impl ProximalPenalty for Slope {
+    fn fixed_zero(&self) -> Option<&dyn crate::FixedZeroPenalty> {
+        Some(self)
+    }
+
     fn gap_safe(&self) -> Option<&dyn crate::screening::GapSafePenalty> {
         Some(self)
     }
 
     fn prox(&self, input: &[f64], step: f64, output: &mut [f64]) -> Result<(), FitError> {
         self.prox_impl(input, None, step, output)
+    }
+}
+
+impl crate::FixedZeroPenalty for Slope {
+    fn prox_zeroed(
+        &self,
+        input: &[f64],
+        zeroed: &[bool],
+        step: f64,
+        output: &mut [f64],
+    ) -> Result<(), FitError> {
+        self.prox_screened(input, zeroed, step, output)
     }
 }
 

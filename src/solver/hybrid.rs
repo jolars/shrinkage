@@ -1,5 +1,7 @@
 //! Quadratic PG transitions interleaved with exact cluster or segment sweeps.
 
+use super::point::{self, Check, CheckContext, Kernel, Limits};
+use super::strong::StrongSet;
 use super::working_set::{WorkingSetPolicy, Workspace as WorkingSet};
 mod aggregate;
 mod cluster;
@@ -14,7 +16,6 @@ mod residual;
 mod screening_tests;
 mod segment;
 mod slope;
-mod strong;
 #[cfg(test)]
 mod tests;
 
@@ -27,23 +28,17 @@ use quadratic::{Model, Weights};
 use lazymatrix::{ColumnStats, MatTransposeVecInto, MatVecInto, MatrixShape, RawColumns};
 
 use crate::error::{finite, invalid, unsupported};
-use crate::screening::ScreeningWorkspace;
 use crate::solver::proximal::{NativeDesign, Solution as ProximalSolution, screened_prox};
 use crate::{
     BackendError, ChainFusedLasso, ClusteredLasso, DifferentiableDatafit, FitError, Gaussian,
     GraphFusedLasso, GroupLinf, HybridFit, HypergraphTotalVariation, Problem, ProximalDesign,
     ProximalVector, RuntimeProblem, Slope, SmoothDatafit, Solver, StoppingCriterion, Termination,
 };
+use crate::{path::PathPoint, screening::ScreeningWorkspace};
 
 /// A convex penalty supporting exact scalar updates along reduced-coordinate directions.
-trait ReducedCoordinatePenalty: crate::GapSafePenalty + Sized {
+trait ReducedCoordinatePenalty: crate::FixedZeroPenalty + Sized {
     type State: Partition<Self>;
-
-    const RESTRICTED_CHECKS_FIRST: bool = false;
-
-    fn strong_rule_weights(&self) -> Option<&[f64]> {
-        None
-    }
 }
 
 trait Partition<P>: Sized {
@@ -121,12 +116,6 @@ impl ReducedCoordinatePenalty for HypergraphTotalVariation {
 
 impl ReducedCoordinatePenalty for Slope {
     type State = slope::State;
-
-    const RESTRICTED_CHECKS_FIRST: bool = true;
-
-    fn strong_rule_weights(&self) -> Option<&[f64]> {
-        Some(self.weights())
-    }
 }
 
 /// Curvature policy for [`HybridCoordinateDescent`]'s proximal-gradient transitions.
@@ -279,9 +268,8 @@ impl<V> HybridCoordinateDescent<V> {
         self
     }
 
-    /// Check every positive number of iterations, also initially and at budget.
-    /// Gaussian SLOPE uses the interval for restricted checks when features are
-    /// excluded. It checks the full mapping when the restricted mapping
+    /// Set the check interval for Gaussian sweeps and weighted inner solves.
+    /// Gaussian fits with restricted sets widen checks when local progress
     /// reaches its target or when updates stall.
     pub fn check_every(mut self, count: usize) -> Self {
         self.check_every = count;
@@ -593,7 +581,7 @@ where
     let solution = iterate_observed(
         &mut design,
         *problem.datafit(),
-        problem.penalty(),
+        PathPoint::single(problem.penalty()),
         options,
         threshold,
         &mut work,
@@ -654,8 +642,7 @@ struct Workspace<P: ReducedCoordinatePenalty = ClusteredLasso> {
     reference_curvature: Option<f64>,
     screening: ScreeningWorkspace,
     working: WorkingSet,
-    strong: strong::StrongSet,
-    path: bool,
+    strong: StrongSet,
 }
 
 impl<P: ReducedCoordinatePenalty> Workspace<P> {
@@ -677,8 +664,7 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
             reference_curvature: None,
             screening: ScreeningWorkspace::new(n, p),
             working: WorkingSet::new(p),
-            strong: strong::StrongSet::default(),
-            path: false,
+            strong: StrongSet::default(),
         }
     }
 
@@ -726,7 +712,7 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
             Selection::Screened => false,
         };
         let columns = if self.working.initialized && use_working_columns {
-            design.screening_design()
+            design.selected_columns()
         } else {
             None
         };
@@ -762,7 +748,7 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
         if matches!(selection, Selection::Full) {
             design.transpose(&self.derivative, &mut self.gradient)?;
         } else if let Some((columns, active)) =
-            active.and_then(|active| design.screening_design().map(|columns| (columns, active)))
+            active.and_then(|active| design.selected_columns().map(|columns| (columns, active)))
         {
             columns.transpose_active(&self.derivative, active, &mut self.gradient)?;
         } else {
@@ -781,24 +767,6 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
         } else {
             Ok(0.0)
         }
-    }
-
-    fn trial<E>(
-        &mut self,
-        penalty: &P,
-        curvature: f64,
-        intercept_gradient: f64,
-        iteration: usize,
-    ) -> Result<f64, FitError<E>> {
-        self.trial_selected(
-            penalty,
-            curvature,
-            intercept_gradient,
-            iteration,
-            Selection::Full,
-            false,
-        )
-        .map(|(intercept, _)| intercept)
     }
 
     fn trial_selected<E>(
@@ -898,7 +866,7 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
             norm = norm.hypot(*d);
         }
         let columns = if self.working.initialized {
-            design.screening_design()
+            design.selected_columns()
         } else {
             None
         };
@@ -928,6 +896,18 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
         } else {
             Selection::Screened
         };
+        self.diagnostics_selected(design, datafit, penalty, curvature, iteration, selection)
+    }
+
+    fn diagnostics_selected<'a, O: ProximalDesign>(
+        &mut self,
+        design: &mut O,
+        datafit: Model<'a>,
+        penalty: &P,
+        curvature: f64,
+        iteration: usize,
+        selection: Selection,
+    ) -> Result<(f64, f64), FitError<O::Error>> {
         let mapping =
             self.mapping_selected(design, datafit, penalty, curvature, iteration, selection)?;
         let objective = finite(
@@ -992,7 +972,11 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
         tolerance: f64,
         iteration: usize,
     ) -> Result<Option<f64>, FitError<O::Error>> {
-        if !self.strong.prepare_check(&self.working, &self.screening) {
+        if !self.strong.prepare_check(
+            &self.working,
+            &self.screening.zeroed,
+            self.screening.active.len(),
+        ) {
             return Ok(None);
         }
         let mapping = self.mapping_selected(
@@ -1067,10 +1051,18 @@ where
         datafit,
         penalty,
         options,
-        threshold,
+        QuadraticControl {
+            threshold,
+            fixed_working_set: false,
+        },
         work,
         &mut NoObserver,
     )
+}
+
+struct QuadraticControl {
+    threshold: f64,
+    fixed_working_set: bool,
 }
 
 fn iterate_quadratic_observed<'a, M, V, W, P, T>(
@@ -1078,7 +1070,7 @@ fn iterate_quadratic_observed<'a, M, V, W, P, T>(
     datafit: Model<'a>,
     penalty: &P,
     options: &HybridCoordinateDescent<W>,
-    threshold: f64,
+    control: QuadraticControl,
     work: &mut Workspace<P>,
     observer: &mut T,
 ) -> Result<Progress, FitError<M::Error>>
@@ -1088,10 +1080,16 @@ where
     V: ProximalVector,
     P: ReducedCoordinatePenalty,
 {
+    let QuadraticControl {
+        threshold,
+        fixed_working_set,
+    } = control;
     datafit
         .validate(design.nrows())
         .map_err(|e| FitError::from_component(e, 0))?;
-    if work.working.diagnostics.policy == WorkingSetPolicy::Auto {
+    if fixed_working_set {
+        debug_assert!(work.working.initialized);
+    } else if work.working.diagnostics.policy == WorkingSetPolicy::Auto {
         work.working
             .begin(options.working_set_policy, false, &work.coefficients);
     } else {
@@ -1100,154 +1098,222 @@ where
     work.weights.set(datafit.weights());
     work.state.set_weights(datafit.weights());
     work.pending.set_weights(datafit.weights());
-    let mut curvature =
-        initial_curvature(design, datafit.fits_intercept(), &work.weights, options)?;
-    let (mut pg_steps, mut coordinate_sweeps, mut diagnostic_checks, mut backtracks) = (0, 0, 0, 0);
-    let mut approximate_prox_steps = 0;
-    let mut since_pg = options.cluster_sweeps;
-    let mut request_check = true;
-    let mut restricted_done = false;
-    let mut seeded_working = false;
-    let mut moved = false;
-    let mut target = threshold;
-    let restricted_checks_first =
-        P::RESTRICTED_CHECKS_FIRST && matches!(datafit, Model::Gaussian(_));
-    let mut next_screening = 0;
-    let mut screening_interval = options.check_every;
-    notify(
+    let curvature = initial_curvature(design, datafit.fits_intercept(), &work.weights, options)?;
+    let mut kernel = QuadraticKernel {
+        design,
+        datafit,
+        penalty,
+        options,
+        work,
         observer,
-        &work.coefficients,
-        work.intercept,
+        threshold,
+        progress: Progress {
+            curvature,
+            ..Progress::new()
+        },
+        since_pg: options.cluster_sweeps,
+        fixed_working_set,
+        next_screening: 0,
+        screening_interval: options.check_every,
+    };
+    notify(
+        kernel.observer,
+        &kernel.work.coefficients,
+        kernel.work.intercept,
         0,
         StepKind::Initial,
     );
-    for iteration in 0..=options.max_iterations {
-        let full_check_due = (!restricted_checks_first
-            || work.working.active.len() == work.coefficients.len())
-            && iteration % options.check_every == 0;
-        let mut check_full = request_check || full_check_due || iteration == options.max_iterations;
-        if request_check && restricted_done && moved && iteration < options.max_iterations {
-            if let Some(mapping) =
-                work.expand_strong_set(design, datafit, penalty, curvature, threshold, iteration)?
-            {
-                work.state.set_screened(&work.working.zeroed);
-                work.pending.set_screened(&work.working.zeroed);
-                since_pg = options.cluster_sweeps;
-                target = threshold.max(0.1 * mapping);
-                moved = false;
-                check_full = false;
-            }
+    let outcome = point::solve(
+        &mut kernel,
+        Limits {
+            iterations: options.max_iterations,
+            tolerance: threshold,
+            stationarity: threshold,
+        },
+    )?;
+    notify(
+        kernel.observer,
+        &kernel.work.coefficients,
+        kernel.work.intercept,
+        outcome.iteration,
+        StepKind::Final(outcome.termination),
+    );
+    Ok(Progress {
+        iterations: outcome.iteration,
+        objective: outcome.check.diagnostics,
+        mapping: outcome.check.value,
+        termination: outcome.termination,
+        ..kernel.progress
+    })
+}
+
+struct QuadraticKernel<'s, 'a, M, V, W, P: ReducedCoordinatePenalty, T: ?Sized> {
+    design: &'s mut NativeDesign<M, V>,
+    datafit: Model<'a>,
+    penalty: &'s P,
+    options: &'s HybridCoordinateDescent<W>,
+    work: &'s mut Workspace<P>,
+    observer: &'s mut T,
+    threshold: f64,
+    progress: Progress,
+    since_pg: usize,
+    fixed_working_set: bool,
+    next_screening: usize,
+    screening_interval: usize,
+}
+
+impl<M, V, W, P, T> Kernel for QuadraticKernel<'_, '_, M, V, W, P, T>
+where
+    T: SolverObserver + ?Sized,
+    M: RawColumns<f64> + MatVecInto<V> + MatTransposeVecInto<V>,
+    V: ProximalVector,
+    P: ReducedCoordinatePenalty,
+{
+    type Error = FitError<M::Error>;
+    type Diagnostics = f64;
+
+    fn full_check_due(&self, iteration: usize, moved: bool) -> bool {
+        if self.fixed_working_set && !moved {
+            return true;
         }
-        if check_full {
-            let (objective, mapping) =
-                work.diagnostics(design, datafit, penalty, curvature, iteration)?;
-            diagnostic_checks += 1;
-            let finished = mapping <= threshold || iteration == options.max_iterations;
-            if let Model::Gaussian(original) = datafit {
-                if options.screening
-                    && (!restricted_checks_first || iteration >= next_screening || finished)
-                {
-                    if work.screening.check(
-                        design,
-                        &original,
-                        penalty,
-                        &work.coefficients,
-                        &work.product,
-                        objective,
-                        iteration,
-                        !finished,
-                    )? {
-                        work.state.set_screened(&work.screening.zeroed);
-                        work.pending.set_screened(&work.screening.zeroed);
-                        since_pg = options.cluster_sweeps;
-                    }
-                    // Reuse a full check for screening, with increasing time
-                    // between passes. Always certify the returned iterate.
-                    next_screening = iteration.saturating_add(screening_interval);
-                    screening_interval = screening_interval.saturating_mul(2);
+        (self.fixed_working_set || self.work.working.active.len() == self.work.coefficients.len())
+            && iteration % self.options.check_every == 0
+    }
+
+    fn check_full(&mut self, iteration: usize) -> Result<Check<f64>, Self::Error> {
+        let (objective, mapping) = if self.fixed_working_set {
+            self.work.diagnostics_selected(
+                self.design,
+                self.datafit,
+                self.penalty,
+                self.progress.curvature,
+                iteration,
+                Selection::Working,
+            )?
+        } else {
+            self.work.diagnostics(
+                self.design,
+                self.datafit,
+                self.penalty,
+                self.progress.curvature,
+                iteration,
+            )?
+        };
+        self.progress.diagnostic_checks += 1;
+        Ok(Check {
+            value: mapping,
+            stationarity: mapping,
+            diagnostics: objective,
+        })
+    }
+
+    fn update_set(
+        &mut self,
+        check: &Check<f64>,
+        context: CheckContext,
+    ) -> Result<bool, Self::Error> {
+        if self.fixed_working_set {
+            return Ok(false);
+        }
+        let work = &mut *self.work;
+        let finished = context.termination.is_some();
+        let iteration = context.iteration;
+        if let Model::Gaussian(original) = self.datafit {
+            if self.options.screening && (iteration >= self.next_screening || finished) {
+                if work.screening.check(
+                    self.design,
+                    &original,
+                    self.penalty,
+                    &work.coefficients,
+                    &work.product,
+                    check.diagnostics,
+                    iteration,
+                    !finished,
+                )? {
+                    self.since_pg = self.options.cluster_sweeps;
                 }
+                self.next_screening = iteration.saturating_add(self.screening_interval);
+                self.screening_interval = self.screening_interval.saturating_mul(2);
             }
-            if finished {
-                work.working.select(
-                    &work.coefficients,
-                    &work.screening.zeroed,
-                    false,
-                    false,
-                    threshold,
-                );
-                work.pending.set_screened(&work.working.zeroed);
-                // A final canonical scan also covers an initially optimal
-                // start and records signed values before back-transformation.
-                work.pending.rebuild(
-                    design.matrix(),
-                    &work.coefficients,
-                    &work.residual,
-                    penalty,
-                    iteration,
-                )?;
-                notify(
-                    observer,
-                    &work.coefficients,
-                    work.intercept,
-                    iteration,
-                    StepKind::Final(if mapping <= threshold {
-                        Termination::Converged
-                    } else {
-                        Termination::IterationLimit
-                    }),
-                );
-                return Ok(Progress {
-                    iterations: iteration,
-                    objective,
-                    mapping,
-                    curvature,
-                    termination: if mapping <= threshold {
-                        Termination::Converged
-                    } else {
-                        Termination::IterationLimit
-                    },
-                    pg_steps,
-                    approximate_prox_steps,
-                    coordinate_sweeps,
-                    diagnostic_checks,
-                    backtracks,
-                });
-            }
-            let seed = if iteration == 0 {
-                work.strong.first_eligible(&work.screening.zeroed)
-            } else {
-                None
-            };
-            let changed = if let Some(seed) = seed {
-                seeded_working = true;
-                work.working.seed_ever_active(&work.screening.zeroed, seed)
-            } else {
-                work.working.select(
-                    &work.coefficients,
-                    &work.screening.zeroed,
-                    restricted_done || (iteration > 0 && !moved),
-                    iteration > 0 && !moved,
-                    threshold,
-                )
-            };
-            work.state.set_screened(&work.working.zeroed);
-            work.pending.set_screened(&work.working.zeroed);
-            if changed {
-                since_pg = options.cluster_sweeps;
-            }
-            target = threshold.max(0.1 * mapping);
-            moved = false;
         }
+        let (changed, seeded) = work.working.select_after_check(
+            &work.coefficients,
+            &work.screening.zeroed,
+            &work.strong,
+            context,
+            self.threshold,
+        );
+        work.pending.set_screened(&work.working.zeroed);
+        if finished {
+            // Record the partition at the returned coefficients, including an
+            // initially optimal point that did not take any updates.
+            work.pending.rebuild(
+                self.design.matrix(),
+                &work.coefficients,
+                &work.residual,
+                self.penalty,
+                iteration,
+            )?;
+        } else {
+            work.state.set_screened(&work.working.zeroed);
+            if changed {
+                self.since_pg = self.options.cluster_sweeps;
+            }
+        }
+        Ok(!seeded && work.working.diagnostics.policy == WorkingSetPolicy::EverActive)
+    }
+
+    fn expand_strong(&mut self, iteration: usize) -> Result<Option<f64>, Self::Error> {
+        let mapping = self.work.expand_strong_set(
+            self.design,
+            self.datafit,
+            self.penalty,
+            self.progress.curvature,
+            self.threshold,
+            iteration,
+        )?;
+        if mapping.is_some() {
+            self.work.state.set_screened(&self.work.working.zeroed);
+            self.work.pending.set_screened(&self.work.working.zeroed);
+            self.since_pg = self.options.cluster_sweeps;
+        }
+        Ok(mapping)
+    }
+
+    fn check_working(&mut self, iteration: usize, moved: bool) -> Result<Option<f64>, Self::Error> {
+        let work = &mut *self.work;
+        let due = iteration % self.options.check_every == 0 || !moved;
+        if !self.fixed_working_set && work.working.active.len() < work.coefficients.len() && due {
+            work.mapping_selected(
+                self.design,
+                self.datafit,
+                self.penalty,
+                self.progress.curvature,
+                iteration,
+                Selection::Working,
+            )
+            .map(Some)
+        } else {
+            Ok(None)
+        }
+    }
+
+    fn advance(&mut self, iteration: usize) -> Result<bool, Self::Error> {
+        let design = &mut *self.design;
+        let work = &mut *self.work;
+        let datafit = self.datafit;
+        let penalty = self.penalty;
+        let options = self.options;
         let previous_intercept = work.intercept;
         work.direction.copy_from_slice(&work.coefficients);
         let moved_step;
-        if since_pg == options.cluster_sweeps {
+        if self.since_pg == options.cluster_sweeps {
             let intercept_gradient = work.prepare(design, datafit, iteration)?;
             let max_backtracks = match options.step {
                 HybridStep::Backtracking { max_backtracks, .. } => max_backtracks,
                 HybridStep::FixedBound => 0,
             };
-            let mut trial_curvature = curvature;
+            let mut trial_curvature = self.progress.curvature;
             let mut accepted = None;
             for attempt in 0..=max_backtracks {
                 let trial = work.trial_selected::<M::Error>(
@@ -1286,7 +1352,7 @@ where
                         "increasing hybrid PG curvature",
                         iteration,
                     )?;
-                    backtracks += 1;
+                    self.progress.backtracks += 1;
                 }
             }
             let Some((candidate_intercept, approximate)) = accepted else {
@@ -1296,7 +1362,7 @@ where
                 });
             };
             let columns = if work.working.initialized {
-                design.screening_design()
+                design.selected_columns()
             } else {
                 None
             };
@@ -1325,12 +1391,12 @@ where
             std::mem::swap(&mut work.coefficients, &mut work.candidate);
             std::mem::swap(&mut work.state, &mut work.pending);
             work.intercept = candidate_intercept;
-            curvature = trial_curvature;
-            pg_steps += 1;
-            approximate_prox_steps += usize::from(approximate);
-            since_pg = 0;
+            self.progress.curvature = trial_curvature;
+            self.progress.pg_steps += 1;
+            self.progress.approximate_prox_steps += usize::from(approximate);
+            self.since_pg = 0;
             notify(
-                observer,
+                self.observer,
                 &work.coefficients,
                 work.intercept,
                 iteration + 1,
@@ -1345,53 +1411,26 @@ where
                 datafit.fits_intercept(),
                 penalty,
                 iteration,
-                observer,
+                self.observer,
             )?;
             moved_step =
                 previous_intercept != work.intercept || work.direction != work.coefficients;
             let (features, blocks) = work.state.sweep_visits();
             work.working.diagnostics.feature_visits += features;
             work.working.diagnostics.block_visits += blocks;
-            coordinate_sweeps += 1;
-            since_pg += 1;
+            self.progress.coordinate_sweeps += 1;
+            self.since_pg += 1;
             notify(
-                observer,
+                self.observer,
                 &work.coefficients,
                 work.intercept,
                 iteration + 1,
                 StepKind::CoordinateSweep,
             );
         }
-        moved |= moved_step;
         work.working.record(&work.coefficients);
-        let restricted = work.working.active.len()
-            < if restricted_checks_first {
-                work.coefficients.len()
-            } else {
-                work.screening.active.len()
-            };
-        let restricted_check_due =
-            !restricted_checks_first || (iteration + 1) % options.check_every == 0 || !moved_step;
-        if restricted && restricted_check_due {
-            let local = work.mapping_selected(
-                design,
-                datafit,
-                penalty,
-                curvature,
-                iteration + 1,
-                Selection::Working,
-            )?;
-            restricted_done = local <= target;
-            request_check = restricted_done || !moved;
-        } else {
-            restricted_done = false;
-            request_check = false;
-        }
-        request_check |= iteration == 0
-            && !seeded_working
-            && work.working.diagnostics.policy == WorkingSetPolicy::EverActive;
+        Ok(moved_step)
     }
-    unreachable!("the iteration budget always triggers a final full check")
 }
 
 struct Progress {
@@ -1408,6 +1447,21 @@ struct Progress {
 }
 
 impl Progress {
+    fn new() -> Self {
+        Self {
+            iterations: 0,
+            objective: 0.0,
+            mapping: 0.0,
+            curvature: 0.0,
+            termination: Termination::IterationLimit,
+            pg_steps: 0,
+            approximate_prox_steps: 0,
+            coordinate_sweeps: 0,
+            diagnostic_checks: 0,
+            backtracks: 0,
+        }
+    }
+
     fn finish<P: ReducedCoordinatePenalty, V>(
         self,
         work: &Workspace<P>,
@@ -1428,6 +1482,7 @@ impl Progress {
                 step: 1.0 / self.curvature,
                 certificate: work.screening.certificate_owned(),
                 screening: work.screening.diagnostics(),
+                working_set: work.working.diagnostics.clone(),
             },
             labels: work.pending.labels().to_vec(),
             values: work.pending.values(),
@@ -1460,7 +1515,7 @@ where
     iterate_observed(
         design,
         datafit,
-        penalty,
+        PathPoint::single(penalty),
         options,
         threshold,
         work,
@@ -1471,7 +1526,7 @@ where
 fn iterate_observed<M, V, W, P, T>(
     design: &mut NativeDesign<M, V>,
     datafit: Gaussian<'_>,
-    penalty: &P,
+    path_point: PathPoint<'_, P>,
     options: &HybridCoordinateDescent<W>,
     threshold: f64,
     work: &mut Workspace<P>,
@@ -1483,31 +1538,28 @@ where
     V: ProximalVector,
     P: ReducedCoordinatePenalty,
 {
-    work.working
-        .begin(options.working_set_policy, work.path, &work.coefficients);
+    let penalty = path_point.penalty;
+    work.working.begin(
+        options.working_set_policy,
+        path_point.on_path,
+        &work.coefficients,
+    );
     work.screening.reset();
     work.state.set_screened(&work.screening.zeroed);
     work.pending.set_screened(&work.screening.zeroed);
-    let strong_weights =
-        if work.path && work.working.diagnostics.policy == WorkingSetPolicy::EverActive {
-            penalty.strong_rule_weights().unwrap_or(&[])
-        } else {
-            &[]
-        };
-    // The previous point's final full check leaves its gradient in the workspace.
-    work.strong.begin(strong_weights, &work.gradient);
+    work.strong
+        .begin(&path_point, work.working.diagnostics.policy, &work.gradient);
     let progress = iterate_quadratic_observed(
         design,
         datafit.into(),
         penalty,
         options,
-        threshold,
+        QuadraticControl {
+            threshold,
+            fixed_working_set: false,
+        },
         work,
         observer,
     )?;
-    work.strong.remember(
-        strong_weights,
-        progress.termination == Termination::Converged,
-    );
     Ok(progress.finish(work, options, threshold))
 }

@@ -7,7 +7,7 @@ use lazymatrix::{ColumnStats, MatTransposeVecInto, MatVecInto, RawColumns};
 use crate::error::{invalid, unsupported};
 use crate::problem::{prepare_normalization, validate_matrix};
 use crate::screening::ScreeningDesign;
-use crate::solver::proximal::{NativeDesign, iterate, iterate_path};
+use crate::solver::proximal::{NativeDesign, SelectedColumns, iterate, iterate_path};
 use crate::{
     BackendError, CoordinateDescent, FitError, LassoFit, Normalization, Preprocessing, Problem,
     ProximalDesign, ProximalFit, ProximalGradient, ProximalPenalty, ProximalVector, SmoothDatafit,
@@ -213,6 +213,11 @@ where
         self.0.screening_design()?;
         Some(self)
     }
+
+    fn selected_columns(&mut self) -> Option<&mut dyn SelectedColumns<Error = Self::Error>> {
+        self.0.selected_columns()?;
+        Some(self)
+    }
 }
 
 impl<M, V> ScreeningDesign for ErasedDesign<M, V>
@@ -232,6 +237,15 @@ where
             .column_error_scales(output)
             .map_err(FitError::erase_backend)
     }
+}
+
+impl<M, V> SelectedColumns for ErasedDesign<M, V>
+where
+    M: MatVecInto<V> + MatTransposeVecInto<V>,
+    M::Error: Error + 'static,
+    V: ProximalVector,
+{
+    type Error = BackendError;
 
     fn forward_active(
         &mut self,

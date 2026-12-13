@@ -1,12 +1,14 @@
 use super::observer::{NoObserver, notify};
+use super::point::{self, Check, CheckContext, Kernel, Limits};
+use super::strong::StrongSet;
 use super::working_set::Workspace as WorkingSet;
 use super::{SolverObserver, StepKind};
 use lazymatrix::{LazyColumn, LazyMatrix, RawColumn, RawColumns};
 
 use super::{CoordinateDescent, StoppingCriterion};
 use crate::error::{NumericalFailure, finite};
-use crate::screening::gap_safe_radius;
-use crate::{Gaussian, L1, Termination};
+use crate::{Gaussian, L1, Termination, WorkingSetPolicy};
+use crate::{path::PathPoint, screening::gap_safe_radius};
 
 #[cfg(test)]
 mod tests;
@@ -383,7 +385,7 @@ pub(crate) struct Workspace {
     dual_correlations: Vec<f64>,
     correlations: Vec<f64>,
     working: WorkingSet,
-    path: bool,
+    strong: StrongSet,
     screened: Vec<bool>,
 }
 
@@ -424,35 +426,39 @@ impl Workspace {
             dual_correlations: vec![0.0; matrix.ncols()],
             correlations: vec![0.0; matrix.ncols()],
             working: WorkingSet::new(matrix.ncols()),
-            path: false,
+            strong: StrongSet::default(),
             screened: vec![false; matrix.ncols()],
         })
     }
 
-    fn screen(&mut self, penalty: L1, options: &CoordinateDescent, check: &Diagnostics) {
+    fn screen(&mut self, penalty: L1, options: &CoordinateDescent, check: &Diagnostics) -> usize {
         // The dual objective is n-strongly concave in the unscaled certificate.
         // Inflate the gap and the strict screening bound to retain borderline
         // columns under floating-point rounding.
-        let guard = 64.0
-            * f64::EPSILON
-            * (check.objective.abs() + check.dual_objective.abs() + self.reference_loss);
-        let radius = gap_safe_radius(check.duality_gap + guard, self.residual.base.len() as f64);
+        let radius = (options.screening && penalty.lambda > 0.0).then(|| {
+            let guard = 64.0
+                * f64::EPSILON
+                * (check.objective.abs() + check.dual_objective.abs() + self.reference_loss);
+            gap_safe_radius(check.duality_gap + guard, self.residual.base.len() as f64)
+        });
+        let mut eligible = self.coefficients.len();
         for j in 0..self.coefficients.len() {
-            let nonzero = self.coefficients[j] != 0.0;
-            let bound =
-                self.dual_correlations[j].abs() + self.summaries[j].norm_squared.sqrt() * radius;
-            let slack = 64.0 * f64::EPSILON * (bound.abs() + penalty.lambda);
-            self.screened[j] =
-                options.screening && !nonzero && penalty.certifies_zero(bound, slack);
-            let violation = self.correlations[j].abs() > penalty.lambda;
-            // Full KKT checks can restore a coordinate even when a screening
-            // bound was too optimistic because of numerical rounding.
-            if violation {
-                self.screened[j] = false;
-            }
-            self.working.scores[j] =
-                coordinate_violation(self.coefficients[j], self.correlations[j], penalty.lambda);
+            let coefficient = self.coefficients[j];
+            let correlation = self.correlations[j];
+            // Retain a coordinate if the full KKT check detects a violation.
+            let zero = coefficient == 0.0
+                && correlation.abs() <= penalty.lambda
+                && radius.is_some_and(|radius| {
+                    let bound = self.dual_correlations[j].abs()
+                        + self.summaries[j].norm_squared.sqrt() * radius;
+                    let slack = 64.0 * f64::EPSILON * (bound.abs() + penalty.lambda);
+                    penalty.certifies_zero(bound, slack)
+                });
+            self.screened[j] = zero;
+            eligible -= usize::from(zero);
+            self.working.scores[j] = coordinate_violation(coefficient, correlation, penalty.lambda);
         }
+        eligible
     }
     fn diagnose<M: RawColumns<f64>>(
         &mut self,
@@ -519,32 +525,35 @@ pub(crate) fn solve_observed<M: RawColumns<f64>, T: SolverObserver + ?Sized>(
             0,
         )?;
     }
-    let full = CoordinateDescent {
-        screening: false,
-        ..*options
-    };
-    solve_with_workspace_observed(matrix, datafit, penalty, &full, &mut work, observer)
+    solve_with_workspace_observed(
+        matrix,
+        datafit,
+        PathPoint::single(&penalty),
+        options,
+        &mut work,
+        observer,
+    )
 }
 
 pub(crate) fn solve_with_workspace<M: RawColumns<f64>>(
     matrix: &LazyMatrix<M>,
     datafit: Gaussian<'_>,
-    penalty: L1,
+    path_point: PathPoint<'_, L1>,
     options: &CoordinateDescent,
     work: &mut Workspace,
 ) -> Result<Solution, NumericalFailure> {
-    work.path = true;
-    solve_with_workspace_observed(matrix, datafit, penalty, options, work, &mut NoObserver)
+    solve_with_workspace_observed(matrix, datafit, path_point, options, work, &mut NoObserver)
 }
 
 pub(crate) fn solve_with_workspace_observed<M: RawColumns<f64>, T: SolverObserver + ?Sized>(
     matrix: &LazyMatrix<M>,
     datafit: Gaussian<'_>,
-    penalty: L1,
+    path_point: PathPoint<'_, L1>,
     options: &CoordinateDescent,
     work: &mut Workspace,
     observer: &mut T,
 ) -> Result<Solution, NumericalFailure> {
+    let penalty = *path_point.penalty;
     let criterion = options.criterion(penalty);
     let n = matrix.nrows() as f64;
     let reference_loss = work.reference_loss;
@@ -561,33 +570,17 @@ pub(crate) fn solve_with_workspace_observed<M: RawColumns<f64>, T: SolverObserve
         StoppingCriterion::KktViolation { absolute } => absolute,
         _ => 0.0,
     };
-    work.working
-        .begin(options.working_set_policy, work.path, &work.coefficients);
-    let mut check = work.diagnose(matrix, datafit, penalty, 0)?;
-    work.screen(penalty, options, &check);
-    if options.working_set_policy == crate::WorkingSetPolicy::Auto && !work.path {
-        // Initialization already identifies violated coordinates. A fixed tiny
-        // budget would postpone most of them until later full matrix checks.
-        work.working.diagnostics.policy = crate::WorkingSetPolicy::Adaptive {
-            initial_size: work
-                .working
-                .scores
-                .iter()
-                .filter(|&&score| score > stationarity_tolerance)
-                .count()
-                .clamp(10, 64),
-            prune: true,
-        };
-    }
-    work.working.select(
+    work.working.begin(
+        options.working_set_policy,
+        path_point.on_path,
         &work.coefficients,
-        &work.screened,
-        false,
-        false,
-        stationarity_tolerance,
     );
-    let mut iterations = 0;
-    let mut moved = false;
+    work.screened.fill(false);
+    work.strong.begin(
+        &path_point,
+        work.working.diagnostics.policy,
+        &work.correlations,
+    );
     notify(
         observer,
         &work.coefficients,
@@ -595,8 +588,178 @@ pub(crate) fn solve_with_workspace_observed<M: RawColumns<f64>, T: SolverObserve
         0,
         StepKind::Initial,
     );
-    while stopping_value(&check, criterion) > threshold && iterations < options.max_iterations {
-        iterations += 1;
+    let outcome = point::solve(
+        &mut CoordinateKernel {
+            matrix,
+            datafit,
+            penalty,
+            options,
+            criterion,
+            stationarity_tolerance,
+            work,
+            observer,
+            n,
+            eligible: matrix.ncols(),
+        },
+        Limits {
+            iterations: options.max_iterations,
+            tolerance: threshold,
+            stationarity: stationarity_tolerance,
+        },
+    )?;
+    let check = outcome.check.diagnostics;
+    notify(
+        observer,
+        &work.coefficients,
+        work.intercept,
+        outcome.iteration,
+        StepKind::Final(outcome.termination),
+    );
+    Ok(Solution {
+        coefficients: work.coefficients.clone(),
+        intercept: work.intercept,
+        termination: outcome.termination,
+        iterations: outcome.iteration,
+        objective: check.objective,
+        kkt_violation: check.kkt_violation,
+        dual_certificate: work.dual_certificate.clone(),
+        dual_objective: check.dual_objective,
+        duality_gap: check.duality_gap,
+        reference_loss,
+        stopping_criterion: criterion,
+        stopping_value: outcome.check.value,
+        stopping_threshold: threshold,
+        working_set: work.working.diagnostics.clone(),
+    })
+}
+
+struct CoordinateKernel<'s, 'a, M, T: ?Sized> {
+    matrix: &'s LazyMatrix<M>,
+    datafit: Gaussian<'a>,
+    penalty: L1,
+    options: &'s CoordinateDescent,
+    criterion: StoppingCriterion,
+    stationarity_tolerance: f64,
+    work: &'s mut Workspace,
+    observer: &'s mut T,
+    n: f64,
+    eligible: usize,
+}
+
+impl<M: RawColumns<f64>, T: SolverObserver + ?Sized> CoordinateKernel<'_, '_, M, T> {
+    fn small_working_set(&self) -> bool {
+        self.work.working.active.len() <= self.work.coefficients.len() / 2
+            && self.work.working.active.len() < self.work.coefficients.len()
+    }
+}
+
+impl<M: RawColumns<f64>, T: SolverObserver + ?Sized> Kernel for CoordinateKernel<'_, '_, M, T> {
+    type Error = NumericalFailure;
+    type Diagnostics = Diagnostics;
+
+    fn full_check_due(&self, iteration: usize, moved: bool) -> bool {
+        !self.small_working_set() && (!moved || iteration % CHECK_INTERVAL == 0)
+    }
+
+    fn check_full(&mut self, iteration: usize) -> Result<Check<Diagnostics>, Self::Error> {
+        let diagnostics = self
+            .work
+            .diagnose(self.matrix, self.datafit, self.penalty, iteration)?;
+        Ok(Check {
+            value: stopping_value(&diagnostics, self.criterion),
+            stationarity: diagnostics.kkt_violation,
+            diagnostics,
+        })
+    }
+
+    fn update_set(
+        &mut self,
+        check: &Check<Diagnostics>,
+        context: CheckContext,
+    ) -> Result<bool, Self::Error> {
+        let work = &mut *self.work;
+        self.eligible = work.screen(self.penalty, self.options, &check.diagnostics);
+        if context.iteration == 0
+            && self.options.working_set_policy == WorkingSetPolicy::Auto
+            && work.working.diagnostics.policy != WorkingSetPolicy::EverActive
+        {
+            // The first complete check already identifies the initially violated coordinates.
+            work.working
+                .size_from_violations(self.stationarity_tolerance);
+        }
+        work.working.select_after_check(
+            &work.coefficients,
+            &work.screened,
+            &work.strong,
+            CheckContext {
+                expand: context.iteration > 0,
+                ..context
+            },
+            self.stationarity_tolerance,
+        );
+        Ok(false)
+    }
+
+    fn check_working(&mut self, iteration: usize, moved: bool) -> Result<Option<f64>, Self::Error> {
+        if !self.small_working_set() || (moved && iteration % CHECK_INTERVAL != 0) {
+            return Ok(None);
+        }
+        let work = &mut *self.work;
+        let mut violation = if self.datafit.fit_intercept {
+            work.residual.mean(iteration)?.abs()
+        } else {
+            0.0
+        };
+        for &j in &work.working.active {
+            let correlation =
+                work.residual
+                    .dot(&self.matrix.column(j), &work.summaries[j], iteration)?
+                    / self.n;
+            violation = violation.max(coordinate_violation(
+                work.coefficients[j],
+                correlation,
+                self.penalty.lambda,
+            ));
+        }
+        work.working.diagnostics.restricted_checks += 1;
+        Ok(Some(violation))
+    }
+
+    fn expand_strong(&mut self, iteration: usize) -> Result<Option<f64>, Self::Error> {
+        let work = &mut *self.work;
+        if !work
+            .strong
+            .prepare_additions(&work.working, &work.screened, self.eligible)
+        {
+            return Ok(None);
+        }
+        let mut violation: f64 = 0.0;
+        for &j in &work.strong.active {
+            let correlation =
+                work.residual
+                    .dot(&self.matrix.column(j), &work.summaries[j], iteration)?
+                    / self.n;
+            let score =
+                coordinate_violation(work.coefficients[j], correlation, self.penalty.lambda);
+            work.working.scores[j] = score;
+            violation = violation.max(score);
+        }
+        work.working.diagnostics.restricted_checks += 1;
+        Ok(work
+            .working
+            .add_violations(&work.strong.active, self.stationarity_tolerance)
+            .then_some(violation))
+    }
+
+    fn advance(&mut self, iteration: usize) -> Result<bool, Self::Error> {
+        let work = &mut *self.work;
+        let matrix = self.matrix;
+        let penalty = self.penalty;
+        let datafit = self.datafit;
+        let observer = &mut *self.observer;
+        let n = self.n;
+        let iterations = iteration + 1;
+        let mut moved = false;
         for &j in &work.working.active {
             work.working.diagnostics.feature_visits += 1;
             let summary = &work.summaries[j];
@@ -653,56 +816,6 @@ pub(crate) fn solve_with_workspace_observed<M: RawColumns<f64>, T: SolverObserve
             );
         }
         work.working.record(&work.coefficients);
-        // Batch sweeps so convergence certification does not dominate small working sets.
-        if iterations % CHECK_INTERVAL == 0 || iterations == options.max_iterations {
-            check = work.diagnose(matrix, datafit, penalty, iterations)?;
-            work.screen(penalty, options, &check);
-            work.working.select(
-                &work.coefficients,
-                &work.screened,
-                true,
-                !moved,
-                stationarity_tolerance,
-            );
-            moved = false;
-        }
+        Ok(moved)
     }
-    let Workspace {
-        coefficients,
-        intercept,
-        dual_certificate,
-        ..
-    } = work;
-    let final_value = stopping_value(&check, criterion);
-    notify(
-        observer,
-        coefficients,
-        *intercept,
-        iterations,
-        StepKind::Final(if final_value <= threshold {
-            Termination::Converged
-        } else {
-            Termination::IterationLimit
-        }),
-    );
-    Ok(Solution {
-        coefficients: coefficients.clone(),
-        intercept: *intercept,
-        termination: if final_value <= threshold {
-            Termination::Converged
-        } else {
-            Termination::IterationLimit
-        },
-        iterations,
-        objective: check.objective,
-        kkt_violation: check.kkt_violation,
-        dual_certificate: dual_certificate.clone(),
-        dual_objective: check.dual_objective,
-        duality_gap: check.duality_gap,
-        reference_loss,
-        stopping_criterion: criterion,
-        stopping_value: final_value,
-        stopping_threshold: threshold,
-        working_set: work.working.diagnostics.clone(),
-    })
 }

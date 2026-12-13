@@ -1,6 +1,8 @@
 //! Solver capabilities, configuration, and stopping rules.
 
 mod observer;
+mod point;
+mod strong;
 pub(crate) mod working_set;
 pub use observer::{InitialPoint, ObservedSolver, SolverObserver, SolverStep, StepKind};
 pub use working_set::{WorkingSetDiagnostics, WorkingSetPolicy};
@@ -13,7 +15,7 @@ pub(crate) mod proximal;
 pub use crate::path::{PathSolver, RegularizationPathSolver};
 pub use hybrid::{HybridCoordinateDescent, HybridStep};
 pub use irls::Irls;
-pub use proximal::{ProximalDesign, ProximalGradient, ProximalVector};
+pub use proximal::{ProximalDesign, ProximalGradient, ProximalVector, SelectedColumns};
 
 use crate::error::{invalid, unsupported};
 use crate::{FitError, L1};
@@ -38,10 +40,8 @@ pub trait Solver<P> {
 
 /// Cyclic coordinate descent settings for Gaussian lasso.
 ///
-/// Full convergence checks run at initialization, after every ten sweeps over
-/// the current working set, and at the iteration limit. Each check refreshes
-/// the residuals and updates the working set; individual sweeps do not perform
-/// restricted KKT checks.
+/// Small working sets use restricted KKT checks to decide when to widen the
+/// search. Full checks refresh the residuals and establish convergence.
 #[derive(Clone, Copy, Debug)]
 pub struct CoordinateDescent {
     stopping_criterion: Option<StoppingCriterion>,
@@ -80,8 +80,8 @@ impl CoordinateDescent {
         self
     }
 
-    /// Enable Gap Safe screening in paths. Disabled at zero penalty.
-    /// Single fits do not construct screening certificates.
+    /// Enable Gap Safe zero restrictions in single fits and paths.
+    /// At zero penalty every coefficient remains eligible for selection.
     pub fn screening(mut self, enabled: bool) -> Self {
         self.screening = enabled;
         self

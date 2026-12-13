@@ -2,7 +2,7 @@
 
 use super::GapSafePenalty;
 use crate::error::invalid;
-use crate::{ChainFusedLasso, ClusteredLasso, FitError, L1, Penalty, ProximalPenalty, Slope};
+use crate::{ChainFusedLasso, ClusteredLasso, FitError, L1, Penalty, Slope};
 
 // Directed adjacent floats keep arithmetic bounds conservative on the MSRV,
 // which predates the standard library's next-up and next-down methods.
@@ -124,26 +124,6 @@ impl GapSafePenalty for L1 {
         }
         Ok(())
     }
-
-    fn prox_zeroed(
-        &self,
-        input: &[f64],
-        zeroed: &[bool],
-        step: f64,
-        output: &mut [f64],
-    ) -> Result<(), FitError> {
-        if input.len() != zeroed.len() {
-            return Err(invalid("zero mask length must match the coefficients"));
-        }
-        // L1 is separable, so fixing coordinates leaves the other updates intact.
-        self.prox(input, step, output)?;
-        for (&zero, value) in zeroed.iter().zip(output) {
-            if zero {
-                *value = 0.0;
-            }
-        }
-        Ok(())
-    }
 }
 
 fn clustered_capacity(penalty: &ClusteredLasso, length: usize, count: usize) -> f64 {
@@ -210,16 +190,6 @@ impl GapSafePenalty for ClusteredLasso {
             *zero |= below_l1_threshold(g.abs(), error, threshold);
         }
         Ok(())
-    }
-
-    fn prox_zeroed(
-        &self,
-        input: &[f64],
-        zeroed: &[bool],
-        step: f64,
-        output: &mut [f64],
-    ) -> Result<(), FitError> {
-        self.prox_screened(input, zeroed, step, output)
     }
 }
 
@@ -306,16 +276,6 @@ impl GapSafePenalty for ChainFusedLasso {
         });
         Ok(())
     }
-
-    fn prox_zeroed(
-        &self,
-        input: &[f64],
-        zeroed: &[bool],
-        step: f64,
-        output: &mut [f64],
-    ) -> Result<(), FitError> {
-        self.prox_screened(input, zeroed, step, output)
-    }
 }
 
 impl GapSafePenalty for Slope {
@@ -375,21 +335,12 @@ impl GapSafePenalty for Slope {
         });
         Ok(())
     }
-
-    fn prox_zeroed(
-        &self,
-        input: &[f64],
-        zeroed: &[bool],
-        step: f64,
-        output: &mut [f64],
-    ) -> Result<(), FitError> {
-        self.prox_screened(input, zeroed, step, output)
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{FixedZeroPenalty, ProximalPenalty};
 
     fn close(actual: f64, expected: f64) {
         assert!(
@@ -669,7 +620,7 @@ mod tests {
                         subgradient[j] += dual;
                     }
                 }
-                let penalty: Box<dyn GapSafePenalty> = if chain {
+                let penalty: Box<dyn ProximalPenalty> = if chain {
                     Box::new(ChainFusedLasso::new(l1, fusion).with_weights(weights.to_vec()))
                 } else {
                     Box::new(ClusteredLasso::new(l1, fusion))
@@ -683,6 +634,8 @@ mod tests {
                         .collect();
                     let mut output = vec![0.0; 5];
                     penalty
+                        .fixed_zero()
+                        .unwrap()
                         .prox_zeroed(&input, &mask, step, &mut output)
                         .unwrap();
                     for (&actual, &expected) in output.iter().zip(&target) {
@@ -690,6 +643,8 @@ mod tests {
                     }
                     let mut certified = mask.clone();
                     penalty
+                        .gap_safe()
+                        .unwrap()
                         .screen_zeros(&subgradient, &[0.0; 5], &mut certified)
                         .unwrap();
                     for (&value, &zero) in target.iter().zip(&certified) {
@@ -757,7 +712,7 @@ mod tests {
 
     #[test]
     fn restrictions_validate_all_coordinates_and_degenerate_masks() {
-        let penalties: Vec<Box<dyn GapSafePenalty>> = vec![
+        let penalties: Vec<Box<dyn FixedZeroPenalty>> = vec![
             Box::new(L1::new(0.3)),
             Box::new(ClusteredLasso::new(0.3, 0.7)),
             Box::new(ChainFusedLasso::new(0.3, 0.7)),

@@ -85,10 +85,7 @@ pub trait GapSafeDatafit {
     fn strong_concavity(&self) -> f64;
 }
 
-/// Complete-penalty dual feasibility and exact fixed-zero restrictions.
-///
-/// A fixed-zero constraint differs from excluding a coordinate from a penalty.
-/// Implementations must retain every interaction with removed zeros.
+/// Complete-penalty dual feasibility and tests for certified zeros.
 pub trait GapSafePenalty: ProximalPenalty {
     /// Whether this penalty has a positive sparsity component.
     fn has_sparsity(&self) -> bool;
@@ -121,20 +118,9 @@ pub trait GapSafePenalty: ProximalPenalty {
         errors: &[f64],
         zeroed: &mut [bool],
     ) -> Result<(), FitError>;
-    /// Evaluate the exact prox with `true` coordinates constrained to zero.
-    ///
-    /// # Errors
-    /// Reject invalid parameters, dimensions, steps, or arithmetic.
-    fn prox_zeroed(
-        &self,
-        input: &[f64],
-        zeroed: &[bool],
-        step: f64,
-        output: &mut [f64],
-    ) -> Result<(), FitError>;
 }
 
-/// Optional normalized-column operations that avoid screened matrix work.
+/// Column bounds used to certify safe screening.
 pub trait ScreeningDesign {
     /// Backend failure type.
     type Error;
@@ -151,30 +137,6 @@ pub trait ScreeningDesign {
     /// # Errors
     /// Reject incompatible dimensions or unrepresentable scales.
     fn column_error_scales(&mut self, output: &mut [f64]) -> Result<(), FitError<Self::Error>>;
-    /// Multiply using only increasing, unique original indices in `active`.
-    ///
-    /// Input has the original coefficient dimension; output has one entry per row.
-    ///
-    /// # Errors
-    /// Reject invalid dimensions or indices and preserve backend failures.
-    fn forward_active(
-        &mut self,
-        input: &[f64],
-        active: &[usize],
-        output: &mut [f64],
-    ) -> Result<(), FitError<Self::Error>>;
-    /// Write selected correlations into an original-length output, zeroing others.
-    ///
-    /// `active` contains increasing, unique original feature indices.
-    ///
-    /// # Errors
-    /// Reject invalid dimensions or indices and preserve backend failures.
-    fn transpose_active(
-        &mut self,
-        input: &[f64],
-        active: &[usize],
-        output: &mut [f64],
-    ) -> Result<(), FitError<Self::Error>>;
 }
 
 pub(crate) struct ScreeningWorkspace {
@@ -238,7 +200,7 @@ impl ScreeningWorkspace {
         output: &mut [f64],
     ) -> Result<(), FitError<O::Error>> {
         if self.diagnostics.screened_features > 0 {
-            if let Some(columns) = design.screening_design() {
+            if let Some(columns) = design.selected_columns() {
                 return columns.forward_active(input, &self.active, output);
             }
         }
@@ -252,7 +214,7 @@ impl ScreeningWorkspace {
         output: &mut [f64],
     ) -> Result<(), FitError<O::Error>> {
         if self.diagnostics.screened_features > 0 {
-            if let Some(columns) = design.screening_design() {
+            if let Some(columns) = design.selected_columns() {
                 return columns.transpose_active(input, &self.active, output);
             }
         }

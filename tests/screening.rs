@@ -30,6 +30,10 @@ impl ProximalPenalty for BorrowedPenalty<'_> {
     fn gap_safe(&self) -> Option<&dyn shrinkage::GapSafePenalty> {
         self.0.gap_safe()
     }
+
+    fn fixed_zero(&self) -> Option<&dyn shrinkage::FixedZeroPenalty> {
+        self.0.fixed_zero()
+    }
 }
 
 fn close(a: f64, b: f64, tolerance: f64) {

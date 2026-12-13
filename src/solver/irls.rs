@@ -1,14 +1,18 @@
 //! Quadratic loss models solved by cyclic coordinate descent.
 
 use super::observer::{NoObserver, notify, notify_inner};
+use super::point::{self, Check, CheckContext, Kernel, Limits};
+use super::strong::StrongSet;
 use super::working_set::{WorkingSetPolicy, Workspace as WorkingSet};
 use super::{ObservedSolver, SolverObserver, StepKind};
 
 use lazymatrix::{
-    ColumnStats, LazyMatrix, MatrixErrorType, RawColumn, RawColumns, WeightedColumnWorkspace,
+    ColumnStats, LazyMatrix, MatrixErrorType, MatrixShape, RawColumn, RawColumns,
+    WeightedColumnWorkspace,
 };
 
 use crate::error::{finite, invalid, unsupported};
+use crate::path::PathPoint;
 use crate::{
     CoordinatePenalty, FitError, IrlsFit, Problem, QuadraticModelDatafit, Solver,
     StoppingCriterion, Termination,
@@ -21,9 +25,8 @@ use crate::{
 /// stationarity rather than global optimality. Backtracking evaluates the
 /// original penalized objective. The quadratic model floors predictor curvature
 /// at `1e-12 / nobs`, leaving the
-/// original loss, gradient, and convergence check unchanged. Working sets use
-/// restricted checks between complete KKT checks. No safe screening or dual
-/// certificate is provided.
+/// original loss, gradient, and convergence check unchanged. KKT checks on
+/// the original loss select features for each restricted quadratic model.
 ///
 /// Solver workspace is `O(nobs + nfeatures)`. Each outer iteration computes
 /// weighted column sums and squared norms together using reusable scratch.
@@ -75,7 +78,7 @@ impl Irls {
         self
     }
 
-    /// Set the strictly positive maximum number of accepted outer steps.
+    /// Set the strictly positive maximum number of outer iterations.
     pub fn max_iterations(mut self, count: usize) -> Self {
         self.max_iterations = count;
         self
@@ -154,7 +157,7 @@ where
         let solution = iterate(
             &prepared.matrix,
             problem.datafit(),
-            problem.penalty(),
+            PathPoint::single(problem.penalty()),
             self,
             &mut work,
         )?;
@@ -191,7 +194,7 @@ where
         let solution = iterate_observed(
             &prepared.matrix,
             problem.datafit(),
-            problem.penalty(),
+            PathPoint::single(problem.penalty()),
             self,
             &mut work,
             observer,
@@ -257,8 +260,10 @@ pub(crate) struct Workspace {
     curvatures: Vec<f64>,
     weighted_sums: Vec<f64>,
     column_workspace: WeightedColumnWorkspace<f64>,
+    selected_centers: Vec<f64>,
+    selected_scales: Vec<f64>,
     working: WorkingSet,
-    pub(crate) path: bool,
+    strong: StrongSet,
     residual: WeightedResidual,
 }
 
@@ -278,8 +283,10 @@ impl Workspace {
             curvatures: vec![0.0; p],
             weighted_sums: vec![0.0; p],
             column_workspace: WeightedColumnWorkspace::new(),
+            selected_centers: Vec::with_capacity(p),
+            selected_scales: Vec::with_capacity(p),
             working: WorkingSet::new(p),
-            path: false,
+            strong: StrongSet::default(),
             residual: WeightedResidual {
                 base: vec![0.0; n],
                 sum: 0.0,
@@ -288,7 +295,7 @@ impl Workspace {
         }
     }
 
-    fn evaluate<M, D, P, E>(
+    fn prepare_iterate<M, D, P, E>(
         &mut self,
         matrix: &LazyMatrix<M>,
         datafit: &D,
@@ -335,23 +342,63 @@ impl Workspace {
             "summing the predictor gradient",
             iteration,
         )?;
-        let mut violation = if datafit.fits_intercept() {
-            sum.abs()
-        } else {
-            0.0
-        };
-        for (j, gradient) in self.gradient.iter_mut().enumerate() {
-            *gradient = finite(
-                matrix.column(j).dot_with_sum(&self.derivative, sum),
-                "computing the coefficient gradient",
-                iteration,
-            )?;
-            self.working.scores[j] =
-                checked_violation(penalty, j, self.coefficients[j], *gradient, iteration)?;
-            violation = violation.max(self.working.scores[j]);
+        Ok((objective, sum))
+    }
+
+    fn summarize_columns<M, E>(&mut self, matrix: &LazyMatrix<M>) -> Result<(), E>
+    where
+        M: RawColumns<f64> + MatrixErrorType<Error = E>,
+    {
+        let active = &self.working.active;
+        if active.len() > matrix.ncols() / 2 {
+            return matrix.weighted_column_sums_and_squared_norms_with_workspace(
+                &self.weights,
+                &mut self.weighted_sums,
+                &mut self.curvatures,
+                &mut self.column_workspace,
+            );
         }
-        self.working.diagnostics.full_checks += 1;
-        Ok((objective, violation))
+
+        let normalization = matrix.normalization();
+        let take_parameter = |parameter: Option<&[f64]>, scratch: &mut Vec<f64>| {
+            parameter.map(|values| {
+                scratch.clear();
+                scratch.extend(active.iter().map(|&j| values[j]));
+                std::mem::take(scratch)
+            })
+        };
+        let selected = LazyMatrix::from_column_parts(
+            SelectedRawColumns {
+                data: matrix.data(),
+                active,
+            },
+            take_parameter(normalization.centers(), &mut self.selected_centers),
+            take_parameter(normalization.scales(), &mut self.selected_scales),
+        );
+        let count = active.len();
+        let result = selected.weighted_column_sums_and_squared_norms_with_workspace(
+            &self.weights,
+            &mut self.weighted_sums[..count],
+            &mut self.curvatures[..count],
+            &mut self.column_workspace,
+        );
+        let (_, normalization) = selected.into_parts();
+        let (_, centers, scales) = normalization.into_parts();
+        if let Some(centers) = centers {
+            self.selected_centers = centers;
+        }
+        if let Some(scales) = scales {
+            self.selected_scales = scales;
+        }
+        result?;
+
+        // The indices increase, so moving to original indexing in reverse
+        // leaves every yet-to-be-copied entry in the compact prefix intact.
+        for (local, &j) in active.iter().enumerate().rev() {
+            self.weighted_sums[j] = self.weighted_sums[local];
+            self.curvatures[j] = self.curvatures[local];
+        }
+        Ok(())
     }
 
     fn quadratic<M, D, P, E, O>(
@@ -383,23 +430,22 @@ impl Workspace {
             *weight = weight.max(floor);
         }
         let weight_sum = finite(self.weights.iter().sum(), "summing IRLS weights", iteration)?;
-        matrix
-            .weighted_column_sums_and_squared_norms_with_workspace(
-                &self.weights,
-                &mut self.weighted_sums,
-                &mut self.curvatures,
-                &mut self.column_workspace,
-            )
+        self.summarize_columns(matrix)
             .map_err(|source| FitError::Backend {
                 operation: "computing weighted column summaries",
                 source,
             })?;
-        for (&curvature, &sum) in self.curvatures.iter().zip(&self.weighted_sums) {
+        for &j in &self.working.active {
+            let curvature = self.curvatures[j];
             finite(curvature, "computing weighted column curvature", iteration)?;
             if curvature < 0.0 {
                 return Err(invalid("weighted column curvature must be nonnegative"));
             }
-            finite(sum, "computing weighted column sums", iteration)?;
+            finite(
+                self.weighted_sums[j],
+                "computing weighted column sums",
+                iteration,
+            )?;
         }
         self.inner.copy_from_slice(&self.coefficients);
         let mut intercept = self.intercept;
@@ -412,17 +458,8 @@ impl Workspace {
             iteration,
         )?;
         self.residual.offset = 0.0;
-        self.working.begin_model(&self.inner);
-        let mut maximum = self.check_quadratic(matrix, penalty, iteration, true)?;
-        if datafit.fits_intercept() {
-            maximum = maximum.max(self.residual.sum.abs());
-        }
-        self.working.select(&self.inner, &[], false, false, target);
-        let mut inner_target = target.max(0.1 * maximum);
-        let mut moved = false;
-        let mut since_full = 0;
         for sweep in 1..=options.max_inner_iterations {
-            since_full += 1;
+            let mut moved = false;
             for &j in &self.working.active {
                 self.working.diagnostics.feature_visits += 1;
                 // Positive row weights make a zero norm a logically zero
@@ -487,27 +524,14 @@ impl Workspace {
                     );
                 }
             }
-            self.working.record(&self.inner);
-            let disabled = self.working.diagnostics.policy == WorkingSetPolicy::Disabled;
-            let local = if disabled {
-                f64::INFINITY
-            } else {
-                let mut local = self.check_quadratic(matrix, penalty, iteration, false)?;
-                if datafit.fits_intercept() {
-                    local =
-                        local.max((self.residual.sum + self.residual.offset * weight_sum).abs());
-                }
-                local
-            };
-            let discover =
-                sweep == 1 && self.working.diagnostics.policy == WorkingSetPolicy::EverActive;
-            if local <= inner_target
-                || !moved
-                || since_full == 10
-                || disabled
-                || discover
-                || sweep == options.max_inner_iterations
-            {
+            let violation = self.check_quadratic(
+                matrix,
+                penalty,
+                iteration,
+                datafit.fits_intercept(),
+                weight_sum,
+            )?;
+            if violation <= target || !moved || sweep == options.max_inner_iterations {
                 // Only a reconstructed model can accept a quadratic solution.
                 predictor(
                     matrix,
@@ -534,23 +558,16 @@ impl Workspace {
                     iteration,
                 )?;
                 self.residual.offset = 0.0;
-                let mut violation = self.check_quadratic(matrix, penalty, iteration, true)?;
-                if datafit.fits_intercept() {
-                    violation = violation.max(self.residual.sum.abs());
-                }
-                self.working.select(
-                    &self.inner,
-                    &[],
-                    local <= inner_target || !moved,
-                    !moved,
-                    target,
-                );
-                if violation <= target {
+                let violation = self.check_quadratic(
+                    matrix,
+                    penalty,
+                    iteration,
+                    datafit.fits_intercept(),
+                    weight_sum,
+                )?;
+                if violation <= target || !moved {
                     return Ok((intercept, sweep));
                 }
-                inner_target = target.max(0.1 * violation);
-                since_full = 0;
-                moved = false;
             }
         }
         Ok((intercept, options.max_inner_iterations))
@@ -561,17 +578,19 @@ impl Workspace {
         matrix: &LazyMatrix<M>,
         penalty: &P,
         iteration: usize,
-        full: bool,
+        fit_intercept: bool,
+        weight_sum: f64,
     ) -> Result<f64, FitError<E>>
     where
         M: RawColumns<f64>,
         P: CoordinatePenalty,
     {
-        let mut maximum: f64 = 0.0;
-        for j in 0..self.inner.len() {
-            if !full && !self.working.selected[j] {
-                continue;
-            }
+        let mut maximum = if fit_intercept {
+            (self.residual.sum + self.residual.offset * weight_sum).abs()
+        } else {
+            0.0
+        };
+        for &j in &self.working.active {
             let gradient = if self.curvatures[j] == 0.0 {
                 0.0
             } else {
@@ -580,15 +599,40 @@ impl Workspace {
                     .dot(matrix, j, self.weighted_sums[j], iteration)?
             };
             let violation = checked_violation(penalty, j, self.inner[j], gradient, iteration)?;
-            self.working.scores[j] = violation;
             maximum = maximum.max(violation);
         }
-        if full {
-            self.working.diagnostics.full_checks += 1;
-        } else {
-            self.working.diagnostics.restricted_checks += 1;
-        }
+        self.working.diagnostics.restricted_checks += 1;
         Ok(maximum)
+    }
+}
+
+struct SelectedRawColumns<'a, M> {
+    data: &'a M,
+    active: &'a [usize],
+}
+
+impl<M: MatrixShape> MatrixShape for SelectedRawColumns<'_, M> {
+    fn nrows(&self) -> usize {
+        self.data.nrows()
+    }
+
+    fn ncols(&self) -> usize {
+        self.active.len()
+    }
+}
+
+impl<M: MatrixErrorType> MatrixErrorType for SelectedRawColumns<'_, M> {
+    type Error = M::Error;
+}
+
+impl<M: RawColumns<f64>> RawColumns<f64> for SelectedRawColumns<'_, M> {
+    type Column<'a>
+        = M::Column<'a>
+    where
+        Self: 'a;
+
+    fn raw_column(&self, j: usize) -> Self::Column<'_> {
+        self.data.raw_column(self.active[j])
     }
 }
 
@@ -711,7 +755,7 @@ pub(crate) fn predictor<M: RawColumns<f64>, E>(
 pub(crate) fn iterate<M, D, P>(
     matrix: &LazyMatrix<M>,
     datafit: &D,
-    penalty: &P,
+    path_point: PathPoint<'_, P>,
     options: &Irls,
     work: &mut Workspace,
 ) -> Result<Solution, FitError<M::Error>>
@@ -720,13 +764,13 @@ where
     D: QuadraticModelDatafit,
     P: CoordinatePenalty,
 {
-    iterate_observed(matrix, datafit, penalty, options, work, &mut NoObserver)
+    iterate_observed(matrix, datafit, path_point, options, work, &mut NoObserver)
 }
 
 pub(crate) fn iterate_observed<M, D, P, T>(
     matrix: &LazyMatrix<M>,
     datafit: &D,
-    penalty: &P,
+    path_point: PathPoint<'_, P>,
     options: &Irls,
     work: &mut Workspace,
     observer: &mut T,
@@ -738,13 +782,17 @@ where
     P: CoordinatePenalty,
 {
     let threshold = options.validate()?;
-    work.working
-        .begin(options.working_set_policy, work.path, &work.coefficients);
+    let penalty = path_point.penalty;
+    work.working.begin(
+        options.working_set_policy,
+        path_point.on_path,
+        &work.coefficients,
+    );
     penalty
         .validate_input(&work.coefficients)
         .map_err(|e| FitError::from_component(e, 0))?;
-    let mut iterations = 0;
-    let mut coordinate_sweeps = 0;
+    work.strong
+        .begin(&path_point, work.working.diagnostics.policy, &work.gradient);
     notify(
         observer,
         &work.coefficients,
@@ -752,43 +800,213 @@ where
         0,
         StepKind::Initial,
     );
-    loop {
-        let (objective, violation) = work.evaluate(matrix, datafit, penalty, iterations)?;
-        if violation <= threshold || iterations == options.max_iterations {
-            work.working
-                .select(&work.coefficients, &[], false, false, threshold);
-            notify(
-                observer,
-                &work.coefficients,
-                work.intercept,
-                iterations,
-                StepKind::Final(if violation <= threshold {
-                    Termination::Converged
-                } else {
-                    Termination::IterationLimit
-                }),
-            );
-            return Ok(Solution {
-                coefficients: work.coefficients.clone(),
-                intercept: work.intercept,
-                iterations,
-                coordinate_sweeps,
-                working_set: work.working.diagnostics.clone(),
-                objective,
-                kkt_violation: violation,
-                threshold,
-                termination: if violation <= threshold {
-                    Termination::Converged
-                } else {
-                    Termination::IterationLimit
-                },
-            });
+    let mut kernel = IrlsKernel {
+        matrix,
+        datafit,
+        penalty,
+        options,
+        work,
+        observer,
+        threshold,
+        current: None,
+        violation: 0.0,
+        outer_steps: 0,
+        coordinate_sweeps: 0,
+    };
+    let outcome = point::solve(
+        &mut kernel,
+        Limits {
+            iterations: options.max_iterations,
+            tolerance: threshold,
+            stationarity: threshold,
+        },
+    )?;
+    let coordinate_sweeps = kernel.coordinate_sweeps;
+    let outer_steps = kernel.outer_steps;
+    notify(
+        observer,
+        &work.coefficients,
+        work.intercept,
+        outcome.iteration,
+        StepKind::Final(outcome.termination),
+    );
+    Ok(Solution {
+        coefficients: work.coefficients.clone(),
+        intercept: work.intercept,
+        iterations: outer_steps,
+        coordinate_sweeps,
+        working_set: work.working.diagnostics.clone(),
+        objective: outcome.check.diagnostics,
+        kkt_violation: outcome.check.value,
+        threshold,
+        termination: outcome.termination,
+    })
+}
+
+struct IrlsKernel<'a, M, D, P, T: ?Sized> {
+    matrix: &'a LazyMatrix<M>,
+    datafit: &'a D,
+    penalty: &'a P,
+    options: &'a Irls,
+    work: &'a mut Workspace,
+    observer: &'a mut T,
+    threshold: f64,
+    current: Option<(f64, f64)>,
+    violation: f64,
+    outer_steps: usize,
+    coordinate_sweeps: usize,
+}
+
+impl<M, D, P, T> IrlsKernel<'_, M, D, P, T>
+where
+    M: RawColumns<f64> + MatrixErrorType,
+    D: QuadraticModelDatafit,
+    P: CoordinatePenalty,
+    T: SolverObserver + ?Sized,
+{
+    fn prepare(&mut self, iteration: usize) -> Result<(f64, f64), FitError<M::Error>> {
+        if let Some(current) = self.current {
+            return Ok(current);
         }
-        let next = iterations + 1;
-        let target = 0.1 * violation.max(threshold);
+        let current =
+            self.work
+                .prepare_iterate(self.matrix, self.datafit, self.penalty, iteration)?;
+        self.current = Some(current);
+        Ok(current)
+    }
+
+    fn check(
+        &mut self,
+        scope: CheckScope,
+        iteration: usize,
+    ) -> Result<Check<f64>, FitError<M::Error>> {
+        let (objective, sum) = self.prepare(iteration)?;
+        let work = &mut *self.work;
+        let mut violation = if self.datafit.fits_intercept() {
+            sum.abs()
+        } else {
+            0.0
+        };
+        let indices = match scope {
+            CheckScope::Full => None,
+            CheckScope::Working => Some(&work.working.active),
+            CheckScope::Strong => Some(&work.strong.active),
+        };
+        let count = indices.map_or(work.coefficients.len(), Vec::len);
+        for index in 0..count {
+            let j = indices.map_or(index, |indices| indices[index]);
+            let gradient = finite(
+                self.matrix.column(j).dot_with_sum(&work.derivative, sum),
+                "computing the coefficient gradient",
+                iteration,
+            )?;
+            work.gradient[j] = gradient;
+            let score =
+                checked_violation(self.penalty, j, work.coefficients[j], gradient, iteration)?;
+            work.working.scores[j] = score;
+            violation = violation.max(score);
+        }
+        match scope {
+            CheckScope::Full => work.working.diagnostics.full_checks += 1,
+            CheckScope::Working | CheckScope::Strong => {
+                work.working.diagnostics.restricted_checks += 1
+            }
+        }
+        self.violation = violation;
+        Ok(Check {
+            value: violation,
+            stationarity: violation,
+            diagnostics: objective,
+        })
+    }
+}
+
+enum CheckScope {
+    Full,
+    Working,
+    Strong,
+}
+
+impl<M, D, P, T> Kernel for IrlsKernel<'_, M, D, P, T>
+where
+    M: RawColumns<f64> + MatrixErrorType,
+    D: QuadraticModelDatafit,
+    P: CoordinatePenalty,
+    T: SolverObserver + ?Sized,
+{
+    type Error = FitError<M::Error>;
+    type Diagnostics = f64;
+
+    fn full_check_due(&self, _iteration: usize, _moved: bool) -> bool {
+        self.work.working.active.len() == self.work.coefficients.len()
+    }
+
+    fn check_full(&mut self, iteration: usize) -> Result<Check<f64>, Self::Error> {
+        self.check(CheckScope::Full, iteration)
+    }
+
+    fn update_set(
+        &mut self,
+        _check: &Check<f64>,
+        context: CheckContext,
+    ) -> Result<bool, Self::Error> {
+        let work = &mut *self.work;
+        work.working.select_after_check(
+            &work.coefficients,
+            &[],
+            &work.strong,
+            CheckContext {
+                expand: context.iteration > 0,
+                ..context
+            },
+            self.threshold,
+        );
+        Ok(false)
+    }
+
+    fn check_working(
+        &mut self,
+        iteration: usize,
+        _moved: bool,
+    ) -> Result<Option<f64>, Self::Error> {
+        if self.work.working.active.len() == self.work.coefficients.len() {
+            return Ok(None);
+        }
+        self.check(CheckScope::Working, iteration)
+            .map(|check| Some(check.value))
+    }
+
+    fn expand_strong(&mut self, iteration: usize) -> Result<Option<f64>, Self::Error> {
+        if !self.work.strong.prepare_additions(
+            &self.work.working,
+            &[],
+            self.work.coefficients.len(),
+        ) {
+            return Ok(None);
+        }
+        let local = self.violation;
+        let check = self.check(CheckScope::Strong, iteration)?;
+        self.violation = local.max(check.value);
+        Ok(self
+            .work
+            .working
+            .add_violations(&self.work.strong.active, self.threshold)
+            .then_some(self.violation))
+    }
+
+    fn advance(&mut self, iteration: usize) -> Result<bool, Self::Error> {
+        let (objective, _) = self.prepare(iteration)?;
+        let work = &mut *self.work;
+        let matrix = self.matrix;
+        let datafit = self.datafit;
+        let penalty = self.penalty;
+        let options = self.options;
+        let observer = &mut *self.observer;
+        let next = iteration + 1;
+        let target = 0.1 * self.violation.max(self.threshold);
         let (inner_intercept, sweeps) =
             work.quadratic(matrix, datafit, penalty, options, (target, next), observer)?;
-        coordinate_sweeps += sweeps;
+        self.coordinate_sweeps += sweeps;
         let intercept_delta = inner_intercept - work.intercept;
         predictor(
             matrix,
@@ -814,6 +1032,9 @@ where
             next,
         )?;
         if inner_intercept == work.intercept && work.inner == work.coefficients {
+            if work.working.active.len() < work.coefficients.len() {
+                return Ok(false);
+            }
             return Err(FitError::LineSearchFailure {
                 iteration: next,
                 step: 0.0,
@@ -885,13 +1106,15 @@ where
             });
         }
         work.working.record(&work.coefficients);
-        iterations = next;
+        self.outer_steps += 1;
+        self.current = None;
         notify(
             observer,
             &work.coefficients,
             work.intercept,
-            iterations,
+            next,
             StepKind::Irls,
         );
+        Ok(true)
     }
 }

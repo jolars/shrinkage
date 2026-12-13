@@ -121,8 +121,9 @@ pub use path::{
 };
 pub use penalty::{
     AxisPenalty, ChainFusedLasso, ClusteredLasso, CoordinatePenalty, DisjointGroups, ElasticNet,
-    GraphFusedLasso, GroupLasso, GroupLinf, HypergraphTotalVariation, L1, Masked, Penalty,
-    PenaltyAxis, ProximalPenalty, RestrictedProximalPenalty, Ridge, Scaled, Slope, UncoveredPolicy,
+    FixedZeroPenalty, GraphFusedLasso, GroupLasso, GroupLinf, HypergraphTotalVariation, L1, Masked,
+    Penalty, PenaltyAxis, ProximalPenalty, RestrictedProximalPenalty, Ridge, Scaled, Slope,
+    UncoveredPolicy,
 };
 pub use problem::{
     MatrixDesign, Problem, RuntimeDesign, RuntimeMultivariateProblem, RuntimePathProblem,
@@ -133,8 +134,8 @@ pub use screening::{
 };
 pub use solver::{
     CoordinateDescent, HybridCoordinateDescent, HybridStep, InitialPoint, Irls, ObservedSolver,
-    ProximalDesign, ProximalGradient, ProximalVector, Solver, SolverObserver, SolverStep, StepKind,
-    StoppingCriterion, WorkingSetDiagnostics, WorkingSetPolicy,
+    ProximalDesign, ProximalGradient, ProximalVector, SelectedColumns, Solver, SolverObserver,
+    SolverStep, StepKind, StoppingCriterion, WorkingSetDiagnostics, WorkingSetPolicy,
 };
 
 /// Matrix capabilities, borrowed columns, and lazy normalization.

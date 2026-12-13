@@ -376,7 +376,7 @@ fn screening_and_working_sets_reactivate_features_at_new_strengths() {
             let datafit = $datafit;
             let base = $base;
             let points = || {
-                [1.0, 0.001, 1.0, 0.0]
+                [4.0, 0.001, 1.0, 0.0]
                     .map(|lambda| base.at_strength(lambda).unwrap())
                     .to_vec()
             };
@@ -425,7 +425,9 @@ fn screening_and_working_sets_reactivate_features_at_new_strengths() {
                     if screening && policy == WorkingSetPolicy::Disabled {
                         assert!(
                             path.fits()[0].screening_diagnostics().screened_features > 0,
-                            "{policy:?}: {:?}",
+                            "{} with {} and {policy:?}: {:?}",
+                            stringify!($datafit),
+                            stringify!($base),
                             path.fits()[0].screening_diagnostics()
                         );
                     }
