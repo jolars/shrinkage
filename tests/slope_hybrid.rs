@@ -8,7 +8,7 @@ use serde_json::Value;
 use shrinkage::{
     ChainFusedLasso, ClusteredLasso, FitError, Gaussian, HybridCoordinateDescent, HybridStep,
     MatrixDesign, Normalization, Problem, ProximalGradient, RuntimeProblem, Slope,
-    StoppingCriterion, Termination,
+    StoppingCriterion, Termination, WorkingSetPolicy,
 };
 
 fn close(actual: f64, expected: f64, tolerance: f64) {
@@ -380,6 +380,85 @@ fn empty_features_zero_design_and_single_feature_limits() {
         .unwrap();
         close(fit.coefficients()[0], -(2.0_f64 - weight).max(0.0), 1e-12);
     }
+}
+
+#[test]
+fn restricted_checks_trigger_full_verification_and_reactivate_predictors() {
+    let rows = [
+        vec![1.0, 0.0, 0.0],
+        vec![0.0, 1.0, 0.0],
+        vec![0.0, 0.0, 1.0],
+    ];
+    let x = Matrix::from_rows(&rows.iter().map(Vec::as_slice).collect::<Vec<_>>());
+    let y = [3.0, 2.0, 1.0];
+    let penalty = Slope::new(vec![0.1, 0.08, 0.05]);
+    let fit = Problem::new(&x, Gaussian::new(&y).fit_intercept(false), penalty.clone())
+        .normalize(Normalization::None)
+        .fit_with(
+            &HybridCoordinateDescent::<Vec<f64>>::new()
+                .screening(false)
+                .working_set_policy(WorkingSetPolicy::Adaptive {
+                    initial_size: 1,
+                    prune: false,
+                })
+                .step_policy(HybridStep::FixedBound)
+                .cluster_sweeps(1)
+                .check_every(1)
+                .tolerance(1e-10),
+        )
+        .unwrap();
+    assert_eq!(fit.termination(), Termination::Converged);
+    for (&actual, expected) in fit.coefficients().iter().zip([2.7, 1.76, 0.85]) {
+        close(actual, expected, 1e-10);
+    }
+    let work = fit.working_set_diagnostics();
+    assert!(work.restricted_checks > 0);
+    assert!(work.reactivations > 0);
+    assert!(work.full_checks < fit.iterations() + 1);
+    close(
+        fit.stopping_value(),
+        mapping(
+            &rows,
+            &y,
+            fit.coefficients(),
+            0.0,
+            false,
+            &penalty,
+            fit.step_size(),
+        ),
+        1e-12,
+    );
+}
+
+#[test]
+fn safe_screening_runs_less_often_and_certifies_the_returned_fit() {
+    let x = Matrix::from_rows(&[
+        &[1.0, 2.0, -1.0],
+        &[2.0, -1.0, 0.0],
+        &[3.0, 4.0, 1.0],
+        &[-2.0, 1.0, 2.0],
+        &[1.0, 0.0, 0.0],
+    ]);
+    let fit = Problem::new(
+        &x,
+        Gaussian::new(&[3.0, -1.0, 4.0, 0.0, 2.0]),
+        Slope::new(vec![0.3, 0.1, 0.05]),
+    )
+    .normalize(Normalization::None)
+    .fit_with(
+        &HybridCoordinateDescent::<Vec<f64>>::new()
+            .working_sets(false)
+            .step_policy(HybridStep::FixedBound)
+            .check_every(1)
+            .max_iterations(5)
+            .tolerance(1e-30),
+    )
+    .unwrap();
+    assert_eq!(fit.termination(), Termination::IterationLimit);
+    assert_eq!(fit.diagnostic_checks(), 6);
+    assert_eq!(fit.screening_diagnostics().certificate_passes, 4);
+    let gap = fit.duality_gap().unwrap();
+    close(gap, fit.objective() - fit.dual_objective().unwrap(), 1e-10);
 }
 
 #[test]

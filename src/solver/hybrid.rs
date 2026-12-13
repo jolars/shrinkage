@@ -37,6 +37,8 @@ use crate::{
 /// A convex penalty supporting exact scalar updates along reduced-coordinate directions.
 trait ReducedCoordinatePenalty: crate::GapSafePenalty + Sized {
     type State: Partition<Self>;
+
+    const RESTRICTED_CHECKS_FIRST: bool = false;
 }
 
 trait Partition<P>: Sized {
@@ -114,6 +116,8 @@ impl ReducedCoordinatePenalty for HypergraphTotalVariation {
 
 impl ReducedCoordinatePenalty for Slope {
     type State = slope::State;
+
+    const RESTRICTED_CHECKS_FIRST: bool = true;
 }
 
 /// Curvature policy for [`HybridCoordinateDescent`]'s proximal-gradient transitions.
@@ -267,6 +271,9 @@ impl<V> HybridCoordinateDescent<V> {
     }
 
     /// Check every positive number of iterations, also initially and at budget.
+    /// Gaussian SLOPE uses the interval for restricted checks when features are
+    /// excluded. It checks the full mapping when the restricted mapping
+    /// reaches its target, when updates stall, or after four intervals.
     pub fn check_every(mut self, count: usize) -> Self {
         self.check_every = count;
         self
@@ -888,11 +895,21 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
         curvature: f64,
         iteration: usize,
     ) -> Result<(f64, f64), FitError<O::Error>> {
-        self.diagnostics_selected(design, datafit, penalty, curvature, iteration, true)
+        let mapping =
+            self.mapping_selected(design, datafit, penalty, curvature, iteration, true)?;
+        let objective = finite(
+            self.loss
+                + penalty
+                    .value(&self.coefficients)
+                    .map_err(|e| FitError::from_component(e, iteration))?,
+            "computing the hybrid objective",
+            iteration,
+        )?;
+        Ok((objective, mapping))
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn diagnostics_selected<'a, O: ProximalDesign>(
+    fn mapping_selected<'a, O: ProximalDesign>(
         &mut self,
         design: &mut O,
         datafit: impl Into<Model<'a>>,
@@ -900,7 +917,7 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
         curvature: f64,
         iteration: usize,
         complete: bool,
-    ) -> Result<(f64, f64), FitError<O::Error>> {
+    ) -> Result<f64, FitError<O::Error>> {
         let datafit = datafit.into();
         let selection = if !complete {
             Selection::Working
@@ -931,29 +948,14 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
             if complete {
                 self.working.scores[j] = score;
             }
-            mapping = mapping.max(
-                finite(
-                    (current - candidate) * curvature,
-                    "computing the full hybrid mapping",
-                    iteration,
-                )?
-                .abs(),
-            );
+            mapping = mapping.max(score);
         }
-        let objective = finite(
-            self.loss
-                + penalty
-                    .value(&self.coefficients)
-                    .map_err(|e| FitError::from_component(e, iteration))?,
-            "computing the hybrid objective",
-            iteration,
-        )?;
         if complete {
             self.working.diagnostics.full_checks += 1;
         } else {
             self.working.diagnostics.restricted_checks += 1;
         }
-        Ok((objective, mapping))
+        Ok(mapping)
     }
 }
 
@@ -1056,6 +1058,12 @@ where
     let mut restricted_done = false;
     let mut moved = false;
     let mut target = threshold;
+    let restricted_checks_first =
+        P::RESTRICTED_CHECKS_FIRST && matches!(datafit, Model::Gaussian(_));
+    let full_check_interval = options.check_every.saturating_mul(4);
+    let mut last_full_check = 0;
+    let mut next_screening = 0;
+    let mut screening_interval = options.check_every;
     notify(
         observer,
         &work.coefficients,
@@ -1064,16 +1072,23 @@ where
         StepKind::Initial,
     );
     for iteration in 0..=options.max_iterations {
-        if request_check
-            || iteration % options.check_every == 0
-            || iteration == options.max_iterations
-        {
+        let full_check_due =
+            if restricted_checks_first && work.working.active.len() < work.coefficients.len() {
+                iteration - last_full_check >= full_check_interval
+            } else {
+                iteration % options.check_every == 0
+            };
+        if request_check || full_check_due || iteration == options.max_iterations {
             let (objective, mapping) =
                 work.diagnostics(design, datafit, penalty, curvature, iteration)?;
             diagnostic_checks += 1;
+            last_full_check = iteration;
+            let finished = mapping <= threshold || iteration == options.max_iterations;
             if let Model::Gaussian(original) = datafit {
                 if options.screening
-                    && work.screening.check(
+                    && (!restricted_checks_first || iteration >= next_screening || finished)
+                {
+                    if work.screening.check(
                         design,
                         &original,
                         penalty,
@@ -1081,15 +1096,19 @@ where
                         &work.product,
                         objective,
                         iteration,
-                        mapping > threshold && iteration < options.max_iterations,
-                    )?
-                {
-                    work.state.set_screened(&work.screening.zeroed);
-                    work.pending.set_screened(&work.screening.zeroed);
-                    since_pg = options.cluster_sweeps;
+                        !finished,
+                    )? {
+                        work.state.set_screened(&work.screening.zeroed);
+                        work.pending.set_screened(&work.screening.zeroed);
+                        since_pg = options.cluster_sweeps;
+                    }
+                    // Reuse a full check for screening, with increasing time
+                    // between passes. Always certify the returned iterate.
+                    next_screening = iteration.saturating_add(screening_interval);
+                    screening_interval = screening_interval.saturating_mul(2);
                 }
             }
-            if mapping <= threshold || iteration == options.max_iterations {
+            if finished {
                 work.working.select(
                     &work.coefficients,
                     &work.screening.zeroed,
@@ -1276,15 +1295,17 @@ where
         }
         moved |= moved_step;
         work.working.record(&work.coefficients);
-        if work.working.active.len() < work.screening.active.len() {
-            let (_, local) = work.diagnostics_selected(
-                design,
-                datafit,
-                penalty,
-                curvature,
-                iteration + 1,
-                false,
-            )?;
+        let restricted = work.working.active.len()
+            < if restricted_checks_first {
+                work.coefficients.len()
+            } else {
+                work.screening.active.len()
+            };
+        let restricted_check_due =
+            !restricted_checks_first || (iteration + 1) % options.check_every == 0 || !moved_step;
+        if restricted && restricted_check_due {
+            let local =
+                work.mapping_selected(design, datafit, penalty, curvature, iteration + 1, false)?;
             restricted_done = local <= target;
             request_check = restricted_done || !moved;
         } else {

@@ -715,11 +715,12 @@ argument does not promise finite identification, a runtime advantage, or a rate.
 **Stopping, storage, and interfaces.** Convergence requires the infinity norm of
 the full PG mapping, maximized with the absolute free-intercept derivative, at
 the returned coefficients. Its default absolute tolerance is `1e-6`. Check
-initially, every ten iterations by default, and at the iteration budget. One
-iteration is one committed PG transition or complete sweep; the default budget
-is 10,000. Checks use freshly computed residuals in separate scratch and neither
-commit diagnostic candidates nor change the schedule, maintained CD residual, or
-accepted curvature. Unchanged sweeps never establish convergence.
+initially, at the iteration budget, and on the solver's check schedule. The
+default interval is ten iterations. One iteration is one committed PG transition
+or complete sweep. The default budget is 10,000. Checks use freshly computed
+residuals in separate scratch. They leave the coefficients, maintained CD
+residual, and accepted curvature intact. A full check can change the working
+set. Unchanged sweeps never establish convergence.
 
 `HybridFit` reports the final objective, mapping and threshold, step policy,
 step size, termination reason, cluster labels and values, PG steps, coordinate
@@ -1073,6 +1074,18 @@ additional membership sorting, label maintenance, and curvature recomputation
 when blocks merge. Gaussian updates of sparse aggregates use the residual offset
 described for clustered lasso. Full PG rebuilds on dense input take
 `O(np + p log p)` time.
+
+**Gaussian SLOPE checks.** When the working set excludes predictors, scheduled
+checks compute the restricted PG mapping and sort only eligible features.
+Reaching the restricted target or stalling triggers a full mapping check. A full
+check also runs after four intervals to limit time spent on a poor working set.
+The full mapping determines convergence and supplies scores to bring excluded
+predictors back into the working set.
+
+Gap Safe screening can reuse an initial or intermediate full check. The minimum
+time between screening passes starts at one check interval and doubles after
+each pass. The solver recomputes the original-problem certificate at the
+returned coefficients when screening is enabled.
 
 Tests compare scalar updates with independent signed-interval enumeration and
 complete sweeps with rebuilding each restricted problem. Committed top-k

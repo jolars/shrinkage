@@ -128,9 +128,13 @@ impl Slope {
 }
 
 impl Workspace {
-    fn sort(&mut self, input: &[f64]) {
+    fn sort(&mut self, input: &[f64], zeroed: Option<&[bool]>) {
         self.order.clear();
-        self.order.extend(0..input.len());
+        if let Some(mask) = zeroed {
+            self.order.extend((0..input.len()).filter(|&j| !mask[j]));
+        } else {
+            self.order.extend(0..input.len());
+        }
         self.order
             .sort_unstable_by(|&a, &b| input[b].abs().total_cmp(&input[a].abs()).then(a.cmp(&b)));
     }
@@ -142,7 +146,7 @@ impl Penalty for Slope {
     fn value(&self, coefficients: &[f64]) -> Result<f64, FitError> {
         self.validate(coefficients)?;
         let mut scratch = self.scratch.borrow_mut();
-        scratch.sort(coefficients);
+        scratch.sort(coefficients, None);
         let value = scratch
             .order
             .iter()
@@ -198,10 +202,7 @@ impl Slope {
             ));
         }
         let mut scratch = self.scratch.borrow_mut();
-        scratch.sort(input);
-        if let Some(mask) = zeroed {
-            scratch.order.retain(|&index| !mask[index]);
-        }
+        scratch.sort(input, zeroed);
         output.fill(0.0);
         let Workspace { order, blocks, .. } = &mut *scratch;
         blocks.clear();
