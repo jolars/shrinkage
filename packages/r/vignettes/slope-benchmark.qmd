@@ -1,0 +1,97 @@
+---
+title: "SLOPE benchmarks"
+format: html
+engine: knitr
+execute:
+  echo: false
+vignette: >
+  %\VignetteIndexEntry{SLOPE benchmarks}
+  %\VignetteEngine{quarto::html}
+  %\VignetteEncoding{UTF-8}
+---
+
+We compared Shrinkage with the SLOPE R package on three Gaussian regression
+problems. Each package fit one model from scratch using its hybrid coordinate
+descent solver, an unpenalized intercept, and one thread.
+
+- **YearPredictionMSD** predicts a song's release year from 90 audio features.
+  We used the original training split. [UCI
+  dataset](https://archive.ics.uci.edu/dataset/203/yearpredictionmsd)
+- **Trim32** predicts expression of the Trim32 gene from other expression
+  measurements in rat eye tissue. [Scheetz et al.
+  (2006)](https://doi.org/10.1073/pnas.0602562103)
+- **E2006-TFIDF** predicts log stock return volatility from annual reports and
+  prior volatility. We used the original training split. [Kogan et al.
+  (2009)](https://aclanthology.org/N09-1031/) and [Ho and Lin
+  (2012)](https://www.jmlr.org/papers/v13/ho12a.html)
+
+```{r}
+#| label: fit-times
+
+results <- read.csv("slope-fit-times.csv")
+labels <- c(
+  year = "YearPredictionMSD",
+  trim32 = "Trim32",
+  e2006 = "E2006-TFIDF"
+)
+summary <- lapply(
+  split(results, factor(results$dataset, names(labels))),
+  function(rows) {
+    time <- function(method) {
+      values <- rows$seconds[rows$method == method & rows$reached]
+      if (length(values) == sum(rows$method == method)) {
+        sprintf("%.2f", median(values))
+      } else {
+        "—"
+      }
+    }
+    data.frame(
+      Dataset = labels[[rows$dataset[1L]]],
+      Rows = format(rows$n[1L], big.mark = ","),
+      Predictors = format(rows$p[1L], big.mark = ","),
+      Design = rows$layout[1L],
+      `Penalty (% of null threshold)` = 100 * rows$fraction[1L],
+      `Shrinkage (s)` = time("Shrinkage"),
+      `SLOPE (s)` = time("SLOPE"),
+      `Largest relative gap` = formatC(
+        max(rows$relative_gap),
+        digits = 2L,
+        format = "e"
+      ),
+      check.names = FALSE
+    )
+  }
+)
+knitr::kable(
+  do.call(rbind, unname(summary)),
+  align = "lrrlrrrr",
+  row.names = FALSE
+)
+```
+
+Times are medians of five fits after one warm-up per package and dataset. The
+timer includes the R fit call and solver setup. Dataset loading, preprocessing,
+coefficient extraction, and accuracy checks happen outside the timer.
+
+We centered and scaled the responses and dense predictors. For E2006-TFIDF, we
+dropped columns that were zero throughout the training split and divided each
+remaining column by its root mean square to preserve sparsity. Both packages
+received the same preprocessed inputs and the same Benjamini–Hochberg rank
+weights at $q = 0.1$. The table gives the weight multiplier as a percentage of
+the smallest multiplier that sets all predictor coefficients to zero.
+
+The objective uses mean squared error divided by two plus the sorted L1 penalty.
+We computed the primal objective and a feasible dual bound from the returned
+coefficients. To obtain the dual bound, we centered the residuals and scaled
+them down as needed so that every partial sum of the sorted absolute predictor
+correlations stayed within the corresponding sum of penalty weights. The
+relative gap divides the difference between the primal objective and dual bound
+by the objective of the intercept-only model. Each reported time met a relative
+gap target of $10^{-6}$.
+
+The runs used R 4.6.1 on an AMD Ryzen 7 8700G under Linux. Shrinkage 0.0.0.9000
+used Rust core 0.4.0, faer 0.24.4, and LazyMatrix 0.11.0. The comparison used
+SLOPE 2.2.0. Datamonger verified the datasets against registry 1.12.0. The
+vignette reads the saved measurements. The [benchmark
+harness](https://github.com/jolars/shrinkage/tree/main/benches/r-slope) gives
+the commands to reproduce them.

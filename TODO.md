@@ -521,17 +521,16 @@
 ### R package benchmarks
 
 Extend the [Gaussian lasso benchmark against glmnet](benches/r-glmnet/README.md)
-one penalty at a time. Start with single-threaded fits on dense,
-full-column-rank designs with a centered response, no intercept, and no
-standardization. Match the penalties on Shrinkage's average-loss scale and check
-the objective and optimality independently before comparing fit times. Include
-solver setup in the timing and record package versions.
+one penalty at a time. Start with single-threaded Gaussian fits. Match inputs,
+intercepts, preprocessing, and penalties. Check the objective and optimality
+independently before comparing fit times. Include solver setup in the timing and
+record package versions.
 
-- [ ] **SLOPE:** Compare with `SLOPE::SLOPE()` at one explicitly supplied
-  penalty using the same nonincreasing rank weights. Use the released R
-  package's hybrid solver. [SLOPE
-  reference](https://jolars.github.io/SLOPE/reference/SLOPE.html)
-- [ ] **Chain fused lasso:** Start with unit edge weights and compare with
+- [x] **SLOPE:** Compare with the released R package's hybrid solver at one
+  penalty on three Datamonger datasets. Record fits at matched accuracy in
+  the [Quarto vignette](packages/r/vignettes/slope-benchmark.qmd).
+- [ ] **Chain fused lasso:** Start with a dense, full-column-rank design, a
+  centered response, no intercept, and unit edge weights. Compare with
   `genlasso::fusedlasso1d()`. With positive fusion strength, set lambda to
   `n * fusion` and gamma to `l1 / fusion`. Verify that the path covers the
   requested lambda and include path computation in the fit time. Check
@@ -543,8 +542,8 @@ solver setup in the timing and record package versions.
 - [ ] **Clustered lasso:** Pass a complete graph incidence matrix to
   `genlasso::fusedlasso()` and use the same penalty conversion as for the
   chain. Each unordered pair contributes one absolute difference of signed
-  coefficients. Start with small designs because the number of edges grows
-  quadratically with the predictor count. [genlasso
+  coefficients. Start with small full-column-rank designs because the number
+  of edges grows quadratically with the predictor count. [genlasso
   reference](https://search.r-project.org/CRAN/refmans/genlasso/html/fusedlasso.html)
 - [ ] **Hypergraph total variation:** Expose the penalty in R, then compare with
   `CVXR` and Clarabel. Use lower and upper bounds on the coefficients in

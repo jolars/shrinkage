@@ -256,6 +256,9 @@ The [R benchmark harness](r-glmnet/README.md) compares Shrinkage and glmnet on
 Gaussian lasso. Use the smoke experiment to check an edited checkout, or run the
 vignette experiment to measure convergence at one lambda.
 
+The [SLOPE benchmark harness](r-slope/README.md) compares single Gaussian fits
+on three Datamonger datasets and records the measurements for the R vignette.
+
 ## Allocation and numerical checks
 
 Heap harnesses use DHAT separately from timing. For example:

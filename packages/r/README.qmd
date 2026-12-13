@@ -83,3 +83,6 @@ The [Benchmarks
 vignette](https://shrinkage.cc/packages/r/vignettes/benchmarks.html) compares
 Shrinkage and glmnet at one regularization strength. In R, open it with
 `vignette("benchmarks", package = "shrinkage")`.
+
+The SLOPE benchmark compares Shrinkage and the SLOPE R package on three real
+datasets. Open it with `vignette("slope-benchmark", package = "shrinkage")`.

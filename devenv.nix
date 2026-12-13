@@ -21,6 +21,7 @@ in
     pkgs.panache
     pkgs.taplo
     pkgs.nodejs
+    pkgs.quarto
     pkgs.wasm-bindgen-cli
     pkgs.ruff
     pkgs.cargo-flamegraph
