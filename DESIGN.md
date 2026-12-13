@@ -1500,6 +1500,8 @@ benchmark command uses five timed repetitions per configuration.
 `HybridCoordinateDescent` and `ProximalGradient` enable zero screening by
 default for Gaussian and binomial losses with `ClusteredLasso`,
 `ChainFusedLasso`, `GraphFusedLasso`, `HypergraphTotalVariation`, and `Slope`.
+`ProximalGradient` also supports `L1`. Gaussian lasso coordinate paths share the
+L1 zero test and use their cached residual correlations and full KKT checks.
 `.screening(false)` disables certificates and reductions. Optional
 `GapSafeDatafit`, `GapSafePenalty`, and `ScreeningDesign` capabilities preserve
 external components and runtime composition without additional solver bounds.

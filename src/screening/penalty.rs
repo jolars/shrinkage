@@ -2,7 +2,7 @@
 
 use super::GapSafePenalty;
 use crate::error::invalid;
-use crate::{ChainFusedLasso, ClusteredLasso, FitError, Penalty, Slope};
+use crate::{ChainFusedLasso, ClusteredLasso, FitError, L1, Penalty, ProximalPenalty, Slope};
 
 // Directed adjacent floats keep arithmetic bounds conservative on the MSRV,
 // which predates the standard library's next-up and next-down methods.
@@ -77,6 +77,75 @@ fn validate_mask(correlations: &[f64], errors: &[f64], zeroed: &[bool]) -> Resul
     Ok(())
 }
 
+fn below_l1_threshold(magnitude: f64, error: f64, threshold: f64) -> bool {
+    add_up(magnitude, error) < threshold
+}
+
+impl L1 {
+    pub(crate) fn certifies_zero(&self, magnitude: f64, error: f64) -> bool {
+        below_l1_threshold(magnitude, error, self.lambda())
+    }
+
+    fn dual_bound(&self, correlations: &[f64], errors: &[f64]) -> Result<f64, FitError> {
+        self.validate()?;
+        validate_bounds(correlations, errors)?;
+        Ok(correlations
+            .iter()
+            .zip(errors)
+            .map(|(&correlation, &error)| add_up(correlation.abs(), error))
+            .fold(0.0, f64::max))
+    }
+}
+
+impl GapSafePenalty for L1 {
+    fn has_sparsity(&self) -> bool {
+        self.lambda() > 0.0
+    }
+
+    fn dual_feasible(&self, correlations: &[f64], errors: &[f64]) -> Result<bool, FitError> {
+        Ok(self.dual_bound(correlations, errors)? <= self.lambda())
+    }
+
+    fn dual_scaling(&self, correlations: &[f64], errors: &[f64]) -> Result<Option<f64>, FitError> {
+        let bound = self.dual_bound(correlations, errors)?;
+        Ok(Some(ratio_up(bound, self.lambda()).max(1.0)))
+    }
+
+    fn screen_zeros(
+        &self,
+        correlations: &[f64],
+        errors: &[f64],
+        zeroed: &mut [bool],
+    ) -> Result<(), FitError> {
+        self.validate()?;
+        validate_mask(correlations, errors, zeroed)?;
+        for ((&correlation, &error), zero) in correlations.iter().zip(errors).zip(zeroed) {
+            *zero |= self.certifies_zero(correlation.abs(), error);
+        }
+        Ok(())
+    }
+
+    fn prox_zeroed(
+        &self,
+        input: &[f64],
+        zeroed: &[bool],
+        step: f64,
+        output: &mut [f64],
+    ) -> Result<(), FitError> {
+        if input.len() != zeroed.len() {
+            return Err(invalid("zero mask length must match the coefficients"));
+        }
+        // L1 is separable, so fixing coordinates leaves the other updates intact.
+        self.prox(input, step, output)?;
+        for (&zero, value) in zeroed.iter().zip(output) {
+            if zero {
+                *value = 0.0;
+            }
+        }
+        Ok(())
+    }
+}
+
 fn clustered_capacity(penalty: &ClusteredLasso, length: usize, count: usize) -> f64 {
     add_down(
         mul_down(penalty.l1(), count as f64),
@@ -138,7 +207,7 @@ impl GapSafePenalty for ClusteredLasso {
         // Every incident fusion subgradient has magnitude at most its strength.
         // This bound makes the L1 subgradient interior for any feasible split.
         for ((&g, &error), zero) in correlations.iter().zip(errors).zip(zeroed) {
-            *zero |= add_up(g.abs(), error) < threshold;
+            *zero |= below_l1_threshold(g.abs(), error, threshold);
         }
         Ok(())
     }
@@ -321,7 +390,6 @@ impl GapSafePenalty for Slope {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ProximalPenalty;
 
     fn close(actual: f64, expected: f64) {
         assert!(
@@ -333,6 +401,7 @@ mod tests {
     #[test]
     fn strict_boundaries_and_zero_strengths_preserve_existing_masks() {
         let penalties: Vec<Box<dyn GapSafePenalty>> = vec![
+            Box::new(L1::new(1.0)),
             Box::new(ClusteredLasso::new(1.0, 0.0)),
             Box::new(ChainFusedLasso::new(1.0, 0.0)),
             Box::new(Slope::new(vec![1.0; 3])),
@@ -352,6 +421,7 @@ mod tests {
             assert_eq!(boundary, [false; 3]);
         }
         let penalties: Vec<Box<dyn GapSafePenalty>> = vec![
+            Box::new(L1::new(0.0)),
             Box::new(ClusteredLasso::new(0.0, 3.0)),
             Box::new(ChainFusedLasso::new(0.0, 3.0)),
             Box::new(Slope::new(vec![0.0; 3])),
@@ -688,6 +758,7 @@ mod tests {
     #[test]
     fn restrictions_validate_all_coordinates_and_degenerate_masks() {
         let penalties: Vec<Box<dyn GapSafePenalty>> = vec![
+            Box::new(L1::new(0.3)),
             Box::new(ClusteredLasso::new(0.3, 0.7)),
             Box::new(ChainFusedLasso::new(0.3, 0.7)),
             Box::new(Slope::new(vec![3.0, 1.0])),

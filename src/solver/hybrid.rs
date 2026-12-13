@@ -28,7 +28,7 @@ use lazymatrix::{ColumnStats, MatTransposeVecInto, MatVecInto, MatrixShape, RawC
 
 use crate::error::{finite, invalid, unsupported};
 use crate::screening::ScreeningWorkspace;
-use crate::solver::proximal::{NativeDesign, Solution as ProximalSolution};
+use crate::solver::proximal::{NativeDesign, Solution as ProximalSolution, screened_prox};
 use crate::{
     BackendError, ChainFusedLasso, ClusteredLasso, DifferentiableDatafit, FitError, Gaussian,
     GraphFusedLasso, GroupLinf, HybridFit, HypergraphTotalVariation, Problem, ProximalDesign,
@@ -846,8 +846,13 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
             let exact = if working || matches!(selection, Selection::Strong) {
                 penalty.prox_zeroed(&self.input, zeroed, step, &mut self.candidate)
             } else if matches!(selection, Selection::Screened | Selection::Working) {
-                self.screening
-                    .prox(penalty, &self.input, step, &mut self.candidate)
+                screened_prox(
+                    penalty,
+                    &self.input,
+                    self.screening.zero_mask(),
+                    step,
+                    &mut self.candidate,
+                )
             } else {
                 penalty.prox(&self.input, step, &mut self.candidate)
             };

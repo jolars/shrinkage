@@ -11,7 +11,7 @@ use faer::{
     sparse::{SparseColMat, Triplet},
 };
 use shrinkage::{
-    Binomial, ChainFusedLasso, ClusteredLasso, Gaussian, HybridCoordinateDescent, HybridFit,
+    Binomial, ChainFusedLasso, ClusteredLasso, Gaussian, HybridCoordinateDescent, HybridFit, L1,
     Normalization, Problem, ProximalFit, ProximalGradient, ProximalPenalty, ScreeningDiagnostics,
     Slope, SmoothDatafit, Termination,
 };
@@ -234,43 +234,38 @@ fn main() {
         let regime = if sparse_solution { "sparse" } else { "weak" };
         let (dense, csc, gaussian, binomial) = dataset(n, p, sparse_solution);
         macro_rules! run {
-            ($loss_name:literal, $loss:expr, $strength:expr, $name:literal, $penalty:expr) => {{
+            ($loss_name:literal, $loss:expr, $strength:expr, $name:literal, $penalty:expr,
+             $($solver_name:literal => $solver:ident),+) => {{
                 let datafit = $loss;
                 let strength: f64 = $strength;
                 let penalty = ($penalty)(strength);
                 let problem =
                     Problem::new(&csc, datafit, penalty.clone()).normalize(Normalization::None);
-                let pg = ProximalGradient::<Col<f64>>::new()
-                    .tolerance(TOLERANCE)
-                    .max_iterations(100_000);
-                let hybrid = HybridCoordinateDescent::<Col<f64>>::new()
-                    .tolerance(TOLERANCE)
-                    .max_iterations(100_000);
-                let label = format!("{},{regime},{},pg,{n},{p}", $loss_name, $name);
-                measure(&label, &dense, &datafit, &penalty, repeats, |enabled| {
-                    problem.fit_with(&pg.clone().screening(enabled)).unwrap()
-                });
-                let label = format!("{},{regime},{},hybrid,{n},{p}", $loss_name, $name);
-                measure(&label, &dense, &datafit, &penalty, repeats, |enabled| {
-                    problem
-                        .fit_with(&hybrid.clone().screening(enabled))
-                        .unwrap()
-                });
+                $(
+                    let solver = $solver::<Col<f64>>::new()
+                        .tolerance(TOLERANCE)
+                        .max_iterations(100_000);
+                    let label = format!("{},{regime},{},{},{n},{p}", $loss_name, $name, $solver_name);
+                    measure(&label, &dense, &datafit, &penalty, repeats, |enabled| {
+                        problem.fit_with(&solver.clone().screening(enabled)).unwrap()
+                    });
+                )+
             }};
         }
         macro_rules! penalties {
             ($loss_name:literal, $loss:expr, $strength:expr) => {
+                run!($loss_name, $loss, $strength, "l1", L1::new, "pg" => ProximalGradient);
                 run!($loss_name, $loss, $strength, "clustered", |a| {
                     ClusteredLasso::new(a, a / (8.0 * p as f64))
-                });
+                }, "pg" => ProximalGradient, "hybrid" => HybridCoordinateDescent);
                 run!($loss_name, $loss, $strength, "chain", |a| {
                     ChainFusedLasso::new(a, a / 8.0)
-                });
+                }, "pg" => ProximalGradient, "hybrid" => HybridCoordinateDescent);
                 run!($loss_name, $loss, $strength, "slope", |a| Slope::new(
                     (0..p)
                         .map(|j| a * (1.0 + 0.2 * (p - j) as f64 / p as f64))
                         .collect()
-                ));
+                ), "pg" => ProximalGradient, "hybrid" => HybridCoordinateDescent);
             };
         }
         penalties!(

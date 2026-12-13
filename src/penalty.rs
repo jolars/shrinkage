@@ -300,6 +300,10 @@ impl Penalty for ElasticNet {
 }
 
 impl ProximalPenalty for L1 {
+    fn gap_safe(&self) -> Option<&dyn crate::GapSafePenalty> {
+        Some(self)
+    }
+
     fn prox(&self, input: &[f64], step: f64, output: &mut [f64]) -> Result<(), FitError> {
         ElasticNet::new(self.lambda, 0.0).prox(input, step, output)
     }

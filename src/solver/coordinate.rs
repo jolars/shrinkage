@@ -5,6 +5,7 @@ use lazymatrix::{LazyColumn, LazyMatrix, RawColumn, RawColumns};
 
 use super::{CoordinateDescent, StoppingCriterion};
 use crate::error::{NumericalFailure, finite};
+use crate::screening::gap_safe_radius;
 use crate::{Gaussian, L1, Termination};
 
 #[cfg(test)]
@@ -435,16 +436,14 @@ impl Workspace {
         let guard = 64.0
             * f64::EPSILON
             * (check.objective.abs() + check.dual_objective.abs() + self.reference_loss);
-        let radius = (2.0 * ((check.duality_gap + guard) / self.residual.base.len() as f64)).sqrt();
+        let radius = gap_safe_radius(check.duality_gap + guard, self.residual.base.len() as f64);
         for j in 0..self.coefficients.len() {
             let nonzero = self.coefficients[j] != 0.0;
             let bound =
                 self.dual_correlations[j].abs() + self.summaries[j].norm_squared.sqrt() * radius;
             let slack = 64.0 * f64::EPSILON * (bound.abs() + penalty.lambda);
-            self.screened[j] = options.screening
-                && penalty.lambda > 0.0
-                && !nonzero
-                && bound + slack < penalty.lambda;
+            self.screened[j] =
+                options.screening && !nonzero && penalty.certifies_zero(bound, slack);
             let violation = self.correlations[j].abs() > penalty.lambda;
             // Full KKT checks can restore a coordinate even when a screening
             // bound was too optimistic because of numerical rounding.

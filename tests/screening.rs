@@ -5,7 +5,7 @@ mod matrix;
 
 use matrix::Matrix;
 use shrinkage::{
-    Binomial, ChainFusedLasso, ClusteredLasso, Gaussian, MatrixDesign, Normalization, Problem,
+    Binomial, ChainFusedLasso, ClusteredLasso, Gaussian, L1, MatrixDesign, Normalization, Problem,
     ProximalFit, ProximalGradient, ProximalPenalty, RuntimeProblem, Slope, Termination,
 };
 
@@ -119,6 +119,7 @@ fn proximal_screening_matches_unscreened_gaussian_and_binomial() {
     let (rows, y, binary) = fixture();
     let matrix = Matrix::from_rows(&rows.iter().map(Vec::as_slice).collect::<Vec<_>>());
     let penalties: Vec<Box<dyn ProximalPenalty>> = vec![
+        Box::new(L1::new(0.2)),
         Box::new(ClusteredLasso::new(0.2, 0.01)),
         Box::new(ChainFusedLasso::new(0.1, 0.03).with_weights(vec![1.0, 0.0, 2.0, 0.5])),
         Box::new(Slope::new(vec![0.2, 0.15, 0.1, 0.05, 0.0])),
@@ -209,6 +210,7 @@ fn degenerate_strengths_use_valid_zero_certificates_without_restrictions() {
     let x = Matrix::from_rows(&[&[-1.0, -1.0], &[0.0, 0.0], &[1.0, 1.0]]);
     let y = [0.2, 0.5, 0.8];
     let penalties: Vec<Box<dyn ProximalPenalty>> = vec![
+        Box::new(L1::new(0.0)),
         Box::new(ClusteredLasso::new(0.0, 0.2)),
         Box::new(ChainFusedLasso::new(0.0, 0.2)),
         Box::new(Slope::new(vec![0.0; 2])),

@@ -6,6 +6,10 @@ mod penalty;
 use crate::error::finite;
 use crate::{FitError, ProximalDesign, ProximalPenalty, SmoothDatafit};
 
+pub(crate) fn gap_safe_radius(gap: f64, strong_concavity: f64) -> f64 {
+    (2.0 * (gap / strong_concavity)).sqrt()
+}
+
 /// Original-problem certificate on the observation scale.
 #[derive(Clone, Debug)]
 pub struct DualCertificate {
@@ -255,19 +259,12 @@ impl ScreeningWorkspace {
         design.transpose(input, output)
     }
 
-    pub(crate) fn prox<P: ProximalPenalty + ?Sized>(
-        &self,
-        penalty: &P,
-        input: &[f64],
-        step: f64,
-        output: &mut [f64],
-    ) -> Result<(), FitError> {
-        if self.diagnostics.screened_features > 0 {
-            if let Some(capability) = penalty.gap_safe() {
-                return capability.prox_zeroed(input, &self.zeroed, step, output);
-            }
+    pub(crate) fn zero_mask(&self) -> &[bool] {
+        if self.diagnostics.screened_features == 0 {
+            &[]
+        } else {
+            &self.zeroed
         }
-        penalty.prox(input, step, output)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -467,7 +464,7 @@ impl ScreeningWorkspace {
             iteration,
         )?;
         let radius = finite(
-            (2.0 * (gap / loss.strong_concavity())).sqrt(),
+            gap_safe_radius(gap, loss.strong_concavity()),
             "computing a Gap Safe radius",
             iteration,
         )?;

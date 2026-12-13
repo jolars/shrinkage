@@ -49,8 +49,8 @@ with `AxisPenalty` and response-major storage.
 ## Dynamic zero screening
 
 Gap Safe zero screening is enabled by default for Gaussian and binomial fits
-with clustered lasso, chain fused lasso, and SLOPE. Set `.screening(false)` to
-compare with an unscreened solve. Screening fixes only certified zeros and
+with L1, clustered lasso, chain fused lasso, and SLOPE. Set `.screening(false)`
+to compare with an unscreened solve. Screening fixes only certified zeros and
 preserves the complete penalty, including fusion edges touching removed zeros.
 Returned coefficients keep their original feature order and dimension.
 

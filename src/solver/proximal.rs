@@ -20,6 +20,21 @@ use crate::{
     Termination,
 };
 
+pub(super) fn screened_prox<P: ProximalPenalty + ?Sized>(
+    penalty: &P,
+    input: &[f64],
+    zeroed: &[bool],
+    step: f64,
+    output: &mut [f64],
+) -> Result<(), FitError> {
+    if !zeroed.is_empty() {
+        if let Some(capability) = penalty.gap_safe() {
+            return capability.prox_zeroed(input, zeroed, step, output);
+        }
+    }
+    penalty.prox(input, step, output)
+}
+
 /// Owned CPU storage for a backend's product vectors.
 ///
 /// Matrix products and normalization remain in LazyMatrix. This capability
@@ -533,9 +548,14 @@ where
                     &mut work.candidate,
                 );
             if !approximate {
-                work.screening
-                    .prox(penalty, &work.input, step, &mut work.candidate)
-                    .map_err(|error| FitError::from_component(error, iteration))?;
+                screened_prox(
+                    penalty,
+                    &work.input,
+                    work.screening.zero_mask(),
+                    step,
+                    &mut work.candidate,
+                )
+                .map_err(|error| FitError::from_component(error, iteration))?;
             }
             let candidate_intercept = finite(
                 intercept - step * intercept_gradient,
