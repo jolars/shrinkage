@@ -141,6 +141,28 @@ impl Workspace {
         }
     }
 
+    pub(crate) fn seed_ever_active(&mut self, screened: &[bool], seed: usize) -> bool {
+        debug_assert!(!self.initialized && self.diagnostics.policy == WorkingSetPolicy::EverActive);
+        for (j, selected) in self.selected.iter_mut().enumerate() {
+            *selected = !screened[j] && (self.history[j] || j == seed);
+        }
+        self.refresh_active()
+    }
+
+    pub(crate) fn add_violations(&mut self, candidates: &[usize], tolerance: f64) -> bool {
+        if !candidates
+            .iter()
+            .any(|&j| !self.selected[j] && self.scores[j] > tolerance)
+        {
+            return false;
+        }
+        self.zeroed.copy_from_slice(&self.selected);
+        for &j in candidates {
+            self.selected[j] |= self.scores[j] > tolerance;
+        }
+        self.refresh_active()
+    }
+
     /// Select from a fresh full score vector. Empty screening slices mean no screening.
     pub fn select(
         &mut self,
@@ -221,9 +243,13 @@ impl Workspace {
                 self.selected[j] = true;
             }
         }
+        self.refresh_active()
+    }
+
+    fn refresh_active(&mut self) -> bool {
         let mut changed = !self.initialized;
         self.active.clear();
-        for j in 0..coefficients.len() {
+        for j in 0..self.selected.len() {
             changed |= self.selected[j] != self.zeroed[j];
             if self.selected[j] {
                 if self.initialized && !self.zeroed[j] {

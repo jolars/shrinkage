@@ -1076,10 +1076,16 @@ described for clustered lasso. Full PG rebuilds on dense input take
 `O(np + p log p)` time.
 
 **Gaussian SLOPE checks.** When the working set excludes predictors, scheduled
-checks compute the PG mapping on the working set. The solver checks the full
-mapping at the start, when the restricted mapping reaches its target or updates
-stall, and at the iteration limit. The full mapping determines convergence and
-supplies scores to bring excluded predictors back into the working set.
+checks compute the PG mapping on the working set. On decreasing paths with the
+ever-active policy, the [sequential strong
+rule](https://arxiv.org/abs/2005.03730) uses the previous converged gradient and
+rank weights. When the rule narrows the candidate set, the solver starts from
+eligible ever-active predictors and the highest-ranked eligible strong
+candidate. Reaching the restricted target first triggers a check for additional
+predictors in the strong set. The solver checks the full mapping at the start,
+when the strong set supplies no new predictors, on stalls, and at the iteration
+limit. Only the full mapping certifies convergence and can bring in predictors
+outside the strong set.
 
 Gap Safe screening can reuse an initial or intermediate full check. The minimum
 time between screening passes starts at one check interval and doubles after

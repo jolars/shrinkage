@@ -104,6 +104,65 @@ fn explicit_gaussian_and_logistic_paths_match_cold_fits() {
 }
 
 #[test]
+fn gaussian_slope_path_adds_strong_candidates_before_full_verification() {
+    let x = Matrix::from_rows(&[
+        &[1.0, 0.0, 0.0, 0.0, 0.0],
+        &[0.0, 1.0, 0.0, 0.0, 0.0],
+        &[0.0, 0.0, 1.0, 0.0, 0.0],
+        &[0.0, 0.0, 0.0, 1.0, 0.0],
+        &[0.0, 0.0, 0.0, 0.0, 1.0],
+    ]);
+    let datafit = Gaussian::new(&[10.0, 4.75, 4.6, 0.5, 0.0]).fit_intercept(false);
+    let base = Slope::new(vec![1.0; 5]);
+    let points = vec![base.clone(), base.at_strength(0.9).unwrap()];
+    let solver = HybridCoordinateDescent::new()
+        .screening(false)
+        .check_every(1)
+        .tolerance(1e-10);
+    let path = Problem::new(&x, datafit, base)
+        .normalize(Normalization::None)
+        .fit_path_with(&solver, points)
+        .unwrap();
+    let fit = &path.fits()[1];
+    assert_eq!(fit.termination(), Termination::Converged);
+    assert_eq!(fit.diagnostic_checks(), 2);
+    assert_eq!(fit.working_set_diagnostics().restricted_checks, 3);
+    for (&actual, expected) in fit.coefficients().iter().zip([5.5, 0.25, 0.1, 0.0, 0.0]) {
+        close(actual, expected);
+    }
+}
+
+#[test]
+fn gaussian_slope_path_recovers_a_predictor_outside_the_strong_set() {
+    let tail = 0.02_f64.sqrt();
+    let x = Matrix::from_rows(&[&[1.0, 0.0, 0.7], &[0.0, 1.0, 0.7], &[0.0, 0.0, tail]]);
+    let y = [1.0, 1.0, -0.9 / tail];
+    let datafit = Gaussian::new(&y).fit_intercept(false);
+    let base = Slope::new(vec![1.0; 3]);
+    // At the middle fit, the third correlation has magnitude 0.34 / 3,
+    // below the strong cutoff 0.346 / 3. It violates KKT at the target.
+    let points = [0.8, 0.4, 0.373]
+        .map(|strength| base.at_strength(strength / 3.0).unwrap())
+        .to_vec();
+    let solver = HybridCoordinateDescent::new()
+        .screening(false)
+        .check_every(1)
+        .tolerance(1e-10);
+    let path = Problem::new(&x, datafit, base)
+        .normalize(Normalization::None)
+        .fit_path_with(&solver, points)
+        .unwrap();
+    assert_eq!(path.fits()[1].termination(), Termination::Converged);
+    assert_eq!(path.fits()[1].coefficients()[2], 0.0);
+    let target = &path.fits()[2];
+    assert_eq!(target.termination(), Termination::Converged);
+    assert!(target.working_set_diagnostics().reactivations > 0);
+    for (&actual, expected) in target.coefficients().iter().zip([0.795, 0.795, -0.24]) {
+        close(actual, expected);
+    }
+}
+
+#[test]
 fn empty_and_iteration_limited_paths_preserve_their_contract() {
     let x = Matrix::empty(3, 0);
     let y = [0.0, 1.0, 3.0];

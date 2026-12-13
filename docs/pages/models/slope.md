@@ -75,8 +75,11 @@ Use `.cluster_sweeps(count)`, `.max_iterations(count)`, and
 transition or complete sweep. The default budget is 10,000 iterations, and the
 default check interval is ten iterations. When the working set excludes
 predictors, interval checks use only the working set. A full check runs at the
-start, when the restricted check reaches its target or updates stall, and at the
-iteration limit.
+start, when updates stall, and at the iteration limit. After the restricted
+check reaches its target, decreasing Gaussian paths with ever-active working
+sets can check the sequential strong set before verifying the full mapping. The
+strong set uses the previous converged fit to prioritize predictors for
+admission to the working set.
 
 `.tolerance(value)` sets the absolute infinity-norm full PG mapping threshold,
 defaulting to `1e-6`. The check includes the free-intercept derivative and uses

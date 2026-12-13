@@ -14,6 +14,7 @@ mod residual;
 mod screening_tests;
 mod segment;
 mod slope;
+mod strong;
 #[cfg(test)]
 mod tests;
 
@@ -39,6 +40,10 @@ trait ReducedCoordinatePenalty: crate::GapSafePenalty + Sized {
     type State: Partition<Self>;
 
     const RESTRICTED_CHECKS_FIRST: bool = false;
+
+    fn strong_rule_weights(&self) -> Option<&[f64]> {
+        None
+    }
 }
 
 trait Partition<P>: Sized {
@@ -118,6 +123,10 @@ impl ReducedCoordinatePenalty for Slope {
     type State = slope::State;
 
     const RESTRICTED_CHECKS_FIRST: bool = true;
+
+    fn strong_rule_weights(&self) -> Option<&[f64]> {
+        Some(self.weights())
+    }
 }
 
 /// Curvature policy for [`HybridCoordinateDescent`]'s proximal-gradient transitions.
@@ -625,6 +634,7 @@ enum Selection {
     Full,
     Screened,
     Working,
+    Strong,
 }
 
 struct Workspace<P: ReducedCoordinatePenalty = ClusteredLasso> {
@@ -644,6 +654,7 @@ struct Workspace<P: ReducedCoordinatePenalty = ClusteredLasso> {
     reference_curvature: Option<f64>,
     screening: ScreeningWorkspace,
     working: WorkingSet,
+    strong: strong::StrongSet,
     path: bool,
 }
 
@@ -666,6 +677,7 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
             reference_curvature: None,
             screening: ScreeningWorkspace::new(n, p),
             working: WorkingSet::new(p),
+            strong: strong::StrongSet::default(),
             path: false,
         }
     }
@@ -709,7 +721,7 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
         // The initialized working set contains the support. A narrow set can
         // also save work on the forward product used by a full check.
         let use_working_columns = match selection {
-            Selection::Working => true,
+            Selection::Working | Selection::Strong => true,
             Selection::Full => self.working.active.len() < self.coefficients.len() / 4,
             Selection::Screened => false,
         };
@@ -742,15 +754,17 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
             &mut self.derivative,
             iteration,
         )?;
-        let columns = if matches!(selection, Selection::Working) && self.working.initialized {
-            design.screening_design()
-        } else {
-            None
+        let active = match selection {
+            Selection::Working if self.working.initialized => Some(self.working.active.as_slice()),
+            Selection::Strong => Some(self.strong.active.as_slice()),
+            _ => None,
         };
         if matches!(selection, Selection::Full) {
             design.transpose(&self.derivative, &mut self.gradient)?;
-        } else if let Some(columns) = columns {
-            columns.transpose_active(&self.derivative, &self.working.active, &mut self.gradient)?;
+        } else if let Some((columns, active)) =
+            active.and_then(|active| design.screening_design().map(|columns| (columns, active)))
+        {
+            columns.transpose_active(&self.derivative, active, &mut self.gradient)?;
         } else {
             self.screening
                 .transpose(design, &self.derivative, &mut self.gradient)?;
@@ -817,6 +831,7 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
         let zeroed = match selection {
             Selection::Working if working => self.working.zeroed.as_slice(),
             Selection::Working | Selection::Screened => self.screening.zeroed.as_slice(),
+            Selection::Strong => self.strong.zeroed.as_slice(),
             Selection::Full => &[],
         };
         let approximate = allow_approximate
@@ -828,7 +843,7 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
                 &mut self.candidate,
             );
         if !approximate {
-            let exact = if working {
+            let exact = if working || matches!(selection, Selection::Strong) {
                 penalty.prox_zeroed(&self.input, zeroed, step, &mut self.candidate)
             } else if matches!(selection, Selection::Screened | Selection::Working) {
                 self.screening
@@ -902,8 +917,14 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
         curvature: f64,
         iteration: usize,
     ) -> Result<(f64, f64), FitError<O::Error>> {
+        let datafit = datafit.into();
+        let selection = if matches!(datafit, Model::Gaussian(_)) {
+            Selection::Full
+        } else {
+            Selection::Screened
+        };
         let mapping =
-            self.mapping_selected(design, datafit, penalty, curvature, iteration, true)?;
+            self.mapping_selected(design, datafit, penalty, curvature, iteration, selection)?;
         let objective = finite(
             self.loss
                 + penalty
@@ -923,16 +944,8 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
         penalty: &P,
         curvature: f64,
         iteration: usize,
-        complete: bool,
+        selection: Selection,
     ) -> Result<f64, FitError<O::Error>> {
-        let datafit = datafit.into();
-        let selection = if !complete {
-            Selection::Working
-        } else if matches!(datafit, Model::Gaussian(_)) {
-            Selection::Full
-        } else {
-            Selection::Screened
-        };
         let curvature = self.reference_curvature.unwrap_or(curvature);
         let intercept_gradient = self.prepare_selected(design, datafit, iteration, selection)?;
         self.trial_selected::<O::Error>(
@@ -952,17 +965,43 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
                 iteration,
             )?
             .abs();
-            if complete {
+            if !matches!(selection, Selection::Working) {
                 self.working.scores[j] = score;
             }
             mapping = mapping.max(score);
         }
-        if complete {
+        if matches!(selection, Selection::Full | Selection::Screened) {
             self.working.diagnostics.full_checks += 1;
         } else {
             self.working.diagnostics.restricted_checks += 1;
         }
         Ok(mapping)
+    }
+
+    fn expand_strong_set<'a, O: ProximalDesign>(
+        &mut self,
+        design: &mut O,
+        datafit: impl Into<Model<'a>>,
+        penalty: &P,
+        curvature: f64,
+        tolerance: f64,
+        iteration: usize,
+    ) -> Result<Option<f64>, FitError<O::Error>> {
+        if !self.strong.prepare_check(&self.working, &self.screening) {
+            return Ok(None);
+        }
+        let mapping = self.mapping_selected(
+            design,
+            datafit,
+            penalty,
+            curvature,
+            iteration,
+            Selection::Strong,
+        )?;
+        Ok(self
+            .working
+            .add_violations(&self.strong.active, tolerance)
+            .then_some(mapping))
     }
 }
 
@@ -1063,6 +1102,7 @@ where
     let mut since_pg = options.cluster_sweeps;
     let mut request_check = true;
     let mut restricted_done = false;
+    let mut seeded_working = false;
     let mut moved = false;
     let mut target = threshold;
     let restricted_checks_first =
@@ -1080,7 +1120,20 @@ where
         let full_check_due = (!restricted_checks_first
             || work.working.active.len() == work.coefficients.len())
             && iteration % options.check_every == 0;
-        if request_check || full_check_due || iteration == options.max_iterations {
+        let mut check_full = request_check || full_check_due || iteration == options.max_iterations;
+        if request_check && restricted_done && moved && iteration < options.max_iterations {
+            if let Some(mapping) =
+                work.expand_strong_set(design, datafit, penalty, curvature, threshold, iteration)?
+            {
+                work.state.set_screened(&work.working.zeroed);
+                work.pending.set_screened(&work.working.zeroed);
+                since_pg = options.cluster_sweeps;
+                target = threshold.max(0.1 * mapping);
+                moved = false;
+                check_full = false;
+            }
+        }
+        if check_full {
             let (objective, mapping) =
                 work.diagnostics(design, datafit, penalty, curvature, iteration)?;
             diagnostic_checks += 1;
@@ -1155,13 +1208,23 @@ where
                     backtracks,
                 });
             }
-            let changed = work.working.select(
-                &work.coefficients,
-                &work.screening.zeroed,
-                restricted_done || (iteration > 0 && !moved),
-                iteration > 0 && !moved,
-                threshold,
-            );
+            let seed = if iteration == 0 {
+                work.strong.first_eligible(&work.screening.zeroed)
+            } else {
+                None
+            };
+            let changed = if let Some(seed) = seed {
+                seeded_working = true;
+                work.working.seed_ever_active(&work.screening.zeroed, seed)
+            } else {
+                work.working.select(
+                    &work.coefficients,
+                    &work.screening.zeroed,
+                    restricted_done || (iteration > 0 && !moved),
+                    iteration > 0 && !moved,
+                    threshold,
+                )
+            };
             work.state.set_screened(&work.working.zeroed);
             work.pending.set_screened(&work.working.zeroed);
             if changed {
@@ -1305,16 +1368,23 @@ where
         let restricted_check_due =
             !restricted_checks_first || (iteration + 1) % options.check_every == 0 || !moved_step;
         if restricted && restricted_check_due {
-            let local =
-                work.mapping_selected(design, datafit, penalty, curvature, iteration + 1, false)?;
+            let local = work.mapping_selected(
+                design,
+                datafit,
+                penalty,
+                curvature,
+                iteration + 1,
+                Selection::Working,
+            )?;
             restricted_done = local <= target;
             request_check = restricted_done || !moved;
         } else {
             restricted_done = false;
             request_check = false;
         }
-        request_check |=
-            iteration == 0 && work.working.diagnostics.policy == WorkingSetPolicy::EverActive;
+        request_check |= iteration == 0
+            && !seeded_working
+            && work.working.diagnostics.policy == WorkingSetPolicy::EverActive;
     }
     unreachable!("the iteration budget always triggers a final full check")
 }
@@ -1413,7 +1483,15 @@ where
     work.screening.reset();
     work.state.set_screened(&work.screening.zeroed);
     work.pending.set_screened(&work.screening.zeroed);
-    Ok(iterate_quadratic_observed(
+    let strong_weights =
+        if work.path && work.working.diagnostics.policy == WorkingSetPolicy::EverActive {
+            penalty.strong_rule_weights().unwrap_or(&[])
+        } else {
+            &[]
+        };
+    // The previous point's final full check leaves its gradient in the workspace.
+    work.strong.begin(strong_weights, &work.gradient);
+    let progress = iterate_quadratic_observed(
         design,
         datafit.into(),
         penalty,
@@ -1421,6 +1499,10 @@ where
         threshold,
         work,
         observer,
-    )?
-    .finish(work, options, threshold))
+    )?;
+    work.strong.remember(
+        strong_weights,
+        progress.termination == Termination::Converged,
+    );
+    Ok(progress.finish(work, options, threshold))
 }
