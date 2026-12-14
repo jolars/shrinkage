@@ -1,4 +1,4 @@
-"""Compose dense data, a datafit, a complete penalty, and an explicit solver."""
+"""Compose a design, datafit, complete penalty, and explicit solver."""
 
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ def _path_penalties(
 
 @dataclass(frozen=True, eq=False)
 class Problem:
-    """A dense single-response problem, fitted with an explicit solver.
+    """A single-response problem with dense or sparse features and an explicit solver.
 
     ``x`` and the datafit's response are retained by reference until fitting.
     Each ``fit_with`` call independently copies them into Rust-owned storage.
@@ -147,7 +147,7 @@ class Problem:
         type for explicit paths. HybridCoordinateDescent ``auto`` working sets
         resolve to ``ever_active``. Each point has its own solver budget, and finite
         iteration-limit fits warm-start subsequent points. Errors raise
-        without returning a partial path. Dense input and GIL rules match fit.
+        without returning a partial path. Input and GIL rules match fit.
         """
         family = self._validate(solver)
         base = self._path_penalty()
@@ -251,7 +251,7 @@ class Problem:
         Order the nonempty sequence by preference for simpler models. Each
         fold estimates preprocessing on its training rows and fits every
         candidate. Failed or nonconverged points raise an error with fold or
-        refit context. Dense input and GIL rules match ``fit_with``.
+        refit context. Input and GIL rules match ``fit_with``.
         """
         return self._cross_validate(solver, cv, copy=copy, penalties=penalties)
 

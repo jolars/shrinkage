@@ -42,6 +42,7 @@ dev = [
     "pytest>=8.3",
     "ruff>=0.16",
     "scikit-learn>=1.7",
+    "scipy>=1.13",
 ]
 benchmark = [
     "matplotlib>=3.10",
@@ -71,5 +72,5 @@ strict = true
 files = ["src/shrinkage", "tests", "../../scripts/check_python_artifacts.py"]
 
 [[tool.mypy.overrides]]
-module = ["sklearn", "sklearn.*"]
+module = ["scipy", "scipy.*", "sklearn", "sklearn.*"]
 ignore_missing_imports = true

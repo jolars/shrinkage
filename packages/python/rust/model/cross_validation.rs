@@ -2,6 +2,7 @@
 
 use super::*;
 use path::Request;
+use shrinkage::cross_validation::RowSubset;
 use shrinkage::{
     CrossValidation, CrossValidationFit, FoldAssignments, SelectionRule, ValidationMetric,
 };
@@ -143,23 +144,27 @@ pub(crate) struct PyModelCrossValidation {
 pub(super) type Output = (PyModelCrossValidation, Vec<PyModelPath>, PyModelPath);
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn solve(
+pub(super) fn solve<M>(
     method: Method,
-    data: &DenseInputs,
+    matrix: &M,
+    response: &[f64],
     family: Family,
     fit_intercept: bool,
     normalization: Normalization,
     base: Penalty,
     request: Request,
     cv: &CrossValidation,
-) -> Result<Output, DetachedError> {
-    let matrix = data.design.matrix();
+) -> Result<Output, DetachedError>
+where
+    M: ModelMatrix + RowSubset,
+    M::Subset: ModelMatrix,
+{
     let solver_name = method.name();
     macro_rules! solve {
         ($base:expr, $request:expr, $record:expr) => {{
             macro_rules! validate {
                 ($datafit:expr, $solver:expr, $wrap:expr) => {{
-                    let problem = Problem::new(&matrix, $datafit, $base).normalize(normalization);
+                    let problem = Problem::new(matrix, $datafit, $base).normalize(normalization);
                     let result = match $request {
                         Request::Explicit(points) => {
                             problem.cross_validate_path_with(&$solver, points, cv)
@@ -195,8 +200,8 @@ pub(super) fn solve(
                 }};
             }
             match family {
-                Family::Gaussian => family!(Gaussian::new(&data.response)),
-                Family::Binomial => family!(Binomial::new(&data.response)),
+                Family::Gaussian => family!(Gaussian::new(response)),
+                Family::Binomial => family!(Binomial::new(response)),
             }
         }};
     }

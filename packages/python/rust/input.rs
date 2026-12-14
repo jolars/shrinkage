@@ -1,13 +1,68 @@
-//! Validated, owned dense input for the Python numerical boundary.
+//! Validated, owned input for the Python numerical boundary.
 
+mod sparse;
 mod storage;
 
 use ndarray::{ArrayView2, ShapeBuilder};
-use pyo3::buffer::PyBuffer;
+use pyo3::buffer::{Element, PyBuffer};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 
+use sparse::CscDesign;
 use storage::DenseStorage;
+
+/// A matrix snapshot with no borrowed Python storage.
+pub(crate) enum Design {
+    Dense(DenseDesign),
+    Csc(CscDesign),
+}
+
+// Dispatch once so the solvers retain each backend's native operations.
+macro_rules! with_matrix {
+    ($design:expr, |$matrix:ident| $body:expr) => {
+        match $design {
+            $crate::input::Design::Dense(dense) => {
+                let $matrix = &dense.matrix();
+                $body
+            }
+            $crate::input::Design::Csc($matrix) => $body,
+        }
+    };
+}
+pub(crate) use with_matrix;
+
+impl Design {
+    pub(crate) fn from_python(x: &Bound<'_, PyAny>, copy: bool) -> PyResult<Self> {
+        require_copy(copy)?;
+        if x.hasattr("format")? && x.hasattr("toarray")? {
+            sparse::from_python(x).map(Self::Csc)
+        } else {
+            DenseDesign::from_python(x).map(Self::Dense)
+        }
+    }
+
+    fn nrows(&self) -> usize {
+        use shrinkage::lazymatrix::MatrixShape;
+        with_matrix!(self, |matrix| matrix.nrows())
+    }
+}
+
+pub(crate) struct Inputs {
+    pub(crate) design: Design,
+    pub(crate) response: Vec<f64>,
+}
+
+impl Inputs {
+    pub(crate) fn from_python(
+        x: &Bound<'_, PyAny>,
+        y: &Bound<'_, PyAny>,
+        copy: bool,
+    ) -> PyResult<Self> {
+        let design = Design::from_python(x, copy)?;
+        let response = read_response(y, design.nrows())?;
+        Ok(Self { design, response })
+    }
+}
 
 /// A column-major snapshot with no borrowed Python storage.
 pub(crate) struct DenseDesign {
@@ -16,12 +71,11 @@ pub(crate) struct DenseDesign {
 }
 
 impl DenseDesign {
-    pub(crate) fn from_python(x: &Bound<'_, PyAny>, copy: bool) -> PyResult<Self> {
-        require_copy(copy)?;
+    fn from_python(x: &Bound<'_, PyAny>) -> PyResult<Self> {
         let numpy = x.py().import("numpy")?;
         let array_type = numpy.getattr("ndarray")?;
         let dtype = numpy.getattr("dtype")?.call1(("float64",))?;
-        let buffer = array_buffer(x, "X", 2, &array_type, &dtype)?;
+        let buffer = array_buffer::<f64>(x, "X", 2, &array_type, &dtype)?;
         Self::from_buffer(&buffer, x.py())
     }
 
@@ -53,35 +107,9 @@ impl DenseInputs {
         copy: bool,
     ) -> PyResult<Self> {
         require_copy(copy)?;
-        let py = x.py();
-        let numpy = py.import("numpy")?;
-        let array_type = numpy.getattr("ndarray")?;
-        let dtype = numpy.getattr("dtype")?.call1(("float64",))?;
-        let x = array_buffer(x, "X", 2, &array_type, &dtype)?;
-        let y = array_buffer(y, "y", 1, &array_type, &dtype)?;
-        let shape = (x.shape()[0], x.shape()[1]);
-        if shape.0 == 0 {
-            return Err(PyValueError::new_err(
-                "X must contain at least one observation",
-            ));
-        }
-        if y.shape()[0] != shape.0 {
-            return Err(PyValueError::new_err(format!(
-                "y length ({}) must equal the number of X rows ({})",
-                y.shape()[0],
-                shape.0,
-            )));
-        }
-
-        // Buffer exports retain the owners until both copies finish under the GIL.
-        // No borrowed NumPy storage may reach a detached numerical operation.
-        let data = Self {
-            design: DenseDesign::from_buffer(&x, py)?,
-            response: y.to_vec(py)?,
-        };
-        drop((x, y));
-        validate_finite("y", &data.response)?;
-        Ok(data)
+        let design = DenseDesign::from_python(x)?;
+        let response = read_response(y, design.shape.0)?;
+        Ok(Self { design, response })
     }
 }
 
@@ -103,13 +131,34 @@ impl DenseInputs {
     }
 }
 
-fn array_buffer(
+fn read_response(y: &Bound<'_, PyAny>, nrows: usize) -> PyResult<Vec<f64>> {
+    let py = y.py();
+    let numpy = py.import("numpy")?;
+    let dtype = numpy.getattr("dtype")?.call1(("float64",))?;
+    let buffer = array_buffer::<f64>(y, "y", 1, &numpy.getattr("ndarray")?, &dtype)?;
+    if nrows == 0 {
+        return Err(PyValueError::new_err(
+            "X must contain at least one observation",
+        ));
+    }
+    if buffer.shape()[0] != nrows {
+        return Err(PyValueError::new_err(format!(
+            "y length ({}) must equal the number of X rows ({nrows})",
+            buffer.shape()[0],
+        )));
+    }
+    let response = buffer.to_vec(py)?;
+    validate_finite("y", &response)?;
+    Ok(response)
+}
+
+fn array_buffer<T: Element>(
     value: &Bound<'_, PyAny>,
     name: &str,
     dimensions: usize,
     array_type: &Bound<'_, PyAny>,
     dtype: &Bound<'_, PyAny>,
-) -> PyResult<PyBuffer<f64>> {
+) -> PyResult<PyBuffer<T>> {
     // Exact arrays keep subclass hooks and implicit array protocols out of this boundary.
     if !value.get_type().is(array_type) {
         return Err(PyTypeError::new_err(format!(
@@ -118,7 +167,7 @@ fn array_buffer(
     }
     if !value.getattr("dtype")?.eq(dtype)? {
         return Err(PyTypeError::new_err(format!(
-            "{name} must have native-endian float64 dtype; convert explicitly with numpy.asarray",
+            "{name} must have native-endian {dtype} dtype; convert explicitly with numpy.asarray",
         )));
     }
     if !value.getattr("flags")?.getattr("aligned")?.is_truthy()? {
@@ -138,13 +187,13 @@ fn array_buffer(
             actual_dimensions,
         )));
     }
-    PyBuffer::<f64>::get(value)
+    PyBuffer::<T>::get(value)
 }
 
 fn require_copy(copy: bool) -> PyResult<()> {
     if !copy {
         return Err(PyValueError::new_err(
-            "copy=False is unsupported for NumPy inputs; numerical operations require Rust-owned storage",
+            "copy=False is unsupported; numerical operations require Rust-owned storage",
         ));
     }
     Ok(())
@@ -168,4 +217,35 @@ pub(crate) fn _prepare_dense_inputs(
     copy: bool,
 ) -> PyResult<DenseInputs> {
     DenseInputs::from_python(x, y, copy)
+}
+
+/// Predict from owned, checked sparse storage using fitted original-scale parameters.
+#[pyfunction]
+pub(crate) fn _predict_sparse(
+    x: &Bound<'_, PyAny>,
+    coefficients: Vec<f64>,
+    intercept: f64,
+) -> PyResult<Vec<f64>> {
+    use pyo3::exceptions::PyFloatingPointError;
+    use shrinkage::lazymatrix::{MatVecInto, MatrixShape};
+
+    let matrix = sparse::from_python(x)?;
+    if matrix.ncols() != coefficients.len() {
+        return Err(PyValueError::new_err(format!(
+            "X has {} features, but PenalizedRegressor is expecting {} features as input",
+            matrix.ncols(),
+            coefficients.len()
+        )));
+    }
+    x.py().detach(|| {
+        let mut predictions = vec![0.0; matrix.nrows()];
+        matrix.matvec_into(&coefficients, &mut predictions).unwrap();
+        for value in &mut predictions {
+            *value += intercept;
+            if !value.is_finite() {
+                return Err(PyFloatingPointError::new_err("nonfinite CSC prediction"));
+            }
+        }
+        Ok(predictions)
+    })
 }

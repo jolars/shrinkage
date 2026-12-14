@@ -155,7 +155,7 @@ class PathFit(Generic[FitT]):
         """Predict float64 means or logits, shape ``(n_samples, n_points)``.
 
         Columns follow path order, including duplicates. Empty batches and
-        empty paths retain both axes. The dense input and copying rules match
+        empty paths retain both axes. The input and copying rules match
         single fits. Inputs are copied once before Rust releases the GIL, and
         must remain unchanged until return. Prediction never refits transforms.
         """

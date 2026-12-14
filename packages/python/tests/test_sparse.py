@@ -1,0 +1,209 @@
+"""Check the CSC binding against dense solver results."""
+
+import importlib.util
+import pickle
+import unittest
+from itertools import product
+
+import numpy as np
+
+from shrinkage import (
+    Binomial,
+    ChainFusedLasso,
+    ClusteredLasso,
+    CrossValidation,
+    Gaussian,
+    GraphFusedLasso,
+    GroupLinf,
+    HybridCoordinateDescent,
+    HypergraphTotalVariation,
+    Lasso,
+    PathOptions,
+    PenalizedRegressor,
+    Problem,
+    ProximalGradient,
+    Slope,
+)
+
+
+@unittest.skipUnless(importlib.util.find_spec("scipy"), "requires SciPy")
+class SparseTests(unittest.TestCase):
+    def test_regularization_paths_match_dense(self) -> None:
+        from scipy.sparse import csc_array, csc_matrix
+
+        rng = np.random.default_rng(42)
+        x = rng.normal(size=(30, 5))
+        x[np.abs(x) < 0.6] = 0.0
+        y = x[:, 0] + x[:, 1] + rng.normal(size=30)
+        options = PathOptions(nlambda=4, early_stopping=False)
+        datafits: tuple[Gaussian | Binomial, ...] = (
+            Gaussian(y),
+            Binomial((y > 0).astype(np.float64)),
+        )
+        solvers: tuple[HybridCoordinateDescent | ProximalGradient, ...] = (
+            HybridCoordinateDescent(),
+            ProximalGradient(),
+        )
+        penalties: tuple[ClusteredLasso | ChainFusedLasso | Slope, ...] = (
+            ClusteredLasso(l1=0.1, fusion=0.05),
+            ChainFusedLasso(l1=0.1, fusion=0.05, weights=[0.8, 0.6, 1.0, 0.5]),
+            Slope([0.15, 0.12, 0.1, 0.07, 0.05]),
+        )
+        for datafit, solver, penalty in product(datafits, solvers, penalties):
+            dense = Problem(x, datafit, penalty).fit_regularization_path_with(
+                solver, options
+            )
+            for convert in (csc_array, csc_matrix):
+                with self.subTest(
+                    datafit=type(datafit),
+                    solver=type(solver),
+                    penalty=penalty,
+                    csc=convert,
+                ):
+                    sparse = convert(x)
+                    path = Problem(
+                        sparse, datafit, penalty
+                    ).fit_regularization_path_with(solver, options)
+                    lambdas = path.lambdas
+                    expected_lambdas = dense.lambdas
+                    assert lambdas is not None and expected_lambdas is not None
+                    np.testing.assert_allclose(lambdas, expected_lambdas)
+                    np.testing.assert_allclose(
+                        path.predict(sparse), dense.predict(x), atol=1e-6
+                    )
+
+    def test_structured_fits_on_sparse_operators(self) -> None:
+        from unittest.mock import patch
+
+        from scipy.sparse import csc_array, diags, eye
+
+        identity = eye(8, format="csc")
+        row_selection = identity[[0, 3, 5, 6, 7], :]
+        blur = diags([0.25, 0.5, 0.25], [-1, 0, 1], shape=(8, 8), format="csc")
+        penalties = (
+            GraphFusedLasso(0.03, 0.08, edges=[(0, 1), (2, 5)], weights=[0.6, 1.4]),
+            HypergraphTotalVariation(0.03, 0.08, hyperedges=[[0, 1, 2], [2, 3, 7]]),
+            GroupLinf(
+                0.05, groups=[[0, 1, 2], [2, 4], [3, 7]], weights=[1.0, 0.5, 2.0]
+            ),
+        )
+        for design in (identity, row_selection, blur):
+            sparse = csc_array(design)
+            dense = sparse.toarray()
+            y = dense @ np.arange(8, dtype=np.float64) + 1.0
+            for penalty in penalties:
+                for solver in (HybridCoordinateDescent(), ProximalGradient()):
+                    with self.subTest(
+                        design=sparse.shape, penalty=penalty, solver=type(solver)
+                    ):
+                        expected = Problem(dense, Gaussian(y), penalty).fit_with(solver)
+                        with patch.object(
+                            csc_array, "toarray", side_effect=AssertionError
+                        ):
+                            result = Problem(sparse, Gaussian(y), penalty).fit_with(
+                                solver
+                            )
+                            predicted = result.predict(sparse)
+                        self.assertEqual(result.termination, "converged")
+                        self.assertAlmostEqual(
+                            result.objective, expected.objective, places=7
+                        )
+                        np.testing.assert_allclose(
+                            predicted, expected.predict(dense), atol=2e-5
+                        )
+
+    def test_explicit_paths_cv_and_lasso_use_sparse_data(self) -> None:
+        from scipy.sparse import csc_array
+
+        rng = np.random.default_rng(42)
+        x = rng.normal(size=(24, 5))
+        x[np.abs(x) < 0.6] = 0.0
+        y = x[:, 0] + x[:, 1]
+        sparse = csc_array(x)
+        lasso = Lasso(0.1)
+        np.testing.assert_allclose(
+            lasso.fit(sparse, y).predict(sparse), lasso.fit(x, y).predict(x)
+        )
+
+        penalties = (ClusteredLasso(0.2, 0.1), ClusteredLasso(0.1, 0.05))
+        cv = CrossValidation(n_folds=3, seed=3)
+        model = Problem(sparse, Gaussian(y), penalties[0])
+        reference = Problem(x, Gaussian(y), penalties[0])
+        for solver in (HybridCoordinateDescent(), ProximalGradient()):
+            path = model.fit_path_with(solver, penalties)
+            native_cv = model.cross_validate_path_with(solver, penalties, cv=cv)
+            dense_cv = reference.cross_validate_path_with(solver, penalties, cv=cv)
+            np.testing.assert_allclose(
+                native_cv.fold_scores, dense_cv.fold_scores, atol=1e-6
+            )
+            np.testing.assert_allclose(
+                path.predict(sparse), native_cv.refit_path.predict(sparse), atol=1e-6
+            )
+
+    def test_ownership_and_malformed_buffers(self) -> None:
+        from scipy.sparse import coo_array, csc_array, csr_array
+
+        dense = np.eye(4)
+        y = np.arange(4, dtype=np.float64)
+        sparse = csc_array(dense)
+        lasso = Lasso(0.1)
+        expected = lasso.fit(dense, y).predict(dense)
+        fit = lasso.fit(sparse, y)
+        sparse.data[:] = np.nan
+        np.testing.assert_allclose(fit.predict(dense), expected)
+        with self.assertRaisesRegex(ValueError, "finite"):
+            fit.predict(sparse)
+
+        for attribute, index, value in (
+            ("indices", 0, -1),
+            ("indices", 0, 4),
+            ("indptr", 0, 1),
+            ("indptr", 2, 5),
+            ("indptr", -1, 2),
+        ):
+            with self.subTest(attribute=attribute, index=index, value=value):
+                malformed = csc_array(dense)
+                getattr(malformed, attribute)[index] = value
+                with self.assertRaisesRegex(ValueError, "CSC|out-of-range"):
+                    lasso.fit(malformed, y)
+                with self.assertRaisesRegex(ValueError, "CSC|out-of-range"):
+                    fit.predict(malformed)
+
+        noncanonical = csc_array(([1.0, 2.0], [1, 1], [0, 2, 2, 2, 2]), shape=(4, 4))
+        with self.assertRaisesRegex(ValueError, "invalid CSC"):
+            fit.predict(noncanonical)
+        with self.assertRaisesRegex(TypeError, "CSC or CSR"):
+            fit.predict(coo_array(dense))
+        np.testing.assert_allclose(fit.predict(csr_array(dense)), expected)
+        with self.assertRaisesRegex(TypeError, "float64"):
+            fit.predict(csc_array(dense.astype(np.float32)))
+        with self.assertRaisesRegex(ValueError, "copy=False"):
+            lasso.fit(csc_array(dense), y, copy=False)
+
+    def test_estimator_predicts_from_csc_after_pickling(self) -> None:
+        from scipy.sparse import csc_matrix
+
+        x = np.eye(8)
+        y = np.arange(8, dtype=np.float64)
+        sparse = csc_matrix(x)
+        model = PenalizedRegressor(penalty=ClusteredLasso(0.03, 0.05)).fit(sparse, y)
+        restored = pickle.loads(pickle.dumps(model))
+        np.testing.assert_allclose(restored.predict(sparse), model.predict(x))
+        self.assertEqual(restored.predict(csc_matrix((0, 8))).shape, (0,))
+        self.assertAlmostEqual(restored.score(sparse, y), model.score(x, y))
+        sparse.indices[0] = 100
+        with self.assertRaisesRegex(ValueError, "invalid CSC"):
+            restored.predict(sparse)
+
+    def test_grid_search_accepts_csc(self) -> None:
+        from scipy.sparse import csc_array
+        from sklearn.model_selection import GridSearchCV
+
+        rng = np.random.default_rng(42)
+        x = rng.normal(size=(24, 5))
+        x[np.abs(x) < 0.6] = 0.0
+        y = x[:, 0] + x[:, 1]
+        estimator = PenalizedRegressor(penalty=ClusteredLasso(0.03, 0.05))
+        search = GridSearchCV(estimator, {"penalty__fusion": [0.05, 0.5]}, cv=3)
+        search.fit(csc_array(x), y)
+        np.testing.assert_allclose(search.predict(csc_array(x)), search.predict(x))

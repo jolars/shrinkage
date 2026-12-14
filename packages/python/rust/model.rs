@@ -8,9 +8,10 @@ pub(crate) use path::PyModelPath;
 
 use std::sync::Arc;
 
-use ndarray::{Array1, ArrayView2};
+use ndarray::Array1;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use shrinkage::lazymatrix::{ColumnStats, MatTransposeVecInto, MatVecInto, RawColumns};
 use shrinkage::{
     Binomial, ChainFusedLasso, ClusteredLasso, Gaussian, GraphFusedLasso, GroupLinf,
     HybridCoordinateDescent, HybridFit, HybridStep, HypergraphTotalVariation, MatrixDesign,
@@ -21,7 +22,7 @@ use shrinkage::{
 use crate::common::{
     self, DetachedError, fit_error, nonnegative, normalization, parse_stopping, positive,
 };
-use crate::input::{DenseDesign, DenseInputs};
+use crate::input::{Design, Inputs, with_matrix};
 
 type PenaltyInput = (String, f64, f64, Option<Vec<f64>>);
 type FitPenaltyInput<'py> = (String, f64, f64, Bound<'py, PyAny>);
@@ -217,9 +218,9 @@ impl ProximalSettings {
         }
     }
 
-    fn solve(
+    fn solve<M: ModelMatrix>(
         self,
-        matrix: &ArrayView2<'_, f64>,
+        matrix: &M,
         datafit: Box<dyn SmoothDatafit + '_>,
         penalty: Box<dyn ProximalPenalty>,
         normalization: Normalization,
@@ -236,6 +237,22 @@ impl ProximalSettings {
     }
 }
 
+trait ModelMatrix:
+    RawColumns<f64>
+    + ColumnStats<f64, Error = std::convert::Infallible>
+    + MatVecInto<Array1<f64>>
+    + MatTransposeVecInto<Array1<f64>>
+{
+}
+
+impl<M> ModelMatrix for M where
+    M: RawColumns<f64>
+        + ColumnStats<f64, Error = std::convert::Infallible>
+        + MatVecInto<Array1<f64>>
+        + MatTransposeVecInto<Array1<f64>>
+{
+}
+
 impl Method {
     fn name(&self) -> &'static str {
         match self {
@@ -244,29 +261,29 @@ impl Method {
         }
     }
 
-    fn solve(
+    fn solve<M: ModelMatrix>(
         self,
-        data: &DenseInputs,
+        matrix: &M,
+        response: &[f64],
         family: Family,
         fit_intercept: bool,
         normalization: Normalization,
         penalty: FitPenalty,
     ) -> Result<NativeFit, DetachedError> {
-        let matrix = data.design.matrix();
         let nfeatures = matrix.ncols();
-        let gaussian = Gaussian::new(&data.response).fit_intercept(fit_intercept);
+        let gaussian = Gaussian::new(response).fit_intercept(fit_intercept);
         macro_rules! solve {
             ($datafit:expr, $penalty:expr) => {{
                 let datafit = $datafit;
                 let penalty = $penalty;
                 match self {
-                    Self::Hybrid(solver) => Problem::new(&matrix, datafit, penalty)
+                    Self::Hybrid(solver) => Problem::new(matrix, datafit, penalty)
                         .normalize(normalization)
                         .fit_with(&solver)
                         .map(|fit| NativeFit::Hybrid(Box::new(fit)))
                         .map_err(DetachedError::from),
                     Self::Proximal(settings) => {
-                        settings.solve(&matrix, Box::new(datafit), Box::new(penalty), normalization)
+                        settings.solve(matrix, Box::new(datafit), Box::new(penalty), normalization)
                     }
                 }
             }};
@@ -276,7 +293,7 @@ impl Method {
                 match family {
                     Family::Gaussian => solve!(gaussian, $penalty),
                     Family::Binomial => solve!(
-                        Binomial::new(&data.response).fit_intercept(fit_intercept),
+                        Binomial::new(response).fit_intercept(fit_intercept),
                         $penalty
                     ),
                 }
@@ -380,11 +397,20 @@ impl PySolver {
         let normalization = normalization(normalization_name)?;
         let penalty = FitPenalty::parse(penalty, family)?;
         let method = self.method.clone();
-        let data = DenseInputs::from_python(x, y, copy)?;
+        let data = Inputs::from_python(x, y, copy)?;
         // Penalties and runtime oracles are created only after detaching. Neither
         // their mutable scratch nor borrowed Python storage crosses this boundary.
         let fit = py
-            .detach(move || method.solve(&data, family, fit_intercept, normalization, penalty))
+            .detach(move || {
+                with_matrix!(&data.design, |matrix| method.solve(
+                    matrix,
+                    &data.response,
+                    family,
+                    fit_intercept,
+                    normalization,
+                    penalty
+                ))
+            })
             .map_err(DetachedError::into_python)?;
         Ok(PyModelFit {
             fit: Arc::new(fit),
@@ -412,17 +438,18 @@ impl PySolver {
         let penalty = Penalty::parse(penalty)?;
         let request = path::Request::parse(penalties, options)?;
         let method = self.method.clone();
-        let data = DenseInputs::from_python(x, y, copy)?;
+        let data = Inputs::from_python(x, y, copy)?;
         py.detach(move || {
-            path::solve(
+            with_matrix!(&data.design, |matrix| path::solve(
                 method,
-                &data,
+                matrix,
+                &data.response,
                 family,
                 fit_intercept,
                 normalization,
                 penalty,
                 request,
-            )
+            ))
         })
         .map_err(DetachedError::into_python)
     }
@@ -449,19 +476,20 @@ impl PySolver {
         let request = path::Request::parse(penalties, options)?;
         let cv = cross_validation::Options::parse(cv, family)?;
         let method = self.method.clone();
-        let data = DenseInputs::from_python(x, y, copy)?;
+        let data = Inputs::from_python(x, y, copy)?;
         py.detach(move || {
             let cv = cv.build(&data.response)?;
-            cross_validation::solve(
+            with_matrix!(&data.design, |matrix| cross_validation::solve(
                 method,
-                &data,
+                matrix,
+                &data.response,
                 family,
                 fit_intercept,
                 normalization,
                 penalty,
                 request,
                 &cv,
-            )
+            ))
         })
         .map_err(DetachedError::into_python)
     }
@@ -650,10 +678,12 @@ impl PyModelFit {
 
     #[pyo3(signature = (x, *, copy = true))]
     fn predict(&self, py: Python<'_>, x: &Bound<'_, PyAny>, copy: bool) -> PyResult<Vec<f64>> {
-        let data = DenseDesign::from_python(x, copy)?;
-        py.detach(|| match self.fit.as_ref() {
-            NativeFit::Hybrid(fit) => fit.predict(&data.matrix()),
-            NativeFit::Proximal(fit) => fit.predict(&data.matrix()),
+        let data = Design::from_python(x, copy)?;
+        py.detach(|| {
+            with_matrix!(&data, |matrix| match self.fit.as_ref() {
+                NativeFit::Hybrid(fit) => fit.predict(matrix),
+                NativeFit::Proximal(fit) => fit.predict(matrix),
+            })
         })
         .map_err(fit_error)
     }

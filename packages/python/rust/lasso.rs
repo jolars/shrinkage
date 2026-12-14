@@ -7,7 +7,7 @@ use crate::common::{
     self, fit_error, normalization as normalization_name, parse_stopping, positive,
 };
 
-use crate::input::{DenseDesign, DenseInputs};
+use crate::input::{Design, Inputs, with_matrix};
 
 #[pyclass(frozen, name = "_Lasso", module = "shrinkage._shrinkage")]
 pub(crate) struct PyLasso {
@@ -44,9 +44,13 @@ impl PyLasso {
         y: &Bound<'_, PyAny>,
         copy: bool,
     ) -> PyResult<PyLassoFit> {
-        let data = DenseInputs::from_python(x, y, copy)?;
+        let data = Inputs::from_python(x, y, copy)?;
         // All buffer exports have ended, and the closure reads only Rust-owned data.
-        let fit = py.detach(|| self.model.fit(&data.design.matrix(), &data.response));
+        let fit = py.detach(|| {
+            with_matrix!(&data.design, |matrix| self
+                .model
+                .fit(matrix, &data.response))
+        });
         fit.map(|fit| PyLassoFit { fit }).map_err(fit_error)
     }
 }
@@ -129,8 +133,8 @@ impl PyLassoFit {
 
     #[pyo3(signature = (x, *, copy = true))]
     fn predict(&self, py: Python<'_>, x: &Bound<'_, PyAny>, copy: bool) -> PyResult<Vec<f64>> {
-        let data = DenseDesign::from_python(x, copy)?;
-        py.detach(|| self.fit.predict(&data.matrix()))
+        let data = Design::from_python(x, copy)?;
+        py.detach(|| with_matrix!(&data, |matrix| self.fit.predict(matrix)))
             .map_err(fit_error)
     }
 }

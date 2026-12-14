@@ -7,6 +7,7 @@ from typing import Self
 
 import numpy as np
 
+from . import _shrinkage
 from ._common import FloatArray, Normalization
 from .datafit import Gaussian
 from .penalty import ModelPenalty
@@ -51,7 +52,8 @@ class PenalizedRegressor:
     intercept and feature normalization follow :class:`Problem`. Coefficients,
     intercept, and predictions use the original input scale.
 
-    Fitting accepts dense numeric array-like input and returns this estimator.
+    Fitting accepts dense numeric array-like or SciPy CSC or CSR input and returns
+    this estimator.
     Fitted attributes include ``coef_``, ``intercept_``, ``n_features_in_``,
     ``n_iter_``, ``objective_``, and ``termination_``. Check ``termination_``
     before treating a fit as converged. The estimator can be cloned and tuned
@@ -73,12 +75,13 @@ class PenalizedRegressor:
 
     def __sklearn_tags__(self) -> object:
         """Report regressor tags when called by scikit-learn."""
-        from sklearn.utils import RegressorTags, Tags, TargetTags
+        from sklearn.utils import InputTags, RegressorTags, Tags, TargetTags
 
         return Tags(
             estimator_type="regressor",
             target_tags=TargetTags(required=True),
             regressor_tags=RegressorTags(),
+            input_tags=InputTags(sparse=True),
         )
 
     def get_params(self, deep: bool = True) -> dict[str, object]:
@@ -125,14 +128,15 @@ class PenalizedRegressor:
         return self
 
     def fit(self, X: object, y: object) -> Self:
-        """Fit on dense features and a one-dimensional numeric response."""
+        """Fit on dense or sparse features and a one-dimensional numeric response."""
         if y is None:
             raise ValueError(
                 "PenalizedRegressor requires y to be passed, but the target y is None"
             )
-        x = _float_array(X, "X", 2)
+        sparse = hasattr(X, "format") and hasattr(X, "toarray")
+        x = X if sparse else _float_array(X, "X", 2)
         target = _float_array(y, "y", 1)
-        if x.shape[1] == 0:
+        if isinstance(x, np.ndarray) and x.shape[1] == 0:
             raise ValueError(
                 f"0 feature(s) (shape={x.shape}) while a minimum of 1 is required."
             )
@@ -144,9 +148,12 @@ class PenalizedRegressor:
             normalization=self.normalization,
         )
         result = problem.fit_with(solver)
-        self.coef_ = result.coefficients
+        coefficients = result.coefficients
+        if coefficients.size == 0:
+            raise ValueError("X must contain at least one feature")
+        self.coef_ = coefficients
         self.intercept_ = result.intercept
-        self.n_features_in_ = x.shape[1]
+        self.n_features_in_ = self.coef_.size
         self.n_iter_ = result.iterations
         self.objective_ = result.objective
         self.termination_ = result.termination
@@ -161,6 +168,9 @@ class PenalizedRegressor:
             except ImportError:
                 raise ValueError(message) from None
             raise NotFittedError(message)
+        if hasattr(X, "format") and hasattr(X, "toarray"):
+            values = _shrinkage._predict_sparse(X, self.coef_.tolist(), self.intercept_)
+            return np.asarray(values, dtype=np.float64)
         x = _float_array(X, "X", 2)
         if x.shape[1] != self.n_features_in_:
             raise ValueError(

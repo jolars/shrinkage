@@ -28,6 +28,7 @@ checksum = "da9b8e8c8217dee40544e5fedb881ab966eaedef5b5b1a46e770ea463f444597"
 dependencies = [
  "ndarray",
  "num-traits",
+ "sprs",
 ]
 
 [[package]]
@@ -236,6 +237,7 @@ dependencies = [
  "num-bigint",
  "num-rational",
  "num-traits",
+ "sprs",
 ]
 
 [[package]]
@@ -247,6 +249,25 @@ dependencies = [
  "ndarray",
  "pyo3",
  "shrinkage",
+ "sprs",
+]
+
+[[package]]
+name = "smallvec"
+version = "1.16.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
+
+[[package]]
+name = "sprs"
+version = "0.11.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6dca58a33be2188d4edc71534f8bafa826e787cc28ca1c47f31be3423f0d6e55"
+dependencies = [
+ "ndarray",
+ "num-complex",
+ "num-traits",
+ "smallvec",
 ]
 
 [[package]]

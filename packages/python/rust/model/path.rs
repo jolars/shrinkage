@@ -1,6 +1,7 @@
 //! Preserve Rust path orchestration, complete penalties, and owned point fits.
 
 use super::*;
+use shrinkage::lazymatrix::MatrixShape;
 use shrinkage::{PathFit, PathOptions, PathTermination, PenaltyMaximum, RuntimeDesign};
 
 pub(super) type OptionsInput = (isize, Option<f64>, Option<f64>, bool, isize, f64, f64);
@@ -104,16 +105,16 @@ macro_rules! with_penalty {
 pub(super) use with_penalty;
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn solve(
+pub(super) fn solve<M: ModelMatrix>(
     method: Method,
-    data: &DenseInputs,
+    matrix: &M,
+    response: &[f64],
     family: Family,
     fit_intercept: bool,
     normalization: Normalization,
     base: Penalty,
     request: Request,
 ) -> Result<PyModelPath, DetachedError> {
-    let matrix = data.design.matrix();
     let nfeatures = matrix.ncols();
     let solver_name = method.name();
     macro_rules! solve {
@@ -143,13 +144,13 @@ pub(super) fn solve(
                     let datafit = $datafit.fit_intercept(fit_intercept);
                     match method {
                         Method::Hybrid(solver) => {
-                            fit!(Problem::new(&matrix, datafit, $base), solver, |fit| {
+                            fit!(Problem::new(matrix, datafit, $base), solver, |fit| {
                                 NativeFit::Hybrid(Box::new(fit))
                             })
                         }
                         Method::Proximal(settings) => fit!(
                             Problem::new(
-                                Box::new(MatrixDesign::<_, Array1<f64>>::new(&matrix))
+                                Box::new(MatrixDesign::<_, Array1<f64>>::new(matrix))
                                     as Box<dyn RuntimeDesign>,
                                 datafit,
                                 $base,
@@ -161,8 +162,8 @@ pub(super) fn solve(
                 }};
             }
             match family {
-                Family::Gaussian => family!(Gaussian::new(&data.response)),
-                Family::Binomial => family!(Binomial::new(&data.response)),
+                Family::Gaussian => family!(Gaussian::new(response)),
+                Family::Binomial => family!(Binomial::new(response)),
             }
         }};
     }
@@ -261,27 +262,27 @@ impl PyModelPath {
     }
     #[pyo3(signature = (x, *, copy = true))]
     fn predict(&self, py: Python<'_>, x: &Bound<'_, PyAny>, copy: bool) -> PyResult<Predictions> {
-        let data = DenseDesign::from_python(x, copy)?;
-        let matrix = data.matrix();
-        if matrix.ncols() != self.nfeatures {
-            return Err(PyValueError::new_err(format!(
-                "prediction matrix has {} columns; expected {}",
-                matrix.ncols(),
-                self.nfeatures
-            )));
-        }
-        let nrows = matrix.nrows();
-        let predictions = py
-            .detach(|| {
-                self.fits
+        let data = Design::from_python(x, copy)?;
+        py.detach(|| {
+            with_matrix!(&data, |matrix| {
+                if matrix.ncols() != self.nfeatures {
+                    return Err(PyValueError::new_err(format!(
+                        "prediction matrix has {} columns; expected {}",
+                        matrix.ncols(),
+                        self.nfeatures
+                    )));
+                }
+                let predictions = self
+                    .fits
                     .iter()
                     .map(|fit| match fit.fit.as_ref() {
-                        NativeFit::Hybrid(fit) => fit.predict(&data.matrix()),
-                        NativeFit::Proximal(fit) => fit.predict(&data.matrix()),
+                        NativeFit::Hybrid(fit) => fit.predict(matrix),
+                        NativeFit::Proximal(fit) => fit.predict(matrix),
                     })
                     .collect::<Result<Vec<_>, _>>()
+                    .map_err(fit_error)?;
+                Ok((matrix.nrows(), predictions))
             })
-            .map_err(fit_error)?;
-        Ok((nrows, predictions))
+        })
     }
 }

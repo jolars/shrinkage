@@ -167,13 +167,29 @@ estimating its own starting strength from its training rows. Use
 preference for simpler fits. Each plotted candidate index corresponds to the
 complete penalty in `cv.refit_path.penalties`.
 
-## Dense input contract
+## Training and prediction input
 
-Pass dense NumPy arrays with finite `float64` values: a two-dimensional `X` with
-shape `(n_samples, n_features)` and a one-dimensional `y` with shape
-`(n_samples,)`. Use `np.asarray(data, dtype=np.float64)` to convert other
-numeric input. Fitting copies the inputs, so later changes to your arrays do not
-change the fitted model.
+Use a two-dimensional design `X` with shape `(n_samples, n_features)` and a
+one-dimensional NumPy response `y` with shape `(n_samples,)`. The native fitting
+methods require finite, aligned, native-endian `float64` data.
+`PenalizedRegressor` converts dense numeric array-like input to this dtype.
+
+Pass a SciPy CSC or CSR matrix or array for sparse designs. Convert other SciPy
+formats with `X.tocsc()` and call `sum_duplicates()` and `sort_indices()` if
+needed. Indices must be sorted and unique within each column of a CSC design or
+row of a CSR design. Index and pointer arrays must use aligned, native-endian
+`int32` or `int64` storage.
+
+`Lasso`, `PenalizedRegressor`, and `Problem` accept sparse designs for fitting
+and prediction. `Problem` also accepts them for explicit paths, automatic paths,
+and native cross-validation with the same loss, penalty, and solver combinations
+as dense designs. Preprocessing and fold selection preserve sparse storage.
+SciPy is only needed to supply SciPy inputs.
+
+The native API copies input buffers into Rust-owned storage when fitting or
+predicting. Keep the buffers unchanged until the call returns. A CSC snapshot
+copies the stored values, row indices, and column pointers. Rust converts a
+checked CSR snapshot to CSC before using it.
 
 ## Citation
 

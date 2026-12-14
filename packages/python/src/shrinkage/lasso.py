@@ -1,4 +1,4 @@
-"""Dense, single-response Gaussian lasso backed by Rust coordinate descent."""
+"""Single-response Gaussian lasso backed by Rust coordinate descent."""
 
 from __future__ import annotations
 
@@ -63,9 +63,11 @@ class Lasso:
     max_iterations: int = field(default=10_000, kw_only=True)
 
     def fit(self, x: object, y: object, *, copy: bool = True) -> LassoFit:
-        """Fit exact NumPy float64 arrays of shapes ``(n, p)`` and ``(n,)``.
+        """Fit a dense or sparse design and a one-dimensional NumPy response.
 
-        Strided, writable, and read-only arrays are supported. Both inputs
+        Inputs use native-endian float64. SciPy CSC and CSR indices and pointers
+        use int32 or int64. Indices within each column or row are sorted and unique.
+        Strided, writable, and read-only NumPy buffers are supported. Both inputs
         are copied into Rust-owned storage with the GIL held. Callers must
         prevent concurrent mutation or resizing until copying finishes.
         Numerical fitting releases the GIL and calls no Python callbacks.
@@ -171,9 +173,9 @@ class LassoFit:
         return self._native.stopping_threshold
 
     def predict(self, x: object, *, copy: bool = True) -> FloatArray:
-        """Predict raw NumPy float64 rows, returning shape ``(n_samples,)``.
+        """Predict from dense or sparse input, returning shape ``(n_samples,)``.
 
-        Use training-column order. The dense input contract also applies here,
+        Use training-column order. The fitting input contract also applies here,
         with empty batches allowed. Prediction copies inputs before releasing
         the GIL, uses original-scale parameters, and never refits preprocessing.
         Invalid shapes or values raise ``TypeError`` or ``ValueError``;

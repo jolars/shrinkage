@@ -478,7 +478,7 @@
   and compositions beyond the MVP, including ridge, elastic net, and Group
   LASSO. Preserve their parameters and diagnostics, and compare fitting,
   prediction, and supported paths with Rust results.
-- [ ] **Python sparse input:** Add a checked sparse CSC input contract and bind
+- [x] **Python sparse input:** Add a checked sparse CSC input contract and bind
   the compatible Rust fits and paths. Verify ownership, copies, validation,
   and agreement with dense input, and keep the advertised solver coverage
   within the tested matrix.
@@ -499,7 +499,7 @@ benchmark cases.
   penalty's strength parameters. Compare objectives, predictions, and
   available gap diagnostics with typed Rust fits and independent
   small-problem references.
-- [ ] **Sparse designs.** Implement the CSC input contract above for SciPy
+- [x] **Sparse designs.** Implement the CSC input contract above for SciPy
   matrices and arrays. Reuse the Rust sparse backend and validate indices,
   pointers, shapes, and finite values. Document copies and check agreement
   between dense and sparse fits and predictions. Cover Gaussian and logistic
