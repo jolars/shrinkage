@@ -483,6 +483,50 @@
   and agreement with dense input, and keep the advertised solver coverage
   within the tested matrix.
 
+#### Python support for clustlasso-cd
+
+Run the Shrinkage fits for the [clustlasso-cd competitor
+benchmarks](https://github.com/jolars/clustlasso-cd/tree/main/experiments/competitors)
+through the public Python API. The dense API already covers clustered lasso,
+weighted chain fused lasso, and SLOPE with Gaussian and logistic loss. Add the
+remaining Gaussian models and the input and stopping options needed for the
+benchmark cases.
+
+- [ ] **Structured penalties.** Bind the existing Rust `GraphFusedLasso`,
+  `HypergraphTotalVariation`, and `GroupLinf` penalties through `Problem`,
+  with Gaussian `HybridCoordinateDescent` and `ProximalGradient` fits.
+  Preserve edge and hyperedge weights, overlapping groups, and each
+  penalty's strength parameters. Compare objectives, predictions, and
+  available gap diagnostics with typed Rust fits and independent
+  small-problem references.
+- [ ] **Sparse designs.** Implement the CSC input contract above for SciPy
+  matrices and arrays. Reuse the Rust sparse backend and validate indices,
+  pointers, shapes, and finite values. Document copies and check agreement
+  between dense and sparse fits and predictions. Cover Gaussian and logistic
+  clustered lasso paths first, then the Gaussian TV and overlapping-group
+  fits. Verify that sparse input stays sparse through preprocessing and
+  fitting, including identity, row-selection, and sparse blur designs used
+  by the TV studies.
+- [ ] **Duality-gap stopping.** Add a relative gap criterion to the structured
+  Rust solvers where a feasible certificate is available, then expose it in
+  Python. Match the benchmark's null-loss denominator and check the full
+  original objective, including in logistic IRLS and with screening enabled.
+  Test loose certificates, degenerate null loss, and iteration limits. Keep
+  the benchmark's independent certificate as the acceptance check.
+- [ ] **Clustered-lasso paths.** Fit the shared explicit strength grid for
+  Gaussian Koussounadis2014 and logistic RCV1 at relative gap targets of
+  `1e-4`, `1e-5`, and `1e-6`. Verify the warm starts, L1 and fusion weights,
+  per-point status, and screening and working-set diagnostics against the
+  benchmark protocol. Use the same grid for every timed method.
+- [ ] **Benchmark adapters and release.** Run tractable checks from an installed
+  wheel, then exercise the public API on SLOPE, weighted chain fused lasso,
+  sparse clustered lasso, graph TV, hypergraph TV, and overlapping group
+  norms. Match preprocessing, intercepts, weights, and observation
+  operators. Include setup and binding copies in fit time, record the wheel
+  version and native extension hash, and retain fits that miss the accuracy
+  target. Document the tested combinations, release the Python package, and
+  update the research pin and adapters once the wheel passes those checks.
+
 #### R bindings
 
 - [ ] **R input contract:** Add the minimal optional binding package and
