@@ -35,7 +35,14 @@ Issues = "https://github.com/jolars/shrinkage/issues"
 
 [dependency-groups]
 docs = ["sphinx"]
-dev = ["matplotlib>=3.10", "maturin>=1.15,<2", "mypy>=1.14", "pytest>=8.3", "ruff>=0.16"]
+dev = [
+    "matplotlib>=3.10",
+    "maturin>=1.15,<2",
+    "mypy>=1.14",
+    "pytest>=8.3",
+    "ruff>=0.16",
+    "scikit-learn>=1.7",
+]
 benchmark = [
     "matplotlib>=3.10",
     "metewand>=0.4.0",
@@ -62,3 +69,7 @@ select = ["B", "E", "F", "I", "RUF", "SIM", "UP"]
 [tool.mypy]
 strict = true
 files = ["src/shrinkage", "tests", "../../scripts/check_python_artifacts.py"]
+
+[[tool.mypy.overrides]]
+module = ["sklearn", "sklearn.*"]
+ignore_missing_imports = true

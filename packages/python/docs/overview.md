@@ -46,6 +46,49 @@ penalizing it. Returned coefficients and the intercept use the original input
 scale. Check `fit.termination` to see whether the solver converged or reached
 its iteration limit.
 
+## Composable regression
+
+Use `PenalizedRegressor` to configure the penalty and solver before passing
+training data to `fit(X, y)`.
+
+```python
+from shrinkage import ClusteredLasso, PenalizedRegressor, ProximalGradient
+
+model = PenalizedRegressor(
+    penalty=ClusteredLasso(l1=0.1, fusion=0.05),
+    solver=ProximalGradient(),
+)
+model.fit(X, y)
+print(model.coef_)
+print(model.predict(X))
+```
+
+The default solver is `HybridCoordinateDescent()`. Check `model.termination_`
+for the convergence status.
+
+If you use scikit-learn, you can fit preprocessing and tune penalty parameters
+together.
+
+```python
+from sklearn.model_selection import GridSearchCV
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
+
+pipeline = Pipeline(
+    [
+        ("scale", StandardScaler()),
+        ("model", PenalizedRegressor(penalty=model.penalty, normalization="none")),
+    ]
+)
+search = GridSearchCV(pipeline, {"model__penalty__fusion": [0.01, 0.1]}, cv=2)
+search.fit(X, y)
+```
+
+The scaler learns its parameters within each training fold. Structured penalties
+refer to the columns that reach the estimator after preprocessing. If a
+transformer selects or reorders features, define graph edges, groups, or chain
+weights for the transformed columns.
+
 ## Other models
 
 Combine a loss, a penalty, and a solver for other models. For example, clustered

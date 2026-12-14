@@ -73,6 +73,7 @@ from .penalty import (
     Slope as Slope,
 )
 from .problem import Problem as Problem
+from .regressor import PenalizedRegressor as PenalizedRegressor
 from .solver import (
     HybridCoordinateDescent as HybridCoordinateDescent,
 )
@@ -106,6 +107,7 @@ __all__ = [
     "PathFit",
     "PathOptions",
     "PathTermination",
+    "PenalizedRegressor",
     "Preprocessing",
     "Problem",
     "ProximalFit",

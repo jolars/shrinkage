@@ -1,0 +1,187 @@
+"""Composable Gaussian regression with the scikit-learn estimator protocol."""
+
+from __future__ import annotations
+
+from dataclasses import fields, replace
+from typing import Self
+
+import numpy as np
+
+from ._common import FloatArray, Normalization
+from .datafit import Gaussian
+from .penalty import ModelPenalty
+from .problem import Problem
+from .solver import HybridCoordinateDescent, ProximalGradient
+
+__all__ = ["PenalizedRegressor"]
+
+_COMPONENTS = ("penalty", "solver")
+_Solver = HybridCoordinateDescent | ProximalGradient
+
+
+def _component_parameters(component: object) -> dict[str, object]:
+    if not isinstance(component, ModelPenalty | _Solver):
+        return {}
+    return {field.name: getattr(component, field.name) for field in fields(component)}
+
+
+def _float_array(values: object, name: str, ndim: int) -> FloatArray:
+    if hasattr(values, "format") and hasattr(values, "toarray"):
+        raise ValueError(
+            f"Sparse input is not supported for {name}; pass a dense array"
+        )
+    array = np.asarray(values)
+    if array.dtype.kind == "c":
+        raise ValueError(f"Complex data not supported for {name}")
+    if array.ndim != ndim:
+        raise ValueError(
+            f"{name} must be {ndim}D, got shape {array.shape}. Reshape your data."
+        )
+    result = np.require(array, dtype=np.float64, requirements=["A", "E"])
+    if not np.isfinite(result).all():
+        raise ValueError(f"{name} contains NaN or infinity")
+    return result
+
+
+class PenalizedRegressor:
+    """Fit a single-response Gaussian model with a structured penalty.
+
+    Pass a complete Shrinkage penalty and optionally a solver configuration.
+    The default solver is :class:`HybridCoordinateDescent`. The unpenalized
+    intercept and feature normalization follow :class:`Problem`. Coefficients,
+    intercept, and predictions use the original input scale.
+
+    Fitting accepts dense numeric array-like input and returns this estimator.
+    Fitted attributes include ``coef_``, ``intercept_``, ``n_features_in_``,
+    ``n_iter_``, ``objective_``, and ``termination_``. Check ``termination_``
+    before treating a fit as converged. The estimator can be cloned and tuned
+    by scikit-learn, which is only needed when using its tools.
+    """
+
+    def __init__(
+        self,
+        *,
+        penalty: ModelPenalty,
+        solver: _Solver | None = None,
+        fit_intercept: bool = True,
+        normalization: Normalization = "auto",
+    ) -> None:
+        self.penalty = penalty
+        self.solver = solver
+        self.fit_intercept = fit_intercept
+        self.normalization = normalization
+
+    def __sklearn_tags__(self) -> object:
+        """Report regressor tags when called by scikit-learn."""
+        from sklearn.utils import RegressorTags, Tags, TargetTags
+
+        return Tags(
+            estimator_type="regressor",
+            target_tags=TargetTags(required=True),
+            regressor_tags=RegressorTags(),
+        )
+
+    def get_params(self, deep: bool = True) -> dict[str, object]:
+        """Return constructor parameters and, if deep, component parameters."""
+        params: dict[str, object] = {
+            "penalty": self.penalty,
+            "solver": self.solver,
+            "fit_intercept": self.fit_intercept,
+            "normalization": self.normalization,
+        }
+        if deep:
+            for name in _COMPONENTS:
+                params.update(
+                    (f"{name}__{key}", value)
+                    for key, value in _component_parameters(params[name]).items()
+                )
+        return params
+
+    def set_params(self, **params: object) -> Self:
+        """Set parameters, replacing frozen components for nested updates."""
+        current = self.get_params(deep=False)
+        updates: dict[str, object] = {}
+        nested: dict[str, dict[str, object]] = {}
+        for key, value in params.items():
+            name, separator, field = key.partition("__")
+            if not separator and name in current:
+                updates[name] = value
+            elif separator and name in _COMPONENTS:
+                nested.setdefault(name, {})[field] = value
+            else:
+                raise ValueError(f"Invalid parameter {key!r} for PenalizedRegressor")
+        for name, changes in nested.items():
+            component = updates.get(name, current[name])
+            if not isinstance(component, ModelPenalty | _Solver):
+                raise ValueError(f"Set {name!r} before tuning its parameters")
+            valid = _component_parameters(component)
+            for field in changes:
+                if field not in valid:
+                    raise ValueError(f"Invalid parameter {name + '__' + field!r}")
+            # The nested parameter names are checked against the selected component.
+            updates[name] = replace(component, **changes)  # type: ignore[arg-type]
+        for name, value in updates.items():
+            setattr(self, name, value)
+        return self
+
+    def fit(self, X: object, y: object) -> Self:
+        """Fit on dense features and a one-dimensional numeric response."""
+        if y is None:
+            raise ValueError(
+                "PenalizedRegressor requires y to be passed, but the target y is None"
+            )
+        x = _float_array(X, "X", 2)
+        target = _float_array(y, "y", 1)
+        if x.shape[1] == 0:
+            raise ValueError(
+                f"0 feature(s) (shape={x.shape}) while a minimum of 1 is required."
+            )
+        solver = HybridCoordinateDescent() if self.solver is None else self.solver
+        problem = Problem(
+            x,
+            Gaussian(target, fit_intercept=self.fit_intercept),
+            self.penalty,
+            normalization=self.normalization,
+        )
+        result = problem.fit_with(solver)
+        self.coef_ = result.coefficients
+        self.intercept_ = result.intercept
+        self.n_features_in_ = x.shape[1]
+        self.n_iter_ = result.iterations
+        self.objective_ = result.objective
+        self.termination_ = result.termination
+        return self
+
+    def predict(self, X: object) -> FloatArray:
+        """Predict response means on the original input scale."""
+        if not hasattr(self, "coef_"):
+            message = "PenalizedRegressor must be fitted before prediction"
+            try:
+                from sklearn.exceptions import NotFittedError
+            except ImportError:
+                raise ValueError(message) from None
+            raise NotFittedError(message)
+        x = _float_array(X, "X", 2)
+        if x.shape[1] != self.n_features_in_:
+            raise ValueError(
+                f"X has {x.shape[1]} features, but PenalizedRegressor is expecting "
+                f"{self.n_features_in_} features as input"
+            )
+        with np.errstate(over="raise", invalid="raise"):
+            return x @ self.coef_ + self.intercept_
+
+    def score(self, X: object, y: object) -> float:
+        """Return the coefficient of determination (R²)."""
+        prediction = self.predict(X)
+        target = _float_array(y, "y", 1)
+        if target.size != prediction.size:
+            raise ValueError("y length must equal the number of X rows")
+        if target.size < 2:
+            return float("nan")
+        residual = target - prediction
+        centered = target - target.mean()
+        residual_sum = float(residual @ residual)
+        total_sum = float(centered @ centered)
+        if total_sum == 0.0:
+            return float(residual_sum == 0.0)
+        return 1.0 - residual_sum / total_sum

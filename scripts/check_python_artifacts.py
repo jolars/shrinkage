@@ -42,7 +42,9 @@ def check_wheel(wheel: Path, directory: Path, tests: Path) -> None:
         str(executable),
         "-I",
         "-c",
-        "import importlib.util; assert importlib.util.find_spec('matplotlib') is None",
+        "import importlib.util; "
+        "assert importlib.util.find_spec('matplotlib') is None; "
+        "assert importlib.util.find_spec('sklearn') is None",
         cwd=directory,
     )
     discover = (
