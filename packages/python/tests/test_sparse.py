@@ -24,6 +24,7 @@ from shrinkage import (
     ProximalGradient,
     Slope,
     StoppingCriterion,
+    WorkingSetPolicy,
 )
 
 
@@ -45,22 +46,36 @@ class SparseTests(unittest.TestCase):
             (Gaussian(y), float(np.var(y)) / 2),
             (Binomial(response), float(-xlogy(mean, mean) - xlogy(1 - mean, 1 - mean))),
         )
-        penalties = (
-            ClusteredLasso(0.06, 0.001),
-            ClusteredLasso(0.015, 0.0003),
+        p = x.shape[1]
+        penalties = tuple(
+            ClusteredLasso(l1, l1 / (p - 1)) for l1 in (0.06, 0.015, 0.015)
         )
-        stopping = StoppingCriterion.duality_gap(1e-6)
-        for (datafit, null_loss), solver_type in product(
-            datafits, (HybridCoordinateDescent, ProximalGradient)
+        policy = WorkingSetPolicy.adaptive(initial_size=2)
+        for (datafit, null_loss), solver_type, target in product(
+            datafits, (HybridCoordinateDescent, ProximalGradient), (1e-4, 1e-5, 1e-6)
         ):
-            solver = solver_type(stopping=stopping)
+            stopping = StoppingCriterion.duality_gap(target)
+            solver = solver_type(stopping=stopping, working_set_policy=policy)
             for design in (x, sparse):
                 path = Problem(
                     design, datafit, penalties[0], normalization="none"
                 ).fit_path_with(solver, penalties)
-                for fit, penalty in zip(path.fits, penalties, strict=True):
+                self.assertEqual(path.penalties, penalties)
+                self.assertEqual(path.termination, "completed")
+                fits = path.fits
+                self.assertGreater(fits[1].iterations, 0)
+                self.assertEqual(fits[2].iterations, 0)
+                np.testing.assert_array_equal(
+                    fits[1].coefficients, fits[2].coefficients
+                )
+                self.assertEqual(fits[1].intercept, fits[2].intercept)
+                for fit, penalty in zip(fits, penalties, strict=True):
                     with self.subTest(
-                        datafit=type(datafit), solver=solver_type, penalty=penalty
+                        datafit=type(datafit),
+                        solver=solver_type,
+                        target=target,
+                        design=type(design),
+                        penalty=penalty,
                     ):
                         self.assertEqual(fit.termination, "converged")
                         self.assertEqual(fit.stopping, stopping)
@@ -73,6 +88,18 @@ class SparseTests(unittest.TestCase):
                         beta = fit.coefficients
                         theta = fit.dual_certificate
                         assert theta is not None
+                        self.assertAlmostEqual(float(theta.sum()), 0.0, delta=1e-12)
+                        correlations = np.sort(design.T @ theta)
+                        ranks = np.arange(1, p + 1)
+                        capacity = penalty.l1 * ranks + penalty.fusion * ranks * (
+                            p - ranks
+                        )
+                        self.assertTrue(
+                            np.all(np.cumsum(correlations[::-1]) <= capacity + 1e-12)
+                        )
+                        self.assertTrue(
+                            np.all(-np.cumsum(correlations) <= capacity + 1e-12)
+                        )
                         eta = fit.predict(design)
                         if isinstance(datafit, Binomial):
                             loss = np.mean(np.logaddexp(0, eta) - response * eta)
@@ -95,6 +122,21 @@ class SparseTests(unittest.TestCase):
                             fit.stopping_value, primal - dual, delta=1e-10
                         )
                         self.assertLessEqual(fit.stopping_value, fit.stopping_threshold)
+                        screened = fit.screening_diagnostics
+                        working = fit.working_set_diagnostics
+                        self.assertTrue(screened.supported)
+                        self.assertGreater(screened.certificate_passes, 0)
+                        self.assertEqual(
+                            screened.active_dimension + screened.screened_features, p
+                        )
+                        self.assertEqual(working.policy, policy)
+                        self.assertGreater(working.full_checks, 0)
+                        self.assertLessEqual(
+                            np.count_nonzero(beta), working.active_dimension
+                        )
+                        self.assertLessEqual(
+                            working.active_dimension, screened.active_dimension
+                        )
 
     def test_regularization_paths_match_dense(self) -> None:
         from scipy.sparse import csc_array, csc_matrix

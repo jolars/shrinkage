@@ -203,6 +203,7 @@ struct ProximalSettings {
     initial_step: f64,
     max_backtracks: usize,
     screening: bool,
+    working_set_policy: WorkingSetPolicy,
 }
 
 impl ProximalSettings {
@@ -211,7 +212,8 @@ impl ProximalSettings {
             .max_iterations(self.max_iterations)
             .initial_step(self.initial_step)
             .max_backtracks(self.max_backtracks)
-            .screening(self.screening);
+            .screening(self.screening)
+            .working_set_policy(self.working_set_policy);
         match self.stopping {
             Some(stopping) => solver.terminate_on(stopping),
             None => solver,
@@ -368,6 +370,7 @@ impl PySolver {
         initial_step: f64,
         max_backtracks: isize,
         screening: bool,
+        working_set_policy: PolicyInput,
     ) -> PyResult<Self> {
         Ok(Self {
             method: Method::Proximal(ProximalSettings {
@@ -375,6 +378,7 @@ impl PySolver {
                 initial_step,
                 max_backtracks: nonnegative("max_backtracks", max_backtracks)?,
                 screening,
+                working_set_policy: policy(working_set_policy)?,
                 stopping: stopping.map(parse_stopping).transpose()?,
             }),
         })
@@ -618,9 +622,9 @@ impl PyModelFit {
         )
     }
     #[getter]
-    fn working_set_diagnostics(&self) -> PyResult<WorkingRecord> {
-        let d = self.hybrid_fit()?.working_set_diagnostics();
-        Ok((
+    fn working_set_diagnostics(&self) -> WorkingRecord {
+        let d = fitted!(self, working_set_diagnostics);
+        (
             policy_record(d.policy),
             d.full_checks,
             d.restricted_checks,
@@ -631,7 +635,7 @@ impl PyModelFit {
             d.peak_active_dimension,
             d.feature_visits,
             d.block_visits,
-        ))
+        )
     }
     #[getter]
     fn cluster_labels(&self) -> PyResult<Vec<usize>> {

@@ -140,8 +140,35 @@ print(path.coefficients)
 ```
 
 Paths reuse previous fits to reduce computation. Each row of `path.coefficients`
-corresponds to one penalty strength. You can also supply an explicit sequence of
-penalties with `problem.fit_path_with(...)`.
+corresponds to one fitted model.
+
+Use an explicit path when you already have a grid of L1 and fusion strengths.
+The same grid works with `Gaussian` or `Binomial` and with either
+`HybridCoordinateDescent` or `ProximalGradient`.
+
+```python
+from shrinkage import StoppingCriterion, WorkingSetPolicy
+
+penalties = [
+    ClusteredLasso(l1=0.1, fusion=0.05),
+    ClusteredLasso(l1=0.05, fusion=0.02),
+    ClusteredLasso(l1=0.025, fusion=0.02),
+]
+solver = HybridCoordinateDescent(
+    stopping=StoppingCriterion.duality_gap(1e-6),
+    working_set_policy=WorkingSetPolicy.ever_active(),
+)
+path = problem.fit_path_with(solver, penalties)
+for penalty, fit in zip(path.penalties, path.fits, strict=True):
+    print(penalty, fit.termination, fit.duality_gap, fit.stopping_threshold)
+```
+
+The solver fits the sequence in the supplied order and starts each point from
+the previous fit, including points that reached their iteration limit. The
+duality-gap threshold is the requested relative tolerance times the loss at zero
+coefficients with the intercept optimized when fitted. Inspect each point's
+`screening_diagnostics` and `working_set_diagnostics` for the work performed
+under that penalty.
 
 ## Cross-validation
 

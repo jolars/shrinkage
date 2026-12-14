@@ -1,4 +1,6 @@
-# Python lasso benchmark
+# Python benchmarks
+
+## Lasso convergence
 
 This comparison plots lasso convergence for shrinkage, scikit-learn, and skglm
 on one dense Gaussian problem at one regularization strength. The horizontal
@@ -91,3 +93,39 @@ taking new measurements.
 Benchmark dependencies are optional development tools. Ordinary package installs
 and documentation builds do not require them, the Metewand CLI, or a benchmark
 run.
+
+## Clustered lasso paths
+
+`clustered_paths.py` checks the Shrinkage Python API on the shared grids for
+dense Gaussian Koussounadis2014 and sparse logistic RCV1 (the LIBSVM training
+split). Use the [clustlasso-cd path
+trial](https://github.com/jolars/clustlasso-cd/blob/f3bc39d/hpc/README.md#run-the-clustered-lasso-path-trial)
+environment with a release build of Shrinkage installed. Add the research
+checkout's `experiments` directory to `PYTHONPATH` to use its materializer and
+independent dual certificate.
+
+```sh
+export PYTHONPATH="/path/to/clustlasso-cd/experiments"
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 RAYON_NUM_THREADS=1
+mkdir -p .build/paths
+python packages/python/benchmarks/clustered_paths.py .build/paths/koussounadis2014 \
+  --materialize koussounadis2014 > .build/paths/koussounadis2014.jsonl
+python packages/python/benchmarks/clustered_paths.py .build/paths/rcv1 \
+  --materialize rcv1 > .build/paths/rcv1.jsonl
+```
+
+For an existing materialized dataset, pass its directory with `data.json` and
+the design and response artifacts. Each solver uses the same prepared design,
+free intercept, and ordered penalties at all three targets (`1e-4`, `1e-5`, and
+`1e-6`). For strength $s$ and $p$ features the L1 strength is $s/2$ and the
+fusion strength is $s/[2(p - 1)]$ per unordered pair. The timer covers penalty
+and solver setup, the binding's input copies, and the complete warm fit.
+Loading, grid preparation, and independent certification run outside the timer.
+
+The output contains one JSON record per solver and target, with the input
+checksum, exact grid, native extension checksum, and per-point status and work
+counters. It reports the independent gap divided by the greater of 1 and the
+primal objective, as in the research benchmark. It also reports the gap divided
+by the null loss, the scale Shrinkage uses for stopping. A run exits
+unsuccessfully if the benchmark certificate misses its target at any point,
+after recording the point diagnostics.

@@ -70,7 +70,7 @@ class PathFit(Generic[FitT]):
     """Owned path in fitting order, with a complete result at every point.
 
     ``fits[i]`` exposes every single-fit diagnostic and prediction method.
-    ``penalties[i]`` retains both fusion strengths and all edge or rank
+    ``penalties[i]`` retains the L1 and fusion strengths and any edge or rank
     weights. Finite iteration-limit points remain in the path and warm-start
     the next point. A fitting error raises without returning a partial path.
     Results retain no training arrays. Returned arrays are independent copies.

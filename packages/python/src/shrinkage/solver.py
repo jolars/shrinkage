@@ -57,7 +57,7 @@ class WorkingSetPolicy:
 
     @classmethod
     def auto(cls) -> WorkingSetPolicy:
-        """Use adaptive sets for single fits, or ever-active sets for paths."""
+        """Use adaptive sets for single fits and ever-active sets for paths."""
         return cls("auto")
 
     @classmethod
@@ -136,7 +136,9 @@ class ProximalGradient:
     iteration, with zero permitting only the first trial. ``stopping=None``
     uses absolute full-space mapping tolerance ``1e-6``. Select
     ``StoppingCriterion.duality_gap(...)`` to stop on a feasible gap for the
-    complete original objective. Screening is enabled by default.
+    complete original objective. Screening is enabled by default. Configure
+    working sets independently with ``working_set_policy``. Restrictions
+    require a penalty and design that support updates on selected features.
     """
 
     stopping: StoppingCriterion | None = field(default=None, kw_only=True)
@@ -144,12 +146,17 @@ class ProximalGradient:
     initial_step: float = field(default=1.0, kw_only=True)
     max_backtracks: int = field(default=100, kw_only=True)
     screening: bool = field(default=True, kw_only=True)
+    working_set_policy: WorkingSetPolicy = field(
+        default_factory=WorkingSetPolicy.auto, kw_only=True
+    )
 
     def _native(self) -> _shrinkage._Solver:
+        policy = self.working_set_policy
         return _shrinkage._Solver.proximal_gradient(
             stopping_spec(self.stopping),
             self.max_iterations,
             self.initial_step,
             self.max_backtracks,
             self.screening,
+            (policy.kind, policy.initial_size, policy.prune),
         )

@@ -93,6 +93,7 @@ class _Solver:
         initial_step: float,
         max_backtracks: int,
         screening: bool,
+        working_set_policy: _PolicySpec,
     ) -> _Solver: ...
     def fit(
         self,

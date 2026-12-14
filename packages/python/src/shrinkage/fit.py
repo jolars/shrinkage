@@ -155,6 +155,12 @@ class ProximalFit:
         """Certified restrictions and work in the original feature space."""
         return ScreeningDiagnostics(*self._native.screening_diagnostics)
 
+    @property
+    def working_set_diagnostics(self) -> WorkingSetDiagnostics:
+        """Effective working-set policy and feature and block work counters."""
+        policy, *counts = self._native.working_set_diagnostics
+        return WorkingSetDiagnostics(WorkingSetPolicy(*policy), *counts)
+
     def predict(self, x: object, *, copy: bool = True) -> FloatArray:
         """Predict means or logits, returning float64 shape ``(n_samples,)``.
 
@@ -228,9 +234,3 @@ class HybridFit(ProximalFit):
         """Configured Gaussian or logistic quadratic curvature policy."""
         kind, curvature, backtracks = self._native.step_policy
         return HybridStep(kind, curvature, backtracks)
-
-    @property
-    def working_set_diagnostics(self) -> WorkingSetDiagnostics:
-        """Effective working-set policy and feature and block work counters."""
-        policy, *counts = self._native.working_set_diagnostics
-        return WorkingSetDiagnostics(WorkingSetPolicy(*policy), *counts)

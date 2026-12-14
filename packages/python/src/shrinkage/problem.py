@@ -144,10 +144,10 @@ class Problem:
         All points must match the problem penalty's type. Both strengths and
         weights may change independently. Empty, repeated, and nonmonotone
         sequences are accepted. The problem's own penalty supplies only the
-        type for explicit paths. HybridCoordinateDescent ``auto`` working sets
-        resolve to ``ever_active``. Each point has its own solver budget, and finite
-        iteration-limit fits warm-start subsequent points. Errors raise
-        without returning a partial path. Input and GIL rules match fit.
+        type for explicit paths. Where supported, ``auto`` working sets resolve
+        to ``ever_active``. Each point has its own solver budget, and finite
+        iteration-limit fits warm-start subsequent points. Errors raise without
+        returning a partial path. Input and GIL rules match fit.
         """
         family = self._validate(solver)
         base = self._path_penalty()
