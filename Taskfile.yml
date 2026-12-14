@@ -286,6 +286,14 @@ tasks:
         BLIS_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 RAYON_NUM_THREADS=1
         Rscript --vanilla benches/r-chain-fused-lasso/run.R {{.CLI_ARGS}}
 
+  r:bench:clustered:
+    desc: Compare Gaussian clustered lasso fits in R
+    cmds:
+      - >-
+        OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+        BLIS_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 RAYON_NUM_THREADS=1
+        Rscript --vanilla benches/r-clustered-lasso/run.R {{.CLI_ARGS}}
+
   r:bench:slope:
     desc: Compare Gaussian SLOPE fits on three Datamonger datasets
     env:

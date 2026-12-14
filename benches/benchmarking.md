@@ -260,6 +260,9 @@ The [chain fused lasso benchmark](r-chain-fused-lasso/README.md) compares
 Shrinkage with genlasso and penalized at one penalty on a dense Gaussian
 problem.
 
+The [clustered lasso benchmark](r-clustered-lasso/README.md) compares Shrinkage
+with genlasso on two small, dense Gaussian problems with complete graphs.
+
 The [SLOPE benchmark harness](r-slope/README.md) compares single Gaussian fits
 on three Datamonger datasets and records the measurements for the R vignette.
 

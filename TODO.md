@@ -533,12 +533,10 @@ record package versions.
   and penalized's single fit with Shrinkage on a dense, full-column-rank
   design. The [benchmark](benches/r-chain-fused-lasso/README.md) checks the
   objective and relative duality gap for all three packages.
-- [ ] **Clustered lasso:** Pass a complete graph incidence matrix to
-  `genlasso::fusedlasso()` and use the same penalty conversion as for the
-  chain. Each unordered pair contributes one absolute difference of signed
-  coefficients. Start with small full-column-rank designs because the number
-  of edges grows quadratically with the predictor count. [genlasso
-  reference](https://search.r-project.org/CRAN/refmans/genlasso/html/fusedlasso.html)
+- [x] **Clustered lasso:** Compare genlasso's complete graph path through a
+  requested lambda with Shrinkage on two small, full-column-rank designs.
+  The [benchmark](benches/r-clustered-lasso/README.md) checks the objective
+  and relative duality gap for both packages.
 - [ ] **Hypergraph total variation:** Expose the penalty in R, then compare with
   `CVXR` and Clarabel. Use lower and upper bounds on the coefficients in
   each hyperedge to model its weighted range, alongside the L1 penalty.
