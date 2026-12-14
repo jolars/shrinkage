@@ -529,16 +529,10 @@ record package versions.
 - [x] **SLOPE:** Compare with the released R package's hybrid solver at one
   penalty on three Datamonger datasets. Record fits at matched accuracy in
   the [Quarto vignette](packages/r/vignettes/slope-benchmark.qmd).
-- [ ] **Chain fused lasso:** Start with a dense, full-column-rank design, a
-  centered response, no intercept, and unit edge weights. Compare with
-  `genlasso::fusedlasso1d()`. With positive fusion strength, set lambda to
-  `n * fusion` and gamma to `l1 / fusion`. Verify that the path covers the
-  requested lambda and include path computation in the fit time. Check
-  `penalized::penalized(fusedl = TRUE)` against the same objective as a
-  candidate for timing a single fit. [genlasso
-  reference](https://search.r-project.org/CRAN/refmans/genlasso/html/fusedlasso.html)
-  [penalized
-  reference](https://search.r-project.org/CRAN/refmans/penalized/html/penalized.html)
+- [x] **Chain fused lasso:** Compare genlasso's path through a requested lambda
+  and penalized's single fit with Shrinkage on a dense, full-column-rank
+  design. The [benchmark](benches/r-chain-fused-lasso/README.md) checks the
+  objective and relative duality gap for all three packages.
 - [ ] **Clustered lasso:** Pass a complete graph incidence matrix to
   `genlasso::fusedlasso()` and use the same penalty conversion as for the
   chain. Each unordered pair contributes one absolute difference of signed
