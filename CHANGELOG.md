@@ -1,5 +1,42 @@
 # Changelog
 
+## [0.5.0](https://github.com/jolars/shrinkage/compare/v0.4.0...v0.5.0) (2026-12-14)
+
+### Breaking changes
+
+- share the working-set solver loop ([`4276c8d`](https://github.com/jolars/shrinkage/commit/4276c8d66eac23f0f6724c6c95cdb4ecb7bbe033))
+- support `zarrs` 0.23 ([`9bc2f9b`](https://github.com/jolars/shrinkage/commit/9bc2f9b8a3ef1f48448bc0d35654594e38647e5b))
+
+### Features
+
+- share L1 screening across solvers ([`5267bae`](https://github.com/jolars/shrinkage/commit/5267baef66cbfb02922855e39df0374d97cac7a7))
+- **python:** add cross-validation and plotting ([`25a0795`](https://github.com/jolars/shrinkage/commit/25a079554245d25348bf3007aa014311e2ac9141))
+- use sparse aggregates for CSC SLOPE ([`d472a69`](https://github.com/jolars/shrinkage/commit/d472a690f0c9ed72b04446bae733d4c33c39b711))
+- use sparse aggregates for CSC chain fused lasso ([`1aa329c`](https://github.com/jolars/shrinkage/commit/1aa329c90308bac33692c5fd41a14d7b2e9dda9e))
+- use sparse aggregates for CSC clustered lasso ([`f3d2103`](https://github.com/jolars/shrinkage/commit/f3d2103971253808625ceeed3ff8d9fb197bf20d))
+- add overlapping group infinity solvers ([`6369ae1`](https://github.com/jolars/shrinkage/commit/6369ae12382b3a676601201ed657e57fc036b31c))
+- add PDHG prox updates for graph and hypergraph TV ([`00fe1b4`](https://github.com/jolars/shrinkage/commit/00fe1b45e7e76cca0a12788e4d058ab78bbba3d3))
+- add hypergraph total variation ([`2131f77`](https://github.com/jolars/shrinkage/commit/2131f7759ecf5c61b5c1ab346cc2538a72c0610c))
+- add weighted graph fused lasso ([`fb4aaac`](https://github.com/jolars/shrinkage/commit/fb4aaace8083656ebf70f89017c2aa999f470082))
+- support `zarrs` 0.23 ([`9bc2f9b`](https://github.com/jolars/shrinkage/commit/9bc2f9b8a3ef1f48448bc0d35654594e38647e5b))
+- **r:** add r package ([`3dd8522`](https://github.com/jolars/shrinkage/commit/3dd8522bc10a6e3a02353d454dced2b5977085c0))
+
+### Bug Fixes
+
+- preserve hypergraph penalty sums and sweep extrema ([`98ed8f8`](https://github.com/jolars/shrinkage/commit/98ed8f87fe381daf5ff0622b4f1e327efca2fd1e))
+- preserve exact graph proximal cuts and frozen blocks ([`1bc643b`](https://github.com/jolars/shrinkage/commit/1bc643bf13401630865f19f2da8e7b2db9db7fdd))
+- **docs:** restore compatibility with Diplodocus 0.21 ([`3a5b8d4`](https://github.com/jolars/shrinkage/commit/3a5b8d48f6cabdb575c63eccca31e17abbc9a12f))
+
+### Performance Improvements
+
+- use sequential strong sets on Gaussian SLOPE paths ([`cab770f`](https://github.com/jolars/shrinkage/commit/cab770fa7f03711ce440c1661585410f7dce1480))
+- trigger full Gaussian SLOPE checks from restricted progress ([`c683071`](https://github.com/jolars/shrinkage/commit/c683071c97a73941b2f053f554477fb4bfa213e5))
+- reuse working columns for full-check predictors ([`adb18ad`](https://github.com/jolars/shrinkage/commit/adb18ad84f01b277d88ff179896f94b304c490ae))
+- avoid redundant SLOPE cluster relabeling ([`ae5d36d`](https://github.com/jolars/shrinkage/commit/ae5d36d667d801dbd9d07f963ccf365e3a953e8d))
+- defer full Gaussian SLOPE checks ([`5ac7b7b`](https://github.com/jolars/shrinkage/commit/5ac7b7b8882226e5b10948d2904030d4a5644eee))
+- fuse IRLS column summaries with LazyMatrix 0.13 ([`0c74437`](https://github.com/jolars/shrinkage/commit/0c74437ebbdabfce294ab1b20c6cbb4f1911f80f))
+- update sparse Gaussian hybrid residuals with an offset ([`bd449d7`](https://github.com/jolars/shrinkage/commit/bd449d7309e3cef8ffd181169eaf33a6d73353f7))
+
 ## [0.4.0](https://github.com/jolars/shrinkage/compare/v0.3.0...v0.4.0) (2026-11-10)
 
 ### Breaking changes

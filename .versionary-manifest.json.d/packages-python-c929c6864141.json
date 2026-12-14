@@ -1,11 +1,11 @@
 {
   "manifest-version": 1,
   "path": "packages/python",
-  "baseline-sha": "aded4d49cf77eae06cf915d2a5aa8fc1eefb2274",
+  "baseline-sha": "dbdaa6057df564f5d4482c76006f1b1c982e79c0",
   "release-target": {
     "path": "packages/python",
-    "version": "0.3.1",
-    "tag": "shrinkage-python-v0.3.1"
+    "version": "0.4.0",
+    "tag": "shrinkage-python-v0.4.0"
   },
-  "release-branch": "versionary/release-shrinkage-python-c929c6864141"
+  "release-branch": "versionary/release-shrinkage-cdb4ee2aea69"
 }
