@@ -20,9 +20,12 @@ from shrinkage import (
     ChainFusedLasso,
     ClusteredLasso,
     Gaussian,
+    GraphFusedLasso,
+    GroupLinf,
     HybridCoordinateDescent,
     HybridFit,
     HybridStep,
+    HypergraphTotalVariation,
     Lasso,
     Normalization,
     Problem,
@@ -34,6 +37,7 @@ from shrinkage import (
     WorkingSetDiagnostics,
     WorkingSetPolicy,
 )
+from shrinkage.penalty import ModelPenalty
 
 FloatArray = npt.NDArray[np.float64]
 Penalty = ClusteredLasso | ChainFusedLasso | Slope
@@ -48,7 +52,7 @@ def penalties() -> tuple[Penalty, ...]:
 
 
 def objective(
-    fit: ProximalFit, x: FloatArray, y: FloatArray, penalty: Penalty
+    fit: ProximalFit, x: FloatArray, y: FloatArray, penalty: ModelPenalty
 ) -> float:
     eta = x @ fit.coefficients + fit.intercept
     if fit.family == "gaussian":
@@ -59,6 +63,10 @@ def objective(
     beta = fit.coefficients * (1 if scales is None else scales)
     if isinstance(penalty, Slope):
         return loss + float(np.asarray(penalty.weights) @ np.sort(abs(beta))[::-1])
+    if isinstance(penalty, GroupLinf):
+        magnitudes = [np.max(np.abs(beta[list(group)])) for group in penalty.groups]
+        weights = 1.0 if penalty.weights is None else np.asarray(penalty.weights)
+        return loss + penalty.strength * float(np.sum(weights * np.asarray(magnitudes)))
     value = penalty.l1 * float(abs(beta).sum())
     if isinstance(penalty, ClusteredLasso):
         value += penalty.fusion * sum(
@@ -66,9 +74,17 @@ def objective(
             for i in range(len(beta))
             for j in range(i + 1, len(beta))
         )
-    else:
+    elif isinstance(penalty, ChainFusedLasso):
         weights = 1 if penalty.weights is None else np.asarray(penalty.weights)
         value += penalty.fusion * float(np.sum(weights * abs(np.diff(beta))))
+    else:
+        differences = (
+            [abs(beta[i] - beta[j]) for i, j in penalty.edges]
+            if isinstance(penalty, GraphFusedLasso)
+            else [np.ptp(beta[list(edge)]) for edge in penalty.hyperedges]
+        )
+        weights = 1.0 if penalty.weights is None else np.asarray(penalty.weights)
+        value += penalty.fusion * float(np.sum(weights * np.asarray(differences)))
     return loss + value
 
 
@@ -95,6 +111,145 @@ class ModelTests(unittest.TestCase):
         self.y = np.array([1.0, 2.3, 0.8, 3.9, 4.2, 2.7, 6.1, 5.4])
         self.binary_y = np.array([0.1, 0.2, 0.25, 0.3, 0.65, 0.7, 0.8, 0.9])
 
+    def test_structured_gaussian_fits_match_known_optima(self) -> None:
+        beta = np.array([1.0, -0.5, 1.0, 0.25, -0.25])
+        x = np.eye(len(beta))
+        # Choose a penalty subgradient at beta, including interior choices
+        # for tied coefficients. With y = beta + n * subgradient and X = I,
+        # stationarity of the strictly convex objective determines the fit.
+        cases = (
+            (
+                GraphFusedLasso(
+                    0.125,
+                    0.25,
+                    edges=[(0, 2), (1, 3), (3, 1), (2, 3)],
+                    weights=[0.5, 1.0, 0.5, 0.25],
+                ),
+                [0.1875, -0.5, 0.125, 0.4375, -0.125],
+                0.703125,
+            ),
+            (
+                HypergraphTotalVariation(
+                    0.125,
+                    0.25,
+                    hyperedges=[[0, 1, 2], [2, 3, 4], [2, 4, 0]],
+                    weights=[1.0, 0.5, 0.25],
+                ),
+                [0.3125, -0.375, 0.375, 0.125, -0.3125],
+                0.984375,
+            ),
+            (
+                GroupLinf(
+                    0.25,
+                    groups=[[0, 1, 2], [1, 3, 4], [2, 4]],
+                    weights=[0.5, 1.0, 0.25],
+                ),
+                [0.0625, -0.25, 0.125, 0.0, 0.0],
+                0.3125,
+            ),
+        )
+        stopping = StoppingCriterion.proximal_gradient_mapping(1e-9)
+        for penalty, subgradient, penalty_value in cases:
+            y = beta + len(beta) * np.asarray(subgradient)
+            problem = Problem(
+                x, Gaussian(y, fit_intercept=False), penalty, normalization="none"
+            )
+            objective = np.mean((y - beta) ** 2) / 2 + penalty_value
+            for solver in (
+                HybridCoordinateDescent(stopping=stopping),
+                ProximalGradient(stopping=stopping),
+            ):
+                with self.subTest(penalty=penalty, solver=type(solver)):
+                    fit = problem.fit_with(solver)
+                    self.assertEqual(fit.termination, "converged")
+                    np.testing.assert_allclose(fit.predict(x), beta, atol=1e-8)
+                    self.assertAlmostEqual(fit.objective, objective, delta=1e-9)
+                    gap = fit.duality_gap
+                    assert gap is not None
+                    self.assertGreaterEqual(gap, 0.0)
+                    self.assertLess(gap, 1e-6)
+
+    def test_structured_penalty_copies_topology_and_weights(self) -> None:
+        topology = np.array([[0, 1], [1, 3]], dtype=np.int64)
+        weights = np.array([0.75, 0.25])
+        graph = GraphFusedLasso(0.1, 0.2, edges=topology, weights=weights)
+        hypergraph = HypergraphTotalVariation(
+            0.1, 0.2, hyperedges=topology, weights=weights
+        )
+        group = GroupLinf(0.1, groups=topology, weights=weights)
+        topology[:] = -1
+        weights[:] = np.nan
+        for penalty, members in (
+            (graph, graph.edges),
+            (hypergraph, hypergraph.hyperedges),
+            (group, group.groups),
+        ):
+            with self.subTest(penalty=penalty):
+                self.assertEqual(members, ((0, 1), (1, 3)))
+                self.assertEqual(penalty.weights, (0.75, 0.25))
+                fit = Problem(self.x, Gaussian(self.y), penalty).fit_with(
+                    HybridCoordinateDescent()
+                )
+                self.assertEqual(fit.termination, "converged")
+
+    def test_structured_penalty_defaults_and_fit_scope(self) -> None:
+        solver = ProximalGradient()
+        for default, weighted in (
+            (
+                GraphFusedLasso(0.1, 0.2, edges=[(0, 2)]),
+                GraphFusedLasso(0.1, 0.2, edges=[(0, 2)], weights=[1.0]),
+            ),
+            (
+                HypergraphTotalVariation(0.1, 0.2, hyperedges=[[0, 1, 2]]),
+                HypergraphTotalVariation(
+                    0.1, 0.2, hyperedges=[[0, 1, 2]], weights=[1.0]
+                ),
+            ),
+            (
+                GroupLinf(0.1, groups=[[0, 1, 2]]),
+                GroupLinf(0.1, groups=[[0, 1, 2]], weights=[1.0]),
+            ),
+        ):
+            with self.subTest(penalty=default):
+                problem = Problem(self.x, Gaussian(self.y), default)
+                fit = problem.fit_with(solver)
+                explicit = Problem(self.x, Gaussian(self.y), weighted).fit_with(solver)
+                np.testing.assert_array_equal(fit.coefficients, explicit.coefficients)
+                with self.assertRaisesRegex(ValueError, "requires a Gaussian datafit"):
+                    Problem(self.x, Binomial(self.binary_y), default).fit_with(solver)
+                with self.assertRaisesRegex(ValueError, "single Gaussian fits"):
+                    problem.fit_path_with(solver, [])
+                with self.assertRaisesRegex(ValueError, "single Gaussian fits"):
+                    problem.fit_regularization_path_with(solver)
+                with self.assertRaisesRegex(ValueError, "single Gaussian fits"):
+                    problem.cross_validate_path_with(solver, [])
+                with self.assertRaisesRegex(ValueError, "single Gaussian fits"):
+                    problem.cross_validate_regularization_path_with(solver)
+
+    def test_invalid_structured_penalty_inputs(self) -> None:
+        with self.assertRaisesRegex(ValueError, "feature indices must be nonnegative"):
+            GraphFusedLasso(0.1, 0.2, edges=[(-1, 2)])
+        with self.assertRaises(TypeError):
+            GroupLinf(0.1, groups=cast(Any, [[0, 1.5]]))
+        invalid = (
+            (GraphFusedLasso(0.1, 0.2, edges=[(2, 2)]), "invalid graph edge"),
+            (GraphFusedLasso(0.1, 0.2, edges=[(0, 4)]), "invalid graph edge"),
+            (HypergraphTotalVariation(0.1, 0.2, hyperedges=[[]]), "invalid hyperedge"),
+            (
+                HypergraphTotalVariation(0.1, 0.2, hyperedges=[[0, 1]], weights=[-1]),
+                "invalid hyperedge",
+            ),
+            (GroupLinf(0.1, groups=[[4]]), "invalid infinity group"),
+            (GroupLinf(np.inf, groups=[[0]]), "group strength"),
+            (GroupLinf(0.1, groups=[[0, 1]], weights=[]), "one value per"),
+        )
+        for penalty, message in invalid:
+            with (
+                self.subTest(penalty=penalty),
+                self.assertRaisesRegex(ValueError, message),
+            ):
+                Problem(self.x, Gaussian(self.y), penalty).fit_with(ProximalGradient())
+
     def test_all_diagnostics_match_typed_public_rust_fixtures(self) -> None:
         # Floating-point results can change the number of sweeps across platforms.
         fixture_path = Path(__file__).with_name("fixtures") / "model_rust.json"
@@ -103,6 +258,26 @@ class ModelTests(unittest.TestCase):
         fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
         x = np.asarray(fixture["x"], dtype=np.float64)
         predict_x = np.asarray(fixture["predict_x"], dtype=np.float64)
+        reference_penalties = (
+            *penalties(),
+            GraphFusedLasso(
+                0.03,
+                0.06,
+                edges=[(0, 1), (1, 3), (3, 0), (1, 0)],
+                weights=[0.5, 2.0, 0.25, 0.5],
+            ),
+            HypergraphTotalVariation(
+                0.03,
+                0.06,
+                hyperedges=[[0, 1, 3], [2, 3], [1, 2, 0]],
+                weights=[0.5, 2.0, 0.25],
+            ),
+            GroupLinf(
+                0.08,
+                groups=[[0, 1], [0, 1, 3], [1, 2], [3]],
+                weights=[0.5, 2.0, 0.25, 0.5],
+            ),
+        )
         combinations = set()
         for case in fixture["cases"]:
             with self.subTest(case={k: v for k, v in case.items() if k != "expected"}):
@@ -124,7 +299,7 @@ class ModelTests(unittest.TestCase):
                     if case["family"] == "gaussian"
                     else Binomial(y, fit_intercept=case["fit_intercept"])
                 )
-                penalty = penalties()[case["penalty"]]
+                penalty = reference_penalties[case["penalty"]]
                 fit = Problem(x, datafit, penalty, normalization=case["normalization"])
                 result = fit.fit_with(solver)
                 expected = case["expected"]
@@ -170,7 +345,7 @@ class ModelTests(unittest.TestCase):
                     self.assertLessEqual(
                         result.stopping_value, result.stopping_threshold
                     )
-        self.assertEqual(len(combinations), 12)
+        self.assertEqual(len(combinations), 18)
 
     def test_orthogonal_gaussian_solutions_and_exact_cluster_meaning(self) -> None:
         cases: tuple[tuple[Penalty, list[float], list[float]], ...] = (

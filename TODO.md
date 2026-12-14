@@ -492,7 +492,7 @@ weighted chain fused lasso, and SLOPE with Gaussian and logistic loss. Add the
 remaining Gaussian models and the input and stopping options needed for the
 benchmark cases.
 
-- [ ] **Structured penalties.** Bind the existing Rust `GraphFusedLasso`,
+- [x] **Structured penalties.** Bind the existing Rust `GraphFusedLasso`,
   `HypergraphTotalVariation`, and `GroupLinf` penalties through `Problem`,
   with Gaussian `HybridCoordinateDescent` and `ProximalGradient` fits.
   Preserve edge and hyperedge weights, overlapping groups, and each

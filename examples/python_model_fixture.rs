@@ -8,8 +8,9 @@ use python::{assert_close, hybrid_snapshot, policy, proximal_snapshot, step};
 use ndarray::{Array1, Array2, ShapeBuilder};
 use serde_json::{Value, json};
 use shrinkage::{
-    Binomial, ChainFusedLasso, ClusteredLasso, Gaussian, HybridCoordinateDescent, HybridStep,
-    Normalization, Problem, ProximalGradient, Slope, WorkingSetPolicy,
+    Binomial, ChainFusedLasso, ClusteredLasso, Gaussian, GraphFusedLasso, GroupLinf,
+    HybridCoordinateDescent, HybridStep, HypergraphTotalVariation, Normalization, Problem,
+    ProximalGradient, Slope, WorkingSetPolicy,
 };
 
 #[derive(Clone)]
@@ -168,6 +169,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..Case::default()
         });
     }
+    for penalty in 3..6 {
+        for solver in ["hybrid", "proximal_gradient"] {
+            configurations.push(Case {
+                penalty,
+                solver,
+                ..Case::default()
+            });
+        }
+    }
     let mut cases = Vec::new();
     for case in configurations {
         let y = if case.family == "gaussian" {
@@ -252,6 +262,41 @@ impl Case {
             0 => family!(ClusteredLasso::new(0.03, 0.02)),
             1 => family!(ChainFusedLasso::new(0.03, 0.02).with_weights(vec![0.0, 2.0, 0.5])),
             2 => family!(Slope::new(vec![0.08, 0.04, 0.02, 0.0])),
+            3 => solve!(
+                Gaussian::new(y).fit_intercept(self.intercept),
+                GraphFusedLasso::new(
+                    x.ncols(),
+                    0.03,
+                    0.06,
+                    vec![(0, 1, 0.5), (1, 3, 2.0), (3, 0, 0.25), (1, 0, 0.5)],
+                )?
+            ),
+            4 => solve!(
+                Gaussian::new(y).fit_intercept(self.intercept),
+                HypergraphTotalVariation::new(
+                    x.ncols(),
+                    0.03,
+                    0.06,
+                    vec![
+                        (vec![0, 1, 3], 0.5),
+                        (vec![2, 3], 2.0),
+                        (vec![1, 2, 0], 0.25)
+                    ],
+                )?
+            ),
+            5 => solve!(
+                Gaussian::new(y).fit_intercept(self.intercept),
+                GroupLinf::new(
+                    x.ncols(),
+                    0.08,
+                    vec![
+                        (vec![0, 1], 0.5),
+                        (vec![0, 1, 3], 2.0),
+                        (vec![1, 2], 0.25),
+                        (vec![3], 0.5),
+                    ],
+                )?
+            ),
             _ => unreachable!(),
         };
         let mut options = json!({

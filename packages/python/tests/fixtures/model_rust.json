@@ -12208,6 +12208,579 @@
           "kind": "auto"
         }
       }
+    },
+    {
+      "expected": {
+        "backtracks": 0,
+        "centers": [
+          3.5,
+          1.0,
+          3.0,
+          0.75
+        ],
+        "cluster_labels": [
+          0,
+          1,
+          2,
+          1
+        ],
+        "cluster_values": [
+          1.417069784396047,
+          0.0681570011873379,
+          0.0
+        ],
+        "coefficient_signs": [
+          1.0,
+          1.0,
+          0.0,
+          1.0
+        ],
+        "coefficients": [
+          0.6184599573361559,
+          0.03643144956470902,
+          0.0,
+          0.08220043628152994
+        ],
+        "coordinate_sweeps": 3,
+        "diagnostic_checks": 2,
+        "dual_certificate": [
+          -0.009217477763764137,
+          0.05997884969235123,
+          -0.19338639828787052,
+          0.12019284608728675,
+          0.07244468117453629,
+          -0.20380506016340938,
+          0.14050070610767662,
+          0.013291853153193145
+        ],
+        "dual_objective": 0.6366855713916704,
+        "duality_gap": 8.150451147716241e-12,
+        "intercept": 1.0373083725475976,
+        "iterations": 4,
+        "objective": 0.6366855713960933,
+        "outer_backtracks": 0,
+        "outer_iterations": 0,
+        "pg_steps": 1,
+        "predictions": [
+          2.028983020051007,
+          6.057850930366262
+        ],
+        "scales": [
+          2.29128784747792,
+          1.8708286933869707,
+          1.0,
+          0.82915619758885
+        ],
+        "screening_diagnostics": {
+          "active_dimension": 3,
+          "certificate_passes": 2,
+          "fallback_certificates": 0,
+          "rebuilds": 1,
+          "screened_features": 1,
+          "supported": true,
+          "zero_tests": 4
+        },
+        "step_policy": {
+          "initial_curvature": null,
+          "kind": "backtracking",
+          "max_backtracks": 100
+        },
+        "step_size": 1.0,
+        "stopping_threshold": 1e-9,
+        "stopping_value": 2.498001805406602e-16,
+        "termination": "converged",
+        "working_set_diagnostics": {
+          "active_dimension": 3,
+          "block_visits": 6,
+          "expansions": 0,
+          "feature_visits": 12,
+          "full_checks": 2,
+          "peak_active_dimension": 3,
+          "policy": {
+            "initial_size": 10,
+            "kind": "adaptive",
+            "prune": true
+          },
+          "reactivations": 0,
+          "rebuilds": 1,
+          "restricted_checks": 1
+        }
+      },
+      "family": "gaussian",
+      "fit_intercept": true,
+      "normalization": "auto",
+      "penalty": 3,
+      "solver": "hybrid",
+      "solver_options": {
+        "check_every": 10,
+        "cluster_sweeps": 5,
+        "max_inner_iterations": 1000,
+        "max_iterations": 10000,
+        "max_outer_iterations": 100,
+        "screening": true,
+        "step_policy": {
+          "initial_curvature": null,
+          "kind": "backtracking",
+          "max_backtracks": 100
+        },
+        "stopping": {
+          "absolute": 1e-9,
+          "kind": "proximal_gradient_mapping"
+        },
+        "working_set_policy": {
+          "kind": "auto"
+        }
+      }
+    },
+    {
+      "expected": {
+        "centers": [
+          3.5,
+          1.0,
+          3.0,
+          0.75
+        ],
+        "coefficients": [
+          0.618459957336156,
+          0.03643144949993614,
+          0.0,
+          0.0822004361353826
+        ],
+        "dual_certificate": [
+          -0.009217477754646097,
+          0.05997884955859156,
+          -0.19338639781467926,
+          0.12019284577808165,
+          0.07244468099766621,
+          -0.20380505963598416,
+          0.14050070578867668,
+          0.013291853082293414
+        ],
+        "dual_objective": 0.6366855710410069,
+        "duality_gap": 3.588139524476382e-10,
+        "intercept": 1.0373083727219807,
+        "iterations": 8,
+        "objective": 0.636685571396093,
+        "predictions": [
+          2.0289830201116295,
+          6.057850930411101
+        ],
+        "scales": [
+          2.29128784747792,
+          1.8708286933869707,
+          1.0,
+          0.82915619758885
+        ],
+        "screening_diagnostics": {
+          "active_dimension": 3,
+          "certificate_passes": 2,
+          "fallback_certificates": 0,
+          "rebuilds": 1,
+          "screened_features": 1,
+          "supported": true,
+          "zero_tests": 4
+        },
+        "step_size": 1.0,
+        "stopping_threshold": 1e-9,
+        "stopping_value": 1.1141412792348149e-10,
+        "termination": "converged"
+      },
+      "family": "gaussian",
+      "fit_intercept": true,
+      "normalization": "auto",
+      "penalty": 3,
+      "solver": "proximal_gradient",
+      "solver_options": {
+        "initial_step": 1.0,
+        "max_iterations": 10000,
+        "screening": true,
+        "stopping": {
+          "absolute": 1e-9,
+          "kind": "proximal_gradient_mapping"
+        }
+      }
+    },
+    {
+      "expected": {
+        "backtracks": 1,
+        "centers": [
+          3.5,
+          1.0,
+          3.0,
+          0.75
+        ],
+        "cluster_labels": [
+          0,
+          1,
+          2,
+          2
+        ],
+        "cluster_values": [
+          1.4470697843960467,
+          0.051735228825761495,
+          0.019320078001466862
+        ],
+        "coefficient_signs": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "coefficients": [
+          0.6315530307503154,
+          0.02765364301319295,
+          0.019320078001466862,
+          0.023300890782278184
+        ],
+        "coordinate_sweeps": 8,
+        "diagnostic_checks": 2,
+        "dual_certificate": [
+          -0.009011090535533839,
+          0.0721762632984575,
+          -0.19535605359218344,
+          0.12065732233334003,
+          0.06829898333286977,
+          -0.1970569574424026,
+          0.14154140891787748,
+          -0.0012498763124249024
+        ],
+        "dual_objective": 0.5965501641961375,
+        "duality_gap": 8.173838213733733e-12,
+        "intercept": 0.9864748472695938,
+        "iterations": 10,
+        "objective": 0.5965501642006186,
+        "outer_backtracks": 0,
+        "outer_iterations": 0,
+        "pg_steps": 2,
+        "predictions": [
+          2.0012386966751494,
+          6.152166613302903
+        ],
+        "scales": [
+          2.29128784747792,
+          1.8708286933869707,
+          1.0,
+          0.82915619758885
+        ],
+        "screening_diagnostics": {
+          "active_dimension": 4,
+          "certificate_passes": 2,
+          "fallback_certificates": 0,
+          "rebuilds": 0,
+          "screened_features": 0,
+          "supported": true,
+          "zero_tests": 4
+        },
+        "step_policy": {
+          "initial_curvature": null,
+          "kind": "backtracking",
+          "max_backtracks": 100
+        },
+        "step_size": 0.5,
+        "stopping_threshold": 1e-9,
+        "stopping_value": 2.220446049250313e-16,
+        "termination": "converged",
+        "working_set_diagnostics": {
+          "active_dimension": 4,
+          "block_visits": 24,
+          "expansions": 0,
+          "feature_visits": 40,
+          "full_checks": 2,
+          "peak_active_dimension": 4,
+          "policy": {
+            "initial_size": 10,
+            "kind": "adaptive",
+            "prune": true
+          },
+          "reactivations": 0,
+          "rebuilds": 1,
+          "restricted_checks": 0
+        }
+      },
+      "family": "gaussian",
+      "fit_intercept": true,
+      "normalization": "auto",
+      "penalty": 4,
+      "solver": "hybrid",
+      "solver_options": {
+        "check_every": 10,
+        "cluster_sweeps": 5,
+        "max_inner_iterations": 1000,
+        "max_iterations": 10000,
+        "max_outer_iterations": 100,
+        "screening": true,
+        "step_policy": {
+          "initial_curvature": null,
+          "kind": "backtracking",
+          "max_backtracks": 100
+        },
+        "stopping": {
+          "absolute": 1e-9,
+          "kind": "proximal_gradient_mapping"
+        },
+        "working_set_policy": {
+          "kind": "auto"
+        }
+      }
+    },
+    {
+      "expected": {
+        "centers": [
+          3.5,
+          1.0,
+          3.0,
+          0.75
+        ],
+        "coefficients": [
+          0.6315530307503154,
+          0.02765364285389599,
+          0.01932007612860636,
+          0.02330088852352343
+        ],
+        "dual_certificate": [
+          -0.009011090597411453,
+          0.07217626243097364,
+          -0.1953560505346914,
+          0.12065732035722299,
+          0.06829898202492402,
+          -0.19705695381184363,
+          0.14154140669395687,
+          -0.001249876563131025
+        ],
+        "dual_objective": 0.5965501624036603,
+        "duality_gap": 1.8006510012319529e-9,
+        "intercept": 0.9864748547415381,
+        "iterations": 24,
+        "objective": 0.5965501642006185,
+        "predictions": [
+          2.001238696349406,
+          6.152166614837673
+        ],
+        "scales": [
+          2.29128784747792,
+          1.8708286933869707,
+          1.0,
+          0.82915619758885
+        ],
+        "screening_diagnostics": {
+          "active_dimension": 4,
+          "certificate_passes": 3,
+          "fallback_certificates": 0,
+          "rebuilds": 0,
+          "screened_features": 0,
+          "supported": true,
+          "zero_tests": 8
+        },
+        "step_size": 1.0,
+        "stopping_threshold": 1e-9,
+        "stopping_value": 9.24422913217704e-10,
+        "termination": "converged"
+      },
+      "family": "gaussian",
+      "fit_intercept": true,
+      "normalization": "auto",
+      "penalty": 4,
+      "solver": "proximal_gradient",
+      "solver_options": {
+        "initial_step": 1.0,
+        "max_iterations": 10000,
+        "screening": true,
+        "stopping": {
+          "absolute": 1e-9,
+          "kind": "proximal_gradient_mapping"
+        }
+      }
+    },
+    {
+      "expected": {
+        "backtracks": 0,
+        "centers": [
+          3.5,
+          1.0,
+          3.0,
+          0.75
+        ],
+        "cluster_labels": [
+          2,
+          1,
+          0,
+          0
+        ],
+        "cluster_values": [
+          0.0,
+          0.06017837257372734,
+          1.3220697843960472
+        ],
+        "coefficient_signs": [
+          1.0,
+          1.0,
+          0.0,
+          0.0
+        ],
+        "coefficients": [
+          0.5769985581913175,
+          0.0321666931806459,
+          0.0,
+          0.0
+        ],
+        "coordinate_sweeps": 8,
+        "diagnostic_checks": 2,
+        "dual_certificate": [
+          -0.035063130790636166,
+          0.05933288608124343,
+          -0.20833360698276238,
+          0.1191040831798631,
+          0.06839591681658597,
+          -0.18318722965740086,
+          0.15762544061948525,
+          0.022125640733621665
+        ],
+        "dual_objective": 0.7692550243256564,
+        "duality_gap": 8.791636964070154e-12,
+        "intercept": 1.2483383531497427,
+        "iterations": 10,
+        "objective": 0.7692550243306837,
+        "outer_backtracks": 0,
+        "outer_iterations": 0,
+        "pg_steps": 2,
+        "predictions": [
+          2.097752843846396,
+          5.928660205041575
+        ],
+        "scales": [
+          2.29128784747792,
+          1.8708286933869707,
+          1.0,
+          0.82915619758885
+        ],
+        "screening_diagnostics": {
+          "active_dimension": 4,
+          "certificate_passes": 2,
+          "fallback_certificates": 0,
+          "rebuilds": 0,
+          "screened_features": 0,
+          "supported": true,
+          "zero_tests": 4
+        },
+        "step_policy": {
+          "initial_curvature": null,
+          "kind": "backtracking",
+          "max_backtracks": 100
+        },
+        "step_size": 1.0,
+        "stopping_threshold": 1e-9,
+        "stopping_value": 4.440892098500626e-16,
+        "termination": "converged",
+        "working_set_diagnostics": {
+          "active_dimension": 4,
+          "block_visits": 16,
+          "expansions": 0,
+          "feature_visits": 24,
+          "full_checks": 2,
+          "peak_active_dimension": 4,
+          "policy": {
+            "initial_size": 10,
+            "kind": "adaptive",
+            "prune": true
+          },
+          "reactivations": 0,
+          "rebuilds": 1,
+          "restricted_checks": 0
+        }
+      },
+      "family": "gaussian",
+      "fit_intercept": true,
+      "normalization": "auto",
+      "penalty": 5,
+      "solver": "hybrid",
+      "solver_options": {
+        "check_every": 10,
+        "cluster_sweeps": 5,
+        "max_inner_iterations": 1000,
+        "max_iterations": 10000,
+        "max_outer_iterations": 100,
+        "screening": true,
+        "step_policy": {
+          "initial_curvature": null,
+          "kind": "backtracking",
+          "max_backtracks": 100
+        },
+        "stopping": {
+          "absolute": 1e-9,
+          "kind": "proximal_gradient_mapping"
+        },
+        "working_set_policy": {
+          "kind": "auto"
+        }
+      }
+    },
+    {
+      "expected": {
+        "centers": [
+          3.5,
+          1.0,
+          3.0,
+          0.75
+        ],
+        "coefficients": [
+          0.5769985581913174,
+          0.03216669318064586,
+          0.0,
+          0.0
+        ],
+        "dual_certificate": [
+          -0.035063130790636166,
+          0.05933288608124343,
+          -0.20833360698276238,
+          0.1191040831798631,
+          0.06839591681658597,
+          -0.18318722965740086,
+          0.15762544061948525,
+          0.022125640733621665
+        ],
+        "dual_objective": 0.7692550243256564,
+        "duality_gap": 8.791636964070154e-12,
+        "intercept": 1.2483383531497432,
+        "iterations": 1,
+        "objective": 0.7692550243306839,
+        "predictions": [
+          2.0977528438463966,
+          5.928660205041575
+        ],
+        "scales": [
+          2.29128784747792,
+          1.8708286933869707,
+          1.0,
+          0.82915619758885
+        ],
+        "screening_diagnostics": {
+          "active_dimension": 4,
+          "certificate_passes": 2,
+          "fallback_certificates": 0,
+          "rebuilds": 0,
+          "screened_features": 0,
+          "supported": true,
+          "zero_tests": 4
+        },
+        "step_size": 1.0,
+        "stopping_threshold": 1e-9,
+        "stopping_value": 1.6653345369377348e-16,
+        "termination": "converged"
+      },
+      "family": "gaussian",
+      "fit_intercept": true,
+      "normalization": "auto",
+      "penalty": 5,
+      "solver": "proximal_gradient",
+      "solver_options": {
+        "initial_step": 1.0,
+        "max_iterations": 10000,
+        "screening": true,
+        "stopping": {
+          "absolute": 1e-9,
+          "kind": "proximal_gradient_mapping"
+        }
+      }
     }
   ],
   "gaussian_y": [
