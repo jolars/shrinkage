@@ -142,6 +142,14 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: Install Python package
         run: uv sync --locked --project packages/python
+      - name: Generate the Rust model reference for this runner
+        shell: bash
+        env:
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "1"
+        run: |
+          fixture="$RUNNER_TEMP/shrinkage-model-rust.json"
+          cargo run --locked --release --example python_model_fixture --features ndarray_v0_17 > "$fixture"
+          echo "SHRINKAGE_TEST_MODEL_FIXTURE=$fixture" >> "$GITHUB_ENV"
       - name: Test Python package
         run: uv run --locked --project packages/python pytest packages/python/tests
       - name: Check Python and native source

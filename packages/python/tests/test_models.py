@@ -5,6 +5,7 @@ from __future__ import annotations
 import gc
 import json
 import math
+import os
 import unittest
 import weakref
 from dataclasses import asdict
@@ -95,9 +96,11 @@ class ModelTests(unittest.TestCase):
         self.binary_y = np.array([0.1, 0.2, 0.25, 0.3, 0.65, 0.7, 0.8, 0.9])
 
     def test_all_diagnostics_match_typed_public_rust_fixtures(self) -> None:
-        fixture = json.loads(
-            Path(__file__).with_name("fixtures").joinpath("model_rust.json").read_text()
-        )
+        # Floating-point results can change the number of sweeps across platforms.
+        fixture_path = Path(__file__).with_name("fixtures") / "model_rust.json"
+        if reference := os.environ.get("SHRINKAGE_TEST_MODEL_FIXTURE"):
+            fixture_path = Path(reference)
+        fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
         x = np.asarray(fixture["x"], dtype=np.float64)
         predict_x = np.asarray(fixture["predict_x"], dtype=np.float64)
         combinations = set()
