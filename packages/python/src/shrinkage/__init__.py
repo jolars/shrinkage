@@ -77,7 +77,7 @@ from .solver import (
     WorkingSetPolicy as WorkingSetPolicy,
 )
 
-__version__ = "0.3.1"
+__version__ = "0.4.0"
 __all__ = [
     "Binomial",
     "ChainFusedLasso",
