@@ -5,7 +5,7 @@ mod python;
 
 use python::{assert_close, hybrid_snapshot, policy, proximal_snapshot, step};
 
-use ndarray::{Array1, Array2, ShapeBuilder};
+use faer::{Col, Mat, MatRef};
 use serde_json::{Value, json};
 use shrinkage::{
     Binomial, ChainFusedLasso, ClusteredLasso, Gaussian, GraphFusedLasso, GroupLinf,
@@ -69,8 +69,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let binomial = [0.1, 0.2, 0.25, 0.3, 0.65, 0.7, 0.8, 0.9];
     let predict_rows = vec![vec![1.5, -0.5, 3.0, 1.0], vec![8.0, 2.0, 3.0, 0.0]];
     // Match the binding's column-major storage to use the same reduction order.
-    let x = Array2::from_shape_fn((8, 4).f(), |(i, j)| rows[i][j]);
-    let predict_x = Array2::from_shape_fn((2, 4).f(), |(i, j)| predict_rows[i][j]);
+    let x = Mat::from_fn(8, 4, |i, j| rows[i][j]);
+    let predict_x = Mat::from_fn(2, 4, |i, j| predict_rows[i][j]);
     let mut configurations = Vec::new();
     for family in ["gaussian", "binomial"] {
         for penalty in 0..3 {
@@ -185,10 +185,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             &binomial
         };
-        cases.push(case.evaluate(&x, y, &predict_x)?);
+        cases.push(case.evaluate(&x.as_ref(), y, &predict_x.as_ref())?);
     }
     let fixture = json!({
-        "generator": "cargo run --locked --example python_model_fixture --features ndarray_v0_17",
+        "generator": "cargo run --locked --example python_model_fixture --features faer_v0_24",
         "x": rows,
         "gaussian_y": gaussian,
         "binomial_y": binomial,
@@ -209,9 +209,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 impl Case {
     fn evaluate(
         &self,
-        x: &Array2<f64>,
+        x: &MatRef<'_, f64>,
         y: &[f64],
-        predict_x: &Array2<f64>,
+        predict_x: &MatRef<'_, f64>,
     ) -> Result<Value, Box<dyn std::error::Error>> {
         let normalization = match self.normalization {
             "auto" => Normalization::Auto,
@@ -224,7 +224,7 @@ impl Case {
             "l2" => Normalization::L2,
             _ => unreachable!(),
         };
-        let hybrid = HybridCoordinateDescent::<Array1<f64>>::new()
+        let hybrid = HybridCoordinateDescent::<Col<f64>>::new()
             .tolerance(self.tolerance)
             .max_iterations(self.iterations)
             .max_outer_iterations(self.outer_iterations)
@@ -234,7 +234,7 @@ impl Case {
             .screening(self.screening)
             .working_set_policy(self.policy)
             .step_policy(self.step);
-        let pg = ProximalGradient::<Array1<f64>>::new()
+        let pg = ProximalGradient::<Col<f64>>::new()
             .tolerance(self.tolerance)
             .max_iterations(self.iterations)
             .initial_step(self.initial_step)

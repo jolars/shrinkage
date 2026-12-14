@@ -8,7 +8,7 @@ pub(crate) use path::PyModelPath;
 
 use std::sync::Arc;
 
-use ndarray::Array1;
+use faer::Col;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use shrinkage::lazymatrix::{ColumnStats, MatTransposeVecInto, MatVecInto, RawColumns};
@@ -192,7 +192,7 @@ fn step((kind, initial_curvature, max_backtracks): StepInput) -> PyResult<Hybrid
 
 #[derive(Clone)]
 enum Method {
-    Hybrid(HybridCoordinateDescent<Array1<f64>>),
+    Hybrid(HybridCoordinateDescent<Col<f64>>),
     Proximal(ProximalSettings),
 }
 
@@ -226,7 +226,7 @@ impl ProximalSettings {
         normalization: Normalization,
     ) -> Result<NativeFit, DetachedError> {
         RuntimeProblem::new(
-            Box::new(MatrixDesign::<_, Array1<f64>>::new(matrix)),
+            Box::new(MatrixDesign::<_, Col<f64>>::new(matrix)),
             datafit,
             penalty,
         )
@@ -240,16 +240,16 @@ impl ProximalSettings {
 trait ModelMatrix:
     RawColumns<f64>
     + ColumnStats<f64, Error = std::convert::Infallible>
-    + MatVecInto<Array1<f64>>
-    + MatTransposeVecInto<Array1<f64>>
+    + MatVecInto<Col<f64>>
+    + MatTransposeVecInto<Col<f64>>
 {
 }
 
 impl<M> ModelMatrix for M where
     M: RawColumns<f64>
         + ColumnStats<f64, Error = std::convert::Infallible>
-        + MatVecInto<Array1<f64>>
-        + MatTransposeVecInto<Array1<f64>>
+        + MatVecInto<Col<f64>>
+        + MatTransposeVecInto<Col<f64>>
 {
 }
 

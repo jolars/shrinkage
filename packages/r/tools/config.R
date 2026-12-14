@@ -2,13 +2,13 @@ cargo <- Sys.getenv("CARGO", unset = Sys.which("cargo"))
 rustc <- Sys.getenv("RUSTC", unset = Sys.which("rustc"))
 for (tool in c(cargo, rustc)) {
   if (!nzchar(tool)) {
-    stop("Shrinkage requires Cargo and rustc >= 1.89.")
+    stop("Shrinkage requires Cargo and rustc >= 1.84.")
   }
   version <- system2(tool, "--version", stdout = TRUE)
   if (
-    utils::compareVersion(sub("^[^ ]+ ([0-9.]+).*", "\\1", version), "1.89") < 0
+    utils::compareVersion(sub("^[^ ]+ ([0-9.]+).*", "\\1", version), "1.84") < 0
   ) {
-    stop("Shrinkage requires Cargo and rustc >= 1.89, found ", version)
+    stop("Shrinkage requires Cargo and rustc >= 1.84, found ", version)
   }
 }
 windows <- .Platform$OS.type == "windows"

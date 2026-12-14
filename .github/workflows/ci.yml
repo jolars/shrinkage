@@ -92,7 +92,7 @@ jobs:
           cargo run --locked --example lasso --features faer_v0_24
           cargo run --locked --example multivariate --features faer_v0_24
           cargo run --locked --example python_lasso_fixture --features ndarray_v0_17 -- --check
-          cargo run --locked --example python_model_fixture --features ndarray_v0_17 -- --check
+          cargo run --locked --example python_model_fixture --features faer_v0_24 -- --check
           cargo run --locked --example python_path_fixture --features ndarray_v0_17 -- --check
           cargo run --locked --example python_cv_fixture --features ndarray_v0_17 -- --check
           cargo run --locked --example zarrs_buffered --features experimental-block-reader,zarrs_v0_22
@@ -148,7 +148,7 @@ jobs:
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "1"
         run: |
           fixture="$RUNNER_TEMP/shrinkage-model-rust.json"
-          cargo run --locked --release --example python_model_fixture --features ndarray_v0_17 > "$fixture"
+          cargo run --locked --release --example python_model_fixture --features faer_v0_24 > "$fixture"
           echo "SHRINKAGE_TEST_MODEL_FIXTURE=$fixture" >> "$GITHUB_ENV"
       - name: Test Python package
         run: uv run --locked --project packages/python pytest packages/python/tests
@@ -206,6 +206,11 @@ jobs:
           cargo clippy --locked --manifest-path packages/r/src/rust/Cargo.toml --all-targets -- -D warnings
           R CMD cargo run --locked --manifest-path packages/r/src/rust/Cargo.toml --bin document
           git diff --exit-code -- packages/r/R/extendr-wrappers.R
+      - name: Build R bindings with Rust 1.84
+        if: runner.os == 'Linux' && matrix.config.r == 'release'
+        run: |
+          rustup toolchain install 1.84.0 --profile minimal
+          R CMD cargo +1.84.0 build --locked --lib --manifest-path packages/r/src/rust/Cargo.toml
       - uses: r-lib/actions/setup-pandoc@v2
       - uses: quarto-dev/quarto-actions/setup@v2
       - name: Stage R source package

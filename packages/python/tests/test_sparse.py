@@ -154,19 +154,24 @@ class SparseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "finite"):
             fit.predict(sparse)
 
-        for attribute, index, value in (
+        invalid_entries = (
             ("indices", 0, -1),
             ("indices", 0, 4),
             ("indptr", 0, 1),
             ("indptr", 2, 5),
             ("indptr", -1, 2),
+        )
+        for convert, (attribute, index, value) in product(
+            (csc_array, csr_array), invalid_entries
         ):
-            with self.subTest(attribute=attribute, index=index, value=value):
-                malformed = csc_array(dense)
+            with self.subTest(
+                format=convert.__name__, attribute=attribute, index=index, value=value
+            ):
+                malformed = convert(dense)
                 getattr(malformed, attribute)[index] = value
-                with self.assertRaisesRegex(ValueError, "CSC|out-of-range"):
+                with self.assertRaisesRegex(ValueError, "CSC|CSR|out-of-range"):
                     lasso.fit(malformed, y)
-                with self.assertRaisesRegex(ValueError, "CSC|out-of-range"):
+                with self.assertRaisesRegex(ValueError, "CSC|CSR|out-of-range"):
                     fit.predict(malformed)
 
         noncanonical = csc_array(([1.0, 2.0], [1, 1], [0, 2, 2, 2, 2]), shape=(4, 4))

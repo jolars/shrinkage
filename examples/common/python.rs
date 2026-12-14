@@ -1,7 +1,7 @@
 //! Shared snapshots for installed-package Rust parity fixtures.
 
-use ndarray::Array2;
 use serde_json::{Value, json};
+use shrinkage::lazymatrix::RawColumns;
 use shrinkage::{
     HybridFit, HybridStep, ProximalFit, ScreeningDiagnostics, Termination, WorkingSetPolicy,
 };
@@ -69,11 +69,17 @@ macro_rules! common_snapshot {
     }};
 }
 
-pub fn proximal_snapshot(fit: &ProximalFit, x: &Array2<f64>) -> Result<Value, shrinkage::FitError> {
+pub fn proximal_snapshot(
+    fit: &ProximalFit,
+    x: &impl RawColumns<f64>,
+) -> Result<Value, shrinkage::FitError> {
     Ok(common_snapshot!(fit, x))
 }
 
-pub fn hybrid_snapshot(fit: &HybridFit, x: &Array2<f64>) -> Result<Value, shrinkage::FitError> {
+pub fn hybrid_snapshot(
+    fit: &HybridFit,
+    x: &impl RawColumns<f64>,
+) -> Result<Value, shrinkage::FitError> {
     let mut value = common_snapshot!(fit, x);
     value["cluster_labels"] = json!(fit.cluster_labels());
     value["cluster_values"] = json!(fit.cluster_values());

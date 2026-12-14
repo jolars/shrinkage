@@ -3,7 +3,7 @@
 mod sparse;
 mod storage;
 
-use ndarray::{ArrayView2, ShapeBuilder};
+use faer::{Col, MatRef};
 use pyo3::buffer::{Element, PyBuffer};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
@@ -83,13 +83,14 @@ impl DenseDesign {
         let shape = (buffer.shape()[0], buffer.shape()[1]);
         let columns = DenseStorage::copy_from(buffer, py)?;
         validate_finite("X", columns.as_slice())?;
-        ArrayView2::from_shape(shape.f(), columns.as_slice())
-            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        if shape.0.checked_mul(shape.1) != Some(columns.as_slice().len()) {
+            return Err(PyValueError::new_err("invalid dense matrix dimensions"));
+        }
         Ok(Self { columns, shape })
     }
 
-    pub(crate) fn matrix(&self) -> ArrayView2<'_, f64> {
-        ArrayView2::from_shape(self.shape.f(), self.columns.as_slice()).unwrap()
+    pub(crate) fn matrix(&self) -> MatRef<'_, f64> {
+        MatRef::from_column_major_slice(self.columns.as_slice(), self.shape.0, self.shape.1)
     }
 }
 
@@ -227,7 +228,7 @@ pub(crate) fn _predict_sparse(
     intercept: f64,
 ) -> PyResult<Vec<f64>> {
     use pyo3::exceptions::PyFloatingPointError;
-    use shrinkage::lazymatrix::{MatVecInto, MatrixShape};
+    use shrinkage::lazymatrix::MatVecInto;
 
     let matrix = sparse::from_python(x)?;
     if matrix.ncols() != coefficients.len() {
@@ -238,14 +239,19 @@ pub(crate) fn _predict_sparse(
         )));
     }
     x.py().detach(|| {
-        let mut predictions = vec![0.0; matrix.nrows()];
+        let coefficients = Col::from_iter(coefficients);
+        let mut predictions = Col::zeros(matrix.nrows());
         matrix.matvec_into(&coefficients, &mut predictions).unwrap();
-        for value in &mut predictions {
-            *value += intercept;
-            if !value.is_finite() {
-                return Err(PyFloatingPointError::new_err("nonfinite CSC prediction"));
-            }
-        }
-        Ok(predictions)
+        predictions
+            .iter()
+            .map(|&product| {
+                let prediction = product + intercept;
+                if prediction.is_finite() {
+                    Ok(prediction)
+                } else {
+                    Err(PyFloatingPointError::new_err("nonfinite CSC prediction"))
+                }
+            })
+            .collect()
     })
 }

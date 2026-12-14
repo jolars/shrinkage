@@ -15,18 +15,13 @@ path = "rust/lib.rs"
 crate-type = [ "cdylib" ]
 
 [dependencies]
+faer = { version = "0.24", default-features = false, features = [ "std", "linalg" ] }
 pyo3 = "0.30.1"
-sprs = { version = "0.11", default-features = false }
-
-[dependencies.ndarray]
-version = "0.17.2"
-default-features = false
-features = [ "std" ]
 
 [dependencies.shrinkage]
 path = "../.."
 default-features = false
-features = [ "ndarray_v0_17", "sprs_v0_11" ]
+features = [ "faer_v0_24" ]
 
 [target."cfg(target_os = \"linux\")".dependencies]
 bytemuck = "1"

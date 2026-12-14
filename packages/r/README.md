@@ -15,7 +15,7 @@ pak::pak("jolars/shrinkage/packages/r")
 ```
 
 Source builds require R 4.4 or later, a C build toolchain, and Rust and Cargo
-1.89 or later. Cargo downloads locked dependencies. On Windows, install Rtools
+1.84 or later. Cargo downloads locked dependencies. On Windows, install Rtools
 and run `rustup target add x86_64-pc-windows-gnu`.
 
 ## Usage

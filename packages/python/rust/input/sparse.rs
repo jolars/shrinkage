@@ -1,12 +1,13 @@
 //! Checked SciPy sparse snapshots for the Rust sparse backend.
 
 use super::{array_buffer, validate_finite};
-use pyo3::exceptions::{PyTypeError, PyValueError};
+use faer::sparse::{
+    FaerError, SparseColMat, SparseRowMat, SymbolicSparseColMat, SymbolicSparseRowMat,
+};
+use pyo3::exceptions::{PyMemoryError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use shrinkage::lazymatrix::SprsCsc;
-use sprs::CsMat;
 
-pub(super) type CscDesign = SprsCsc<CsMat<f64>>;
+pub(super) type CscDesign = SparseColMat<usize, f64>;
 
 pub(super) fn from_python(x: &Bound<'_, PyAny>) -> PyResult<CscDesign> {
     let py = x.py();
@@ -32,28 +33,43 @@ pub(super) fn from_python(x: &Bound<'_, PyAny>) -> PyResult<CscDesign> {
     validate_finite("X.data", &values)?;
     let indices = read_indices(&x.getattr("indices")?, "X.indices", &numpy, &ndarray)?;
     let offsets = read_indices(&x.getattr("indptr")?, "X.indptr", &numpy, &ndarray)?;
-    // sprs also allows views with shifted pointers. A SciPy snapshot starts at zero.
-    let outer = if csc { shape.1 } else { shape.0 };
-    if offsets.first() != Some(&0)
+    let (outer, inner) = if csc { (shape.1, shape.0) } else { shape };
+    // Validate before passing Python input to faer's asserting constructors.
+    if outer > isize::MAX as usize
+        || inner > isize::MAX as usize
+        || offsets.first() != Some(&0)
         || offsets.last() != Some(&values.len())
         || outer.checked_add(1) != Some(offsets.len())
         || indices.len() != values.len()
+        || offsets.windows(2).any(|pair| pair[0] > pair[1])
     {
         return Err(PyValueError::new_err(format!(
             "invalid {} shape, pointers, or buffer lengths",
             format.to_uppercase(),
         )));
     }
-    let matrix = if csc {
-        CsMat::try_new_csc(shape, offsets, indices, values)
-    } else {
-        CsMat::try_new(shape, offsets, indices, values)
+    if offsets.windows(2).any(|pair| {
+        let entries = &indices[pair[0]..pair[1]];
+        entries.last().is_some_and(|&index| index >= inner)
+            || entries.windows(2).any(|pair| pair[0] >= pair[1])
+    }) {
+        return Err(PyValueError::new_err(format!(
+            "invalid {} indices. Each row or column must contain sorted, unique indices in bounds",
+            format.to_uppercase(),
+        )));
     }
-    .map_err(|(_, _, _, error)| {
-        PyValueError::new_err(format!("invalid {}: {error}", format.to_uppercase()))
-    })?;
-    let matrix = if csc { matrix } else { matrix.to_csc() };
-    SprsCsc::try_new(matrix).map_err(|_| PyValueError::new_err("expected a CSC matrix"))
+    if csc {
+        let symbolic = SymbolicSparseColMat::new_checked(shape.0, shape.1, offsets, None, indices);
+        Ok(SparseColMat::new(symbolic, values))
+    } else {
+        let symbolic = SymbolicSparseRowMat::new_checked(shape.0, shape.1, offsets, None, indices);
+        SparseRowMat::new(symbolic, values)
+            .to_col_major()
+            .map_err(|error| match error {
+                FaerError::OutOfMemory => PyMemoryError::new_err("could not convert CSR to CSC"),
+                error => PyValueError::new_err(format!("could not convert CSR to CSC: {error}")),
+            })
+    }
 }
 
 fn read_indices(

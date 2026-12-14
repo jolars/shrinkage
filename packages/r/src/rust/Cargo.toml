@@ -2,10 +2,11 @@
 name = "shrinkage-r"
 version = "0.0.0"
 edition = "2021"
-rust-version = "1.89"
+rust-version = "1.84"
 publish = false
 
 [workspace]
+resolver = "3"
 
 [lib]
 name = "shrinkage_r"

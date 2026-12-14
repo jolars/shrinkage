@@ -108,7 +108,7 @@ required-features = ["ndarray_v0_17"]
 
 [[example]]
 name = "python_model_fixture"
-required-features = ["ndarray_v0_17"]
+required-features = ["faer_v0_24"]
 
 [[example]]
 name = "python_path_fixture"

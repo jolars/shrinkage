@@ -192,7 +192,7 @@ where
                             validate!(datafit, solver, |fit| { NativeFit::Hybrid(Box::new(fit)) })
                         }
                         Method::Proximal(settings) => {
-                            validate!(datafit, settings.solver::<Array1<f64>>(), |fit| {
+                            validate!(datafit, settings.solver::<Col<f64>>(), |fit| {
                                 NativeFit::Proximal(Box::new(fit))
                             })
                         }

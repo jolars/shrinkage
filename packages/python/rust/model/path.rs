@@ -150,7 +150,7 @@ pub(super) fn solve<M: ModelMatrix>(
                         }
                         Method::Proximal(settings) => fit!(
                             Problem::new(
-                                Box::new(MatrixDesign::<_, Array1<f64>>::new(matrix))
+                                Box::new(MatrixDesign::<_, Col<f64>>::new(matrix))
                                     as Box<dyn RuntimeDesign>,
                                 datafit,
                                 $base,
