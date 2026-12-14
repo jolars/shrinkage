@@ -148,6 +148,13 @@ impl GroupLinf {
         )
     }
 
+    pub(crate) fn covers_gradient(&self, gradient: &[f64]) -> bool {
+        self.covered
+            .iter()
+            .zip(gradient)
+            .all(|(&covered, &g)| covered || g == 0.0)
+    }
+
     fn has_uncovered_demand(&self, correlations: &[f64], errors: &[f64]) -> bool {
         self.covered.iter().zip(correlations).zip(errors).any(
             |((&covered, &correlation), &error)| !covered && (correlation != 0.0 || error != 0.0),

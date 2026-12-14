@@ -128,6 +128,29 @@ pub(crate) fn root(parent: &mut [usize], mut j: usize) -> usize {
     j
 }
 
+// Pure fusion leaves one constant direction unpenalized per component.
+pub(crate) fn balanced_components(
+    gradient: &[f64],
+    edges: impl Iterator<Item = impl IntoIterator<Item = usize>>,
+) -> bool {
+    let mut parent: Vec<_> = (0..gradient.len()).collect();
+    for edge in edges {
+        let mut members = edge.into_iter();
+        if let Some(first) = members.next() {
+            for j in members {
+                let a = root(&mut parent, first);
+                let b = root(&mut parent, j);
+                parent[a.max(b)] = a.min(b);
+            }
+        }
+    }
+    let mut sums = vec![BigInt::default(); gradient.len()];
+    for (j, &g) in gradient.iter().enumerate() {
+        sums[root(&mut parent, j)] += Dyadic::product(g, 1.0).encode::<BigInt>(-1074);
+    }
+    sums.iter().all(|sum| *sum == BigInt::default())
+}
+
 pub(super) fn level(mut numerator: BigInt, size: usize, unit: i32) -> Result<f64, FitError> {
     let mut denominator = BigInt::from(size);
     if unit < 0 {

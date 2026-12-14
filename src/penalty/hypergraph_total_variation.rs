@@ -128,6 +128,19 @@ impl HypergraphTotalVariation {
         self
     }
 
+    pub(crate) fn rescale(&self, lambda: f64) -> Result<Self, FitError> {
+        let penalty = Self::new(
+            self.nfeatures,
+            checked_mass(lambda, self.l1)?,
+            checked_mass(lambda, self.fusion)?,
+            self.hyperedges.clone(),
+        )?;
+        Ok(match &self.pdhg {
+            Some(prox) => penalty.with_pdhg_prox(prox.max_iterations()),
+            None => penalty,
+        })
+    }
+
     pub(crate) fn effective(&self) -> impl ExactSizeIterator<Item = (&[usize], f64)> + '_ {
         self.effective
             .iter()

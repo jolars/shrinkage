@@ -38,6 +38,10 @@ impl Prox {
         })
     }
 
+    pub(super) fn max_iterations(&self) -> usize {
+        self.max_iterations
+    }
+
     pub(super) fn graph(&self, trial: Trial<'_>, l1: f64, edges: &[(usize, usize, f64)]) -> bool {
         let Workspace {
             primal,

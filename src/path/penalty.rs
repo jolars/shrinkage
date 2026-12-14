@@ -1,15 +1,16 @@
 use crate::error::{finite, invalid};
 use crate::{
-    AxisPenalty, ChainFusedLasso, ClusteredLasso, ElasticNet, FitError, GapSafePenalty, L1,
-    Penalty, PenaltyAxis, PenaltyMaximum, ProximalPenalty, Ridge, Slope,
+    AxisPenalty, ChainFusedLasso, ClusteredLasso, ElasticNet, FitError, GapSafePenalty,
+    GraphFusedLasso, GroupLinf, HypergraphTotalVariation, L1, Penalty, PenaltyAxis, PenaltyMaximum,
+    ProximalPenalty, Ridge, Slope,
 };
 
 /// A penalty shape that supplies thresholds and complete penalties along a path.
 ///
 /// L1 and ridge replace their scalar strength. Elastic net retains its mixing
 /// parameter; SLOPE multiplies its supplied base rank weights. Clustered and
-/// chain fused lasso scale both supplied strengths, preserving their ratio.
-/// Implementations
+/// chain, graph, and hypergraph fused lasso scale both supplied strengths.
+/// Group infinity norms scale the common group multiplier. Implementations
 /// must use the same coefficient scale as their proximal map.
 pub trait PathPenalty: ProximalPenalty {
     /// Complete penalty produced at a scalar strength.
@@ -280,43 +281,7 @@ impl PathPenalty for ChainFusedLasso {
         };
         // Searching the complete dual polytope costs linear work per trial and
         // avoids enumerating every chain interval or allocating scaled terms.
-        let mut upper = 1.0;
-        let mut lower;
-        if feasible(upper)? {
-            loop {
-                lower = upper * 0.5;
-                if lower == 0.0 || !feasible(lower)? {
-                    break;
-                }
-                upper = lower;
-            }
-        } else {
-            loop {
-                lower = upper;
-                upper = (upper * 2.0).min(f64::MAX);
-                if feasible(upper)? {
-                    break;
-                }
-                if upper == f64::MAX {
-                    return Err(FitError::NumericalFailure {
-                        operation: "bracketing the chain maximum penalty",
-                        iteration: 0,
-                    });
-                }
-            }
-        }
-        for _ in 0..64 {
-            let middle = lower + (upper - lower) * 0.5;
-            if middle == lower || middle == upper {
-                break;
-            }
-            if feasible(middle)? {
-                upper = middle;
-            } else {
-                lower = middle;
-            }
-        }
-        Ok(PenaltyMaximum::Finite(upper))
+        bracket_threshold(&mut feasible, "bracketing the chain maximum penalty")
     }
 
     fn at_strength(&self, lambda: f64) -> Result<Self, FitError> {
@@ -331,6 +296,128 @@ impl PathPenalty for ChainFusedLasso {
         } else {
             penalty
         })
+    }
+}
+
+// The cut or coverage oracle certifies a feasible upper endpoint.
+fn bracket_threshold(
+    mut feasible: impl FnMut(f64) -> Result<bool, FitError>,
+    operation: &'static str,
+) -> Result<PenaltyMaximum, FitError> {
+    let mut upper = 1.0;
+    let mut lower;
+    if feasible(upper)? {
+        loop {
+            lower = upper * 0.5;
+            if lower == 0.0 || !feasible(lower)? {
+                break;
+            }
+            upper = lower;
+        }
+    } else {
+        loop {
+            lower = upper;
+            upper = (upper * 2.0).min(f64::MAX);
+            if feasible(upper)? {
+                break;
+            }
+            if upper == f64::MAX {
+                return Err(FitError::NumericalFailure {
+                    operation,
+                    iteration: 0,
+                });
+            }
+        }
+    }
+    for _ in 0..64 {
+        let middle = lower + (upper - lower) * 0.5;
+        if middle == lower || middle == upper {
+            break;
+        }
+        if feasible(middle)? {
+            upper = middle;
+        } else {
+            lower = middle;
+        }
+    }
+    Ok(PenaltyMaximum::Finite(upper))
+}
+
+fn structured_threshold<P: PathPenalty<AtStrength = P> + GapSafePenalty>(
+    penalty: &P,
+    gradient: &[f64],
+    has_threshold: impl FnOnce() -> bool,
+) -> Result<PenaltyMaximum, FitError> {
+    penalty.validate_input(gradient)?;
+    if max_abs(gradient)? == 0.0 {
+        return Ok(PenaltyMaximum::Finite(0.0));
+    }
+    if !has_threshold() {
+        return Ok(PenaltyMaximum::Unbounded);
+    }
+    let errors = vec![0.0; gradient.len()];
+    bracket_threshold(
+        |strength| {
+            penalty
+                .at_strength(strength)?
+                .dual_feasible(gradient, &errors)
+        },
+        "bracketing the structured penalty maximum",
+    )
+}
+
+impl PathPenalty for GraphFusedLasso {
+    type AtStrength = Self;
+
+    fn maximum_penalty(&self, gradient: &[f64]) -> Result<PenaltyMaximum, FitError> {
+        structured_threshold(self, gradient, || {
+            self.l1() > 0.0
+                || crate::penalty::fusion::balanced_components(
+                    gradient,
+                    self.effective().iter().map(|&(i, j, _)| [i, j]),
+                )
+        })
+    }
+
+    fn at_strength(&self, lambda: f64) -> Result<Self, FitError> {
+        L1::new(lambda).validate()?;
+        self.rescale(lambda)
+    }
+}
+
+impl PathPenalty for HypergraphTotalVariation {
+    type AtStrength = Self;
+
+    fn maximum_penalty(&self, gradient: &[f64]) -> Result<PenaltyMaximum, FitError> {
+        structured_threshold(self, gradient, || {
+            self.l1() > 0.0
+                || crate::penalty::fusion::balanced_components(
+                    gradient,
+                    self.effective().map(|(members, _)| members.iter().copied()),
+                )
+        })
+    }
+
+    fn at_strength(&self, lambda: f64) -> Result<Self, FitError> {
+        L1::new(lambda).validate()?;
+        self.rescale(lambda)
+    }
+}
+
+impl PathPenalty for GroupLinf {
+    type AtStrength = Self;
+
+    fn maximum_penalty(&self, gradient: &[f64]) -> Result<PenaltyMaximum, FitError> {
+        structured_threshold(self, gradient, || self.covers_gradient(gradient))
+    }
+
+    fn at_strength(&self, lambda: f64) -> Result<Self, FitError> {
+        L1::new(lambda).validate()?;
+        Self::new(
+            self.nfeatures(),
+            finite(lambda * self.strength(), "scaling the group strength", 0)?,
+            self.groups().to_vec(),
+        )
     }
 }
 

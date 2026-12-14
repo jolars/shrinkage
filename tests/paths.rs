@@ -6,12 +6,52 @@ mod matrix;
 use matrix::Matrix;
 use shrinkage::{
     AxisPenalty, Binomial, CoefficientLayout, CoordinateDescent, ElasticNet, FitError, Gaussian,
-    L1, Lasso, MultivariateGaussian, Normalization, PathOptions, PathPenalty, PenaltyAxis,
-    PenaltyMaximum, Problem, ProximalGradient, Ridge, Slope, Termination,
+    GraphFusedLasso, GroupLinf, HypergraphTotalVariation, L1, Lasso, MultivariateGaussian,
+    Normalization, PathOptions, PathPenalty, PenaltyAxis, PenaltyMaximum, Problem,
+    ProximalGradient, Ridge, Slope, Termination,
 };
 
 fn close(a: f64, b: f64) {
     assert!((a - b).abs() < 1e-7, "{a} != {b}");
+}
+
+#[test]
+fn structured_thresholds_match_cut_and_coverage_constraints() {
+    let graph = GraphFusedLasso::new(3, 0.0, 1.0, vec![(0, 1, 2.0)]).unwrap();
+    let hypergraph =
+        HypergraphTotalVariation::new(3, 0.0, 1.0, vec![(vec![0, 1, 2], 2.0)]).unwrap();
+    let groups = GroupLinf::new(4, 1.0, vec![(vec![0, 1], 2.0), (vec![1, 2], 1.0)]).unwrap();
+    close(
+        graph
+            .maximum_penalty(&[3.0, -3.0, 0.0])
+            .unwrap()
+            .finite()
+            .unwrap(),
+        1.5,
+    );
+    close(
+        hypergraph
+            .maximum_penalty(&[3.0, -1.0, -2.0])
+            .unwrap()
+            .finite()
+            .unwrap(),
+        1.5,
+    );
+    close(
+        groups
+            .maximum_penalty(&[2.0, -2.0, 1.0, 0.0])
+            .unwrap()
+            .finite()
+            .unwrap(),
+        5.0 / 3.0,
+    );
+    for maximum in [
+        graph.maximum_penalty(&[3.0, -2.0, -1.0]),
+        hypergraph.maximum_penalty(&[3.0, -1.0, -1.0]),
+        groups.maximum_penalty(&[2.0, -2.0, 1.0, 1.0]),
+    ] {
+        assert_eq!(maximum.unwrap(), PenaltyMaximum::Unbounded);
+    }
 }
 
 #[test]
