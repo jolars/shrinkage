@@ -17,8 +17,8 @@ pub use hybrid::{HybridCoordinateDescent, HybridStep};
 pub use irls::Irls;
 pub use proximal::{ProximalDesign, ProximalGradient, ProximalVector, SelectedColumns};
 
-use crate::error::{invalid, unsupported};
-use crate::{FitError, L1};
+use crate::error::{finite, invalid, unsupported};
+use crate::{FitError, L1, SmoothDatafit};
 
 /// A solver for a supported problem type.
 ///
@@ -109,12 +109,13 @@ impl Default for CoordinateDescent {
 /// A convergence check with tolerances in its own units.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum StoppingCriterion {
-    /// Stop when the absolute Gaussian lasso duality gap is at most
-    /// `absolute + relative * reference_loss`.
+    /// Stop when the certified duality gap is at most
+    /// `absolute + relative * null_loss`.
     DualityGap {
         /// Absolute gap tolerance.
         absolute: f64,
-        /// Gap tolerance relative to the fixed zero-coefficient loss.
+        /// Tolerance relative to the averaged zero-coefficient loss, with the
+        /// intercept optimized when enabled.
         relative: f64,
     },
     /// Stop when the maximum absolute KKT violation is at most `absolute`.
@@ -148,6 +149,84 @@ impl StoppingCriterion {
     pub const fn proximal_gradient_mapping(absolute: f64) -> Self {
         Self::ProximalGradientMapping { absolute }
     }
+
+    pub(crate) fn uses_gap(self) -> bool {
+        matches!(self, Self::DualityGap { .. })
+    }
+
+    pub(super) fn stationarity_tolerance(self, threshold: f64) -> f64 {
+        // Working-set and inner-solve targets use mapping units.
+        if self.uses_gap() { 0.0 } else { threshold }
+    }
+
+    fn validate_gap<E>(absolute: f64, relative: f64) -> Result<(), FitError<E>> {
+        if !absolute.is_finite()
+            || !relative.is_finite()
+            || absolute < 0.0
+            || relative < 0.0
+            || (absolute == 0.0 && relative == 0.0)
+        {
+            return Err(invalid(
+                "duality-gap tolerances must be finite, nonnegative, and at least one positive",
+            ));
+        }
+        Ok(())
+    }
+
+    pub(super) fn proximal_threshold<D: SmoothDatafit + ?Sized, E>(
+        self,
+        datafit: &D,
+        solver: &'static str,
+    ) -> Result<f64, FitError<E>> {
+        match self {
+            Self::ProximalGradientMapping { absolute } => {
+                if !absolute.is_finite() || absolute <= 0.0 {
+                    return Err(invalid(
+                        "proximal-gradient mapping tolerance must be finite and strictly positive",
+                    ));
+                }
+                Ok(absolute)
+            }
+            Self::DualityGap { absolute, relative } => {
+                Self::validate_gap(absolute, relative)?;
+                let loss = datafit.gap_safe().ok_or_else(|| gap_unavailable(solver))?;
+                if relative == 0.0 {
+                    return Ok(absolute);
+                }
+                let null_loss = loss
+                    .null_loss()
+                    .map_err(|error| FitError::from_component(error, 0))?
+                    .ok_or_else(|| {
+                        unsupported(
+                            solver,
+                            "the datafit does not provide a null loss for relative gap stopping",
+                            "select an absolute duality gap or StoppingCriterion::proximal_gradient_mapping",
+                        )
+                    })?;
+                if !null_loss.is_finite() || null_loss < 0.0 {
+                    return Err(invalid("null loss must be finite and nonnegative"));
+                }
+                Ok(finite(
+                    absolute + relative * null_loss,
+                    "computing the duality-gap threshold",
+                    0,
+                )?)
+            }
+            Self::KktViolation { .. } => Err(unsupported(
+                solver,
+                "KKT violation stopping is not implemented for this solver",
+                "select StoppingCriterion::proximal_gradient_mapping or a supported duality gap",
+            )),
+        }
+    }
+}
+
+pub(crate) fn gap_unavailable<E>(solver: &'static str) -> FitError<E> {
+    unsupported(
+        solver,
+        "duality-gap stopping requires certificate support from the design, datafit, and penalty",
+        "select StoppingCriterion::proximal_gradient_mapping",
+    )
 }
 
 impl CoordinateDescent {
@@ -179,16 +258,7 @@ impl CoordinateDescent {
                 }
             }
             StoppingCriterion::DualityGap { absolute, relative } => {
-                if !absolute.is_finite()
-                    || !relative.is_finite()
-                    || absolute < 0.0
-                    || relative < 0.0
-                    || (absolute == 0.0 && relative == 0.0)
-                {
-                    return Err(invalid(
-                        "duality-gap tolerances must be finite, nonnegative, and at least one positive",
-                    ));
-                }
+                StoppingCriterion::validate_gap(absolute, relative)?;
             }
         }
         if self.max_iterations == 0 {

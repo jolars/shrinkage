@@ -577,6 +577,10 @@ impl PyModelFit {
         fitted!(self, objective)
     }
     #[getter]
+    fn stopping(&self) -> (&'static str, f64, f64) {
+        common::stopping(fitted!(self, stopping_criterion))
+    }
+    #[getter]
     fn stopping_value(&self) -> f64 {
         fitted!(self, stopping_value)
     }

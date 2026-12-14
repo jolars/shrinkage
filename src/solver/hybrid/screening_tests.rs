@@ -1,6 +1,6 @@
 use super::tests::matrix::Matrix;
 use super::*;
-use crate::{Binomial, Normalization};
+use crate::{Binomial, Datafit, Normalization, Penalty};
 
 fn fixture() -> Matrix {
     Matrix::from_rows(&[
@@ -95,6 +95,92 @@ fn binomial_certificates_use_original_outer_iterates() {
     compare_binomial(ClusteredLasso::new(0.03, 0.001));
     compare_binomial(ChainFusedLasso::new(0.03, 0.002));
     compare_binomial(Slope::new(vec![0.03, 0.025, 0.02, 0.015]));
+}
+
+#[test]
+fn binomial_gap_stopping_checks_the_full_accepted_outer_iterate() {
+    let x = fixture();
+    let y = [0.0, 1.0, 0.0, 1.0, 0.0, 0.0];
+    let datafit = Binomial::new(&y);
+    let penalty = ClusteredLasso::new(0.03, 0.001);
+    let problem = Problem::new(&x, datafit, penalty.clone()).normalize(Normalization::None);
+    let mean: f64 = 1.0 / 3.0;
+    let null_loss = -mean * mean.ln() - (1.0 - mean) * (1.0 - mean).ln();
+    let relative = 1e-7;
+    for screening in [false, true] {
+        let solver = HybridCoordinateDescent::<Vec<f64>>::new()
+            .screening(screening)
+            .check_every(1)
+            .terminate_on(StoppingCriterion::duality_gap(relative));
+        for (limit, termination) in [
+            (1, Termination::IterationLimit),
+            (100, Termination::Converged),
+        ] {
+            let fit = problem
+                .fit_with(&solver.clone().max_outer_iterations(limit))
+                .unwrap();
+            assert_eq!(fit.termination(), termination);
+            assert_eq!(fit.stopping_value(), fit.duality_gap().unwrap());
+            assert!((fit.stopping_threshold() - relative * null_loss).abs() < 1e-20);
+            let eta = fit.predict(&x).unwrap();
+            let objective =
+                datafit.value(&eta).unwrap() + penalty.value(fit.coefficients()).unwrap();
+            assert!((objective - fit.objective()).abs() < 1e-12);
+            let dual = fit.dual_objective().unwrap();
+            assert!((objective - dual - fit.stopping_value()).abs() < 1e-10);
+            assert_eq!(
+                fit.stopping_value() <= fit.stopping_threshold(),
+                termination == Termination::Converged
+            );
+            if termination == Termination::Converged {
+                assert_eq!(
+                    fit.screening_diagnostics().screened_features,
+                    if screening { 3 } else { 0 }
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn binomial_gap_stopping_retains_stationary_fits_with_loose_certificates() {
+    let x = Matrix::from_rows(&[&[0.0, 0.0], &[0.0, 0.0]]);
+    let problem = Problem::new(
+        &x,
+        Binomial::new(&[0.0, 1.0]),
+        ClusteredLasso::new(0.0, 0.1),
+    );
+    let solver = HybridCoordinateDescent::<Vec<f64>>::new().max_outer_iterations(2);
+    assert_eq!(problem.fit_with(&solver).unwrap().stopping_value(), 0.0);
+
+    let fit = problem
+        .fit_with(&solver.terminate_on(StoppingCriterion::duality_gap(1e-6)))
+        .unwrap();
+    assert_eq!(fit.termination(), Termination::IterationLimit);
+    assert_eq!(fit.outer_iterations(), 0);
+    assert_eq!(fit.dual_certificate().unwrap(), &[0.0; 2]);
+    assert!(fit.stopping_value() > fit.stopping_threshold());
+}
+
+#[test]
+fn binomial_boundary_responses_have_zero_null_loss_with_an_intercept() {
+    let x = Matrix::from_rows(&[&[0.0], &[0.0], &[0.0]]);
+    let problem = Problem::new(&x, Binomial::new(&[1.0; 3]), Slope::new(vec![0.1]));
+    let solver = HybridCoordinateDescent::<Vec<f64>>::new().max_outer_iterations(3);
+    for (absolute, termination) in [
+        (0.0, Termination::IterationLimit),
+        (0.2, Termination::Converged),
+    ] {
+        let fit = problem
+            .fit_with(&solver.clone().terminate_on(StoppingCriterion::DualityGap {
+                absolute,
+                relative: 1e-6,
+            }))
+            .unwrap();
+        assert_eq!(fit.stopping_threshold(), absolute);
+        assert_eq!(fit.termination(), termination);
+        assert!(fit.stopping_value() > 0.0);
+    }
 }
 
 #[test]

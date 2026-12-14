@@ -7,8 +7,8 @@ use crate::{LassoError, StoppingCriterion};
 
 /// Owned original-scale parameters and proximal-gradient diagnostics.
 ///
-/// The objective and mapping use optimization-scale coefficients. Supported
-/// screened fits additionally report an original-problem dual certificate.
+/// The objective and convergence checks use optimization-scale coefficients.
+/// Supported fits with screening or gap stopping report a dual certificate.
 #[derive(Clone, Debug)]
 #[must_use]
 pub struct ProximalFit {
@@ -29,7 +29,7 @@ pub struct ProximalFit {
 }
 
 impl ProximalFit {
-    /// Feasible observation-scale dual vector, when screening was supported.
+    /// Feasible observation-scale dual vector, when a certificate was constructed.
     pub fn dual_certificate(&self) -> Option<&[f64]> {
         self.certificate
             .as_ref()
@@ -92,17 +92,18 @@ impl ProximalFit {
     pub fn stopping_criterion(&self) -> StoppingCriterion {
         self.stopping_criterion
     }
-    /// Infinity norm of `(beta - prox(beta - step * gradient)) / step`,
-    /// maximized with the absolute unpenalized intercept derivative.
-    /// Evaluated at the returned parameters, using [`Self::step_size`].
+    /// Value of the selected criterion at the returned parameters.
+    /// The mapping is the infinity norm of `(beta - prox(beta - step * gradient)) / step`,
+    /// maximized with the absolute free-intercept derivative. Gap stopping
+    /// uses the padded [`Self::duality_gap`].
     pub fn stopping_value(&self) -> f64 {
         self.stopping_value
     }
-    /// Absolute mapping threshold used to certify convergence.
+    /// Absolute threshold in the units of the selected criterion.
     pub fn stopping_threshold(&self) -> f64 {
         self.stopping_threshold
     }
-    /// Step that passed the final smooth quadratic-bound check.
+    /// Step size at termination.
     pub fn step_size(&self) -> f64 {
         self.step
     }

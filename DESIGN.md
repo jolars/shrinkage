@@ -713,23 +713,24 @@ design and penalty. Fitted values converge to the common optimal fit;
 coefficient convergence requires uniqueness or additional assumptions. This
 argument does not promise finite identification, a runtime advantage, or a rate.
 
-**Stopping, storage, and interfaces.** Convergence requires the infinity norm of
-the full PG mapping, maximized with the absolute free-intercept derivative, at
-the returned coefficients. Its default absolute tolerance is `1e-6`. Check
-initially, at the iteration budget, and on the solver's check schedule. The
-default interval is ten iterations. One iteration is one committed PG transition
-or complete sweep. The default budget is 10,000. Checks use freshly computed
-residuals in separate scratch. They leave the coefficients, maintained CD
-residual, and accepted curvature intact. A full check can change the working
-set. Unchanged sweeps never establish convergence.
+**Stopping, storage, and interfaces.** The default check uses the infinity norm
+of the full PG mapping, maximized with the absolute free-intercept derivative,
+with an absolute tolerance of `1e-6`. The duality-gap criterion uses a feasible
+certificate for the full original problem. Check initially, at the iteration
+budget, and on the solver's check schedule. The default interval is ten
+iterations. One iteration is one committed PG transition or complete sweep. The
+default budget is 10,000. Checks use freshly computed residuals in separate
+scratch. They leave the coefficients, maintained CD residual, and accepted
+curvature intact. A full check can change the working set. Unchanged sweeps
+never establish convergence.
 
-`HybridFit` reports the final objective, mapping and threshold, step policy,
-step size, termination reason, cluster labels and values, PG steps, coordinate
-sweeps, diagnostic checks, and backtracks. Finite budget exhaustion reports
-`IterationLimit`. Screening-enabled fits report an original-problem duality gap
-independently of the stopping criterion. Typed Gaussian and binomial problems
-support dense and CSC input. Runtime proximal oracles support the penalty
-through PG and reject hybrid selection before preparation.
+`HybridFit` reports the final objective, stopping value and threshold, step
+policy, step size, termination reason, cluster labels and values, PG steps,
+coordinate sweeps, diagnostic checks, and backtracks. Finite budget exhaustion
+reports `IterationLimit`. Screening and gap stopping report an original-problem
+duality gap. Typed Gaussian and binomial problems support dense and CSC input.
+Runtime proximal oracles support the penalty through PG and reject hybrid
+selection before preparation.
 
 Dense aggregate storage is `O(nK + p + n)` per state. Staging retains both
 committed and candidate aggregates, with buffers kept at their high-water
@@ -836,11 +837,10 @@ residuals for each move, and minimize an enabled intercept after the sweep.
 `HybridCoordinateDescent<V>` with the same schedule, line search, stopping
 tolerance, and budget semantics as clustered lasso. Private partition adapters
 share the driver and preserve penalty-specific membership. Rebuild all segments
-and aggregates after accepted full PG steps so segments can split. A fresh
-full-space PG mapping, including the free-intercept derivative, certifies
-convergence at the returned point. Unchanged sweeps do not. The clustered-lasso
-descent and convergence argument applies because segment sweeps exactly minimize
-restrictions of this convex objective.
+and aggregates after accepted full PG steps so segments can split. Convergence
+checks use the full original objective at the returned point. The
+clustered-lasso descent and convergence argument applies because segment sweeps
+exactly minimize restrictions of this convex objective.
 
 `HybridFit::cluster_labels()` indexes segment values in feature order for this
 penalty. `cluster_values()` may repeat and is not sorted. Clustered lasso
@@ -1085,8 +1085,8 @@ eligible ever-active predictors and the highest-ranked eligible strong
 candidate. Reaching the restricted target first triggers a check for additional
 predictors in the strong set. The solver checks the full mapping at the start,
 when the strong set supplies no new predictors, on stalls, and at the iteration
-limit. Only the full mapping certifies convergence and can bring in predictors
-outside the strong set.
+limit. That check can bring in predictors outside the strong set. Gap stopping
+uses the original objective in the full feature space.
 
 Gap Safe screening can reuse an initial or intermediate full check. The minimum
 time between screening passes starts at one check interval and doubles after
@@ -1138,13 +1138,14 @@ their penalty's aggregate storage.
 The original-loss diagnostic step is fixed at the reciprocal of a guarded
 Frobenius bound for `X_aug' X_aug / (4n)`, including the intercept column when
 enabled. Both outer and inner mappings use this step, so inner accuracy has a
-consistent scale. Each inner target is `0.1 * max(outer_mapping, tolerance)`. An
-inner iteration limit can supply a direction, but that direction must decrease
-the complete quadratic model. Original-objective Armijo backtracking uses the
-coordinate IRLS convention: constant `1e-4`, step halvings, and the directional
-upper bound `-d_eta' H d_eta / 2`. Numerical and line-search failures are
-errors. Damped steps can change ties, signs, and ordering, so the next inner
-solve and final diagnostics rebuild partitions from the accepted coefficients.
+consistent scale. The inner target is `0.1 * max(outer_mapping, tolerance)` for
+mapping stopping and `0.1 * outer_mapping` for gap stopping. An inner iteration
+limit can supply a direction, but that direction must decrease the complete
+quadratic model. Original-objective Armijo backtracking uses the coordinate IRLS
+convention: constant `1e-4`, step halvings, and the directional upper bound
+`-d_eta' H d_eta / 2`. Numerical and line-search failures are errors. Damped
+steps can change ties, signs, and ordering, so the next inner solve and final
+diagnostics rebuild partitions from the accepted coefficients.
 
 `max_iterations` retains its 10,000-step default and counts PG transitions plus
 complete sweeps across all subproblems. Logistic controls add 100 accepted outer
@@ -1152,10 +1153,10 @@ steps, 1,000 inner iterations per model, and 100 outer step halvings by default.
 `HybridFit::outer_iterations()` and `outer_backtracks()` report outer work; the
 existing iteration, PG, sweep, curvature-backtrack, and diagnostic counters
 report inner work. Gaussian fits report zero outer work. Original-loss checks
-run initially, after each accepted outer step, and before every returned limit
-result. Only their full mapping, including the intercept derivative, certifies
-convergence. For separated data, a finite tolerance certifies approximate
-stationarity rather than existence of a finite exact optimum.
+run initially and before every returned limit result. Checks can use the full
+mapping, including the intercept derivative, or a gap from the original logistic
+loss and complete penalty. For separated data, these tolerances can certify
+finite approximate solutions.
 
 Independent weighted row-scaling references validate the quadratic models,
 including zero weights and free intercepts. Logistic tests compare hybrid fits
@@ -1788,9 +1789,9 @@ alongside analytical fits and independent objective and KKT calculations.
 `fit_with(HybridCoordinateDescent(...))` returns `HybridFit`, and
 `fit_with(ProximalGradient(...))` returns `ProximalFit`. Solver configurations
 expose the existing Rust controls and defaults, including
-HybridCoordinateDescent step and working-set policies. Both solvers use absolute
-proximal-gradient mapping stopping. The existing Gaussian `Lasso` convenience
-interface retains its gap and KKT criteria. Shared option conversion preserves
+HybridCoordinateDescent step and working-set policies. Both solvers default to
+absolute proximal-gradient mapping stopping and accept a gap criterion for
+supported loss and penalty combinations. Shared option conversion preserves
 solver compatibility errors and normalization conventions.
 
 Problems retain input references until each fit snapshots them. Penalty weight
@@ -1908,11 +1909,12 @@ let model = Lasso::new(0.1)
 
 `duality_gap(tol)` denotes a relative tolerance; `kkt_violation(tol)` denotes an
 absolute tolerance. Define the gap threshold as `absolute + relative * scale`,
-with a documented reference scale for each supported problem. For Gaussian
-lasso, use the averaged squared loss at the zero-coefficient model, with the
-intercept optimized when enabled. Keep this scale fixed during a fit, and define
-zero-scale behavior without dividing by it. Validate finite, nonnegative
-tolerances with at least one positive component.
+with a documented reference scale for each supported problem. Gaussian and
+logistic fits use the averaged null-model loss with zero coefficients and the
+intercept optimized when enabled. A constant boundary binomial response has zero
+infimum loss with a free intercept. When the null loss is zero, the threshold
+equals `absolute`. Validate finite, nonnegative tolerances with at least one
+positive component.
 
 Duality gap is the default for positive-penalty Gaussian lasso. The
 `.tolerance(...)` API still controls absolute KKT violation. A feasible dual
@@ -1925,6 +1927,12 @@ KKT violation. The gap is evaluated using a Fenchel decomposition to avoid
 subtracting nearly equal objectives. Unsupported criteria must be rejected
 before iteration, without silently substituting another criterion. Nonconvex
 models require an appropriate stationarity criterion.
+
+Hybrid coordinate descent and single-response proximal gradient use the Gap Safe
+certificate for gap stopping. They evaluate the full datafit and complete
+penalty at the accepted point, including the original binomial loss in hybrid
+IRLS. A check can supply the certificate for zero screening when enabled. A
+loose certificate may leave a stationary fit above the requested threshold.
 
 Iteration limits remain independent budgets and report `IterationLimit`, not
 convergence. Report the selected criterion, its final value, and its threshold.

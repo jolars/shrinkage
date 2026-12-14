@@ -33,8 +33,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 Defaults are 10,000 accepted updates, initial step one, at most 100 backtracking
 halvings per iteration, and absolute full PG mapping tolerance `1e-6`. Use
 `.max_iterations(...)`, `.initial_step(...)`, `.max_backtracks(...)`, and
-`.tolerance(...)` to control them. Only PG mapping stopping is supported. The
-check includes the intercept derivative when fitted.
+`.tolerance(...)` to control them. The mapping includes the intercept derivative
+when fitted. Single-response problems with certificate support can use
+`.terminate_on(StoppingCriterion::duality_gap(1e-6))`. This sets the threshold
+to the relative tolerance times the averaged loss at zero coefficients, with the
+intercept optimized when enabled. Add an absolute tolerance with
+`StoppingCriterion::DualityGap { absolute, relative }`. When the null loss is
+zero, the threshold equals the absolute tolerance.
 
 The vector type matches the matrix integration: `faer::Col<f64>`,
 `nalgebra::DVector<f64>`, `ndarray::Array1<f64>`, or `Vec<f64>` for sprs.
@@ -66,10 +71,10 @@ Returned coefficients keep their original feature order and dimension.
 
 `dual_certificate()`, `dual_objective()`, and `duality_gap()` return optional
 original-problem diagnostics. `screening_diagnostics()` reports certificate
-passes, zero tests, certified features, remaining dimensions, and rebuilds. The
-full original-loss PG mapping still controls convergence. At zero sparsity
-strength, a feasible zero certificate can give a loose gap and screening leaves
-features eligible.
+passes, zero tests, certified features, remaining dimensions, and rebuilds. Gap
+stopping evaluates the full objective and constructs certificates even with
+screening disabled. At zero sparsity strength, a feasible zero certificate can
+give a loose gap and leave features eligible.
 
 Paths reset zero certificates at every penalty point so features can reactivate.
 Boxed runtime components retain their screening capabilities.

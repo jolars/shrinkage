@@ -48,7 +48,7 @@ class WorkingSetPolicy:
     """Heuristic feature selection, independent of certified zero screening.
 
     Every policy retains current nonzeros. Excluded zeros may reenter after
-    full checks. Only the original full-space mapping certifies convergence.
+    full checks. Convergence checks use the complete original objective.
     """
 
     kind: Literal["auto", "disabled", "ever_active", "adaptive"]
@@ -88,9 +88,11 @@ class HybridCoordinateDescent:
     count accepted IRLS steps. Inner iterations limit each quadratic model.
     Gaussian fitting ignores the outer and inner budgets.
 
-    Checks run initially, every ``check_every`` iterations, and at the budget.
-    Only the full original-loss mapping certifies convergence. ``stopping=None``
-    uses absolute mapping tolerance ``1e-6``. Gap and KKT criteria are rejected.
+    ``stopping=None`` uses absolute mapping tolerance ``1e-6``. Select
+    ``StoppingCriterion.duality_gap(...)`` to stop on a feasible gap for the
+    complete original objective, including in logistic IRLS. Gap checks run
+    initially and at the budget, with periodic checks on Gaussian or outer
+    logistic iterations controlled by ``check_every``.
     Screening and working sets are enabled independently by default.
     """
 
@@ -132,9 +134,9 @@ class ProximalGradient:
     ``max_iterations`` limits accepted proximal updates. ``initial_step`` is
     finite and positive, and ``max_backtracks`` limits step halvings per
     iteration, with zero permitting only the first trial. ``stopping=None``
-    uses absolute full-space mapping tolerance ``1e-6``. Gap and KKT criteria
-    are rejected. Screening is enabled by default; heuristic working sets
-    are available through :class:`HybridCoordinateDescent`.
+    uses absolute full-space mapping tolerance ``1e-6``. Select
+    ``StoppingCriterion.duality_gap(...)`` to stop on a feasible gap for the
+    complete original objective. Screening is enabled by default.
     """
 
     stopping: StoppingCriterion | None = field(default=None, kw_only=True)

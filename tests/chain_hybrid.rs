@@ -414,7 +414,7 @@ fn invalid_dimensions_fail_before_preparation_and_runtime_hybrid_remains_unsuppo
         problem
             .fit_with(
                 &HybridCoordinateDescent::<Vec<f64>>::new()
-                    .terminate_on(StoppingCriterion::duality_gap(1e-6))
+                    .terminate_on(StoppingCriterion::kkt_violation(1e-6))
             )
             .is_err()
     );

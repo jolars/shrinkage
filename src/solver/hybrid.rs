@@ -20,7 +20,7 @@ mod slope;
 mod tests;
 
 use super::observer::{InnerObserver, NoObserver, notify};
-use super::{ObservedSolver, SolverObserver, StepKind};
+use super::{ObservedSolver, SolverObserver, StepKind, gap_unavailable};
 use std::marker::PhantomData;
 
 use quadratic::{Model, Weights};
@@ -149,18 +149,17 @@ impl Default for HybridStep {
 /// with Gaussian or logistic loss.
 ///
 /// Begin with a PG transition on the working set, then alternate five cluster
-/// sweeps with one PG transition. PG can split zero and nonzero blocks; CD
-/// moves entire exact-equality blocks and merges exact ties. Only a fresh
-/// full-space PG mapping, including the intercept derivative, certifies
-/// convergence. Diagnostic calls never advance or alter the iteration.
+/// sweeps with one PG transition. PG can split zero and nonzero blocks. CD
+/// moves entire exact-equality blocks and merges exact ties. The selected
+/// stopping criterion checks the original objective in the full feature space.
 /// Chain blocks are contiguous segments, and graph blocks are connected
 /// components of equal coefficients. Hypergraph blocks link tied extrema.
 /// Zero-weight edges do not join blocks.
 /// SLOPE blocks group exact magnitudes while retaining individual signs. Its
 /// zero block stays fixed during sweeps and can reactivate through full PG.
 /// Binomial problems use IRLS with weighted hybrid inner solves and Armijo
-/// backtracking on the original objective. Only the original-loss mapping
-/// certifies logistic convergence. Predictions remain linear predictors.
+/// backtracking on the original objective. Convergence checks use the accepted
+/// logistic iterates. Predictions remain linear predictors.
 /// Dynamic Gap Safe zero screening is enabled by default. Restrictions retain
 /// the complete original penalty, and certificates always use the original
 /// loss. Working sets are independently enabled through [`Self::working_set_policy`].
@@ -228,7 +227,7 @@ impl<V> HybridCoordinateDescent<V> {
         self
     }
 
-    /// Select a stopping rule. Only absolute PG mapping is supported.
+    /// Select a full original-loss proximal-gradient mapping or duality gap.
     pub fn terminate_on(mut self, criterion: StoppingCriterion) -> Self {
         self.criterion = criterion;
         self
@@ -269,6 +268,8 @@ impl<V> HybridCoordinateDescent<V> {
     }
 
     /// Set the check interval for Gaussian sweeps and weighted inner solves.
+    /// Gap stopping also checks the original logistic loss at this interval
+    /// in outer iterations.
     /// Gaussian fits with restricted sets widen checks when local progress
     /// reaches its target or when updates stall.
     pub fn check_every(mut self, count: usize) -> Self {
@@ -301,20 +302,8 @@ impl<V> HybridCoordinateDescent<V> {
         self
     }
 
-    fn validate<E>(&self) -> Result<f64, FitError<E>> {
+    fn validate<D: SmoothDatafit + ?Sized, E>(&self, datafit: &D) -> Result<f64, FitError<E>> {
         self.working_set_policy.validate()?;
-        let StoppingCriterion::ProximalGradientMapping { absolute } = self.criterion else {
-            return Err(unsupported(
-                "HybridCoordinateDescent",
-                "only full proximal-gradient mapping stopping is implemented",
-                "select StoppingCriterion::proximal_gradient_mapping or HybridCoordinateDescent::tolerance",
-            ));
-        };
-        if !absolute.is_finite() || absolute <= 0.0 {
-            return Err(invalid(
-                "proximal-gradient mapping tolerance must be finite and strictly positive",
-            ));
-        }
         if self.max_iterations == 0 || self.cluster_sweeps == 0 || self.check_every == 0 {
             return Err(invalid(
                 "hybrid iteration limit, cluster sweeps, and check interval must be positive",
@@ -331,7 +320,8 @@ impl<V> HybridCoordinateDescent<V> {
                 ));
             }
         }
-        Ok(absolute)
+        self.criterion
+            .proximal_threshold(datafit, "HybridCoordinateDescent")
     }
 }
 
@@ -550,7 +540,7 @@ where
     V: ProximalVector,
     P: ReducedCoordinatePenalty,
 {
-    let threshold = options.validate()?;
+    let threshold = options.validate(problem.datafit())?;
     problem.datafit().validate(problem.design().nrows())?;
     let mut work = Workspace::<P>::new(problem.design().nrows(), problem.design().ncols());
     problem
@@ -1084,6 +1074,7 @@ where
         threshold,
         fixed_working_set,
     } = control;
+    let stationarity_tolerance = options.criterion.stationarity_tolerance(threshold);
     datafit
         .validate(design.nrows())
         .map_err(|e| FitError::from_component(e, 0))?;
@@ -1106,7 +1097,7 @@ where
         options,
         work,
         observer,
-        threshold,
+        stationarity_tolerance,
         progress: Progress {
             curvature,
             ..Progress::new()
@@ -1128,7 +1119,7 @@ where
         Limits {
             iterations: options.max_iterations,
             tolerance: threshold,
-            stationarity: threshold,
+            stationarity: stationarity_tolerance,
         },
     )?;
     notify(
@@ -1141,7 +1132,7 @@ where
     Ok(Progress {
         iterations: outcome.iteration,
         objective: outcome.check.diagnostics,
-        mapping: outcome.check.value,
+        stopping_value: outcome.check.value,
         termination: outcome.termination,
         ..kernel.progress
     })
@@ -1154,7 +1145,7 @@ struct QuadraticKernel<'s, 'a, M, V, W, P: ReducedCoordinatePenalty, T: ?Sized> 
     options: &'s HybridCoordinateDescent<W>,
     work: &'s mut Workspace<P>,
     observer: &'s mut T,
-    threshold: f64,
+    stationarity_tolerance: f64,
     progress: Progress,
     since_pg: usize,
     fixed_working_set: bool,
@@ -1176,7 +1167,9 @@ where
         if self.fixed_working_set && !moved {
             return true;
         }
-        (self.fixed_working_set || self.work.working.active.len() == self.work.coefficients.len())
+        (self.fixed_working_set
+            || self.options.criterion.uses_gap()
+            || self.work.working.active.len() == self.work.coefficients.len())
             && iteration % self.options.check_every == 0
     }
 
@@ -1199,9 +1192,26 @@ where
                 iteration,
             )?
         };
+        let value = match self.datafit {
+            Model::Gaussian(original) if self.options.criterion.uses_gap() => self
+                .work
+                .screening
+                .certify(
+                    self.design,
+                    &original,
+                    self.penalty,
+                    &self.work.coefficients,
+                    &self.work.product,
+                    objective,
+                    iteration,
+                    self.options.screening,
+                )?
+                .ok_or_else(|| gap_unavailable("HybridCoordinateDescent"))?,
+            _ => mapping,
+        };
         self.progress.diagnostic_checks += 1;
         Ok(Check {
-            value: mapping,
+            value,
             stationarity: mapping,
             diagnostics: objective,
         })
@@ -1220,16 +1230,24 @@ where
         let iteration = context.iteration;
         if let Model::Gaussian(original) = self.datafit {
             if self.options.screening && (iteration >= self.next_screening || finished) {
-                if work.screening.check(
-                    self.design,
-                    &original,
-                    self.penalty,
-                    &work.coefficients,
-                    &work.product,
-                    check.diagnostics,
-                    iteration,
-                    !finished,
-                )? {
+                let changed = if self.options.criterion.uses_gap() {
+                    !finished
+                        && work
+                            .screening
+                            .screen(self.penalty, &work.coefficients, iteration)?
+                } else {
+                    work.screening.check(
+                        self.design,
+                        &original,
+                        self.penalty,
+                        &work.coefficients,
+                        &work.product,
+                        check.diagnostics,
+                        iteration,
+                        !finished,
+                    )?
+                };
+                if changed {
                     self.since_pg = self.options.cluster_sweeps;
                 }
                 self.next_screening = iteration.saturating_add(self.screening_interval);
@@ -1241,7 +1259,7 @@ where
             &work.screening.zeroed,
             &work.strong,
             context,
-            self.threshold,
+            self.stationarity_tolerance,
         );
         work.pending.set_screened(&work.working.zeroed);
         if finished {
@@ -1269,7 +1287,7 @@ where
             self.datafit,
             self.penalty,
             self.progress.curvature,
-            self.threshold,
+            self.stationarity_tolerance,
             iteration,
         )?;
         if mapping.is_some() {
@@ -1436,7 +1454,7 @@ where
 struct Progress {
     iterations: usize,
     objective: f64,
-    mapping: f64,
+    stopping_value: f64,
     curvature: f64,
     termination: Termination,
     pg_steps: usize,
@@ -1451,7 +1469,7 @@ impl Progress {
         Self {
             iterations: 0,
             objective: 0.0,
-            mapping: 0.0,
+            stopping_value: 0.0,
             curvature: 0.0,
             termination: Termination::IterationLimit,
             pg_steps: 0,
@@ -1477,7 +1495,7 @@ impl Progress {
                 approximate_prox_steps: self.approximate_prox_steps,
                 objective: self.objective,
                 stopping_criterion: options.criterion,
-                stopping_value: self.mapping,
+                stopping_value: self.stopping_value,
                 stopping_threshold: threshold,
                 step: 1.0 / self.curvature,
                 certificate: work.screening.certificate_owned(),

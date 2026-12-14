@@ -41,7 +41,7 @@ impl DualCertificate {
 /// Work performed by safe screening, rather than sparsity of the iterate.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ScreeningDiagnostics {
-    /// Whether all components supplied the necessary capabilities.
+    /// Whether screening was enabled and all components supplied its capabilities.
     pub supported: bool,
     /// Number of original-loss certificate constructions.
     pub certificate_passes: usize,
@@ -59,6 +59,15 @@ pub struct ScreeningDiagnostics {
 
 /// Loss-side capability for original-loss Gap Safe certificates.
 pub trait GapSafeDatafit {
+    /// Return the averaged loss with zero coefficients and an optimized
+    /// intercept when enabled. `None` allows absolute gap stopping only.
+    ///
+    /// # Errors
+    /// Reject invalid responses or nonfinite arithmetic.
+    fn null_loss(&self) -> Result<Option<f64>, FitError> {
+        Ok(None)
+    }
+
     /// Construct a domain-feasible candidate, including any intercept equality.
     ///
     /// # Errors
@@ -150,6 +159,7 @@ pub(crate) struct ScreeningWorkspace {
     trial: Vec<f64>,
     trial_errors: Vec<f64>,
     candidates: Vec<bool>,
+    can_screen: bool,
     certificate: Option<DualCertificate>,
     diagnostics: ScreeningDiagnostics,
 }
@@ -167,6 +177,7 @@ impl ScreeningWorkspace {
             trial: Vec::new(),
             trial_errors: Vec::new(),
             candidates: Vec::new(),
+            can_screen: false,
             certificate: None,
             diagnostics: ScreeningDiagnostics {
                 active_dimension: p,
@@ -179,6 +190,7 @@ impl ScreeningWorkspace {
         self.zeroed.fill(false);
         self.active.clear();
         self.active.extend(0..self.zeroed.len());
+        self.can_screen = false;
         self.certificate = None;
         self.diagnostics = ScreeningDiagnostics {
             active_dimension: self.zeroed.len(),
@@ -246,11 +258,45 @@ impl ScreeningWorkspace {
         D: SmoothDatafit + ?Sized,
         P: ProximalPenalty + ?Sized,
     {
+        self.certify(
+            design,
+            datafit,
+            penalty,
+            coefficients,
+            predictor,
+            objective,
+            iteration,
+            true,
+        )?;
+        if allow_reduction {
+            return self.screen(penalty, coefficients, iteration);
+        }
+        Ok(false)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn certify<O, D, P>(
+        &mut self,
+        design: &mut O,
+        datafit: &D,
+        penalty: &P,
+        coefficients: &[f64],
+        predictor: &[f64],
+        objective: f64,
+        iteration: usize,
+        screening: bool,
+    ) -> Result<Option<f64>, FitError<O::Error>>
+    where
+        O: ProximalDesign + ?Sized,
+        D: SmoothDatafit + ?Sized,
+        P: ProximalPenalty + ?Sized,
+    {
+        self.can_screen = false;
         let (Some(loss), Some(term)) = (datafit.gap_safe(), penalty.gap_safe()) else {
-            return Ok(false);
+            return Ok(None);
         };
         let Some(columns) = design.screening_design() else {
-            return Ok(false);
+            return Ok(None);
         };
         let n = predictor.len();
         let p = coefficients.len();
@@ -275,7 +321,7 @@ impl ScreeningWorkspace {
                 *value *= factor;
             }
         }
-        self.diagnostics.supported = true;
+        self.diagnostics.supported = screening;
         self.diagnostics.certificate_passes += 1;
         self.dual.resize(n, 0.0);
         let rounding = 128.0 * f64::EPSILON * (n + p + 1) as f64;
@@ -401,14 +447,17 @@ impl ScreeningWorkspace {
         let dual_norm = self.dual.iter().fold(0.0_f64, |a, &b| a.hypot(b));
         // The predictor term also covers rounding of the free-intercept
         // equality after radial scaling of a centered certificate.
+        let magnitude = objective.abs()
+            + dual_objective.abs()
+            + penalty_value.abs()
+            + support_magnitude
+            + predictor_norm * dual_norm;
         let guard = support_error
-            + rounding
-                * (objective.abs()
-                    + dual_objective.abs()
-                    + penalty_value.abs()
-                    + support_magnitude
-                    + predictor_norm * dual_norm)
-                    .max(f64::MIN_POSITIVE);
+            + if magnitude == 0.0 {
+                0.0
+            } else {
+                rounding * magnitude.max(f64::MIN_POSITIVE)
+            };
         let raw_gap = finite(
             loss_gap + (penalty_value - support),
             "computing a screening duality gap",
@@ -430,36 +479,7 @@ impl ScreeningWorkspace {
             "computing a Gap Safe radius",
             iteration,
         )?;
-        let changed = if allow_reduction && term.has_sparsity() && !fallback {
-            for (e, &norm) in self.errors.iter_mut().zip(&self.norms) {
-                *e += radius * norm;
-            }
-            self.candidates.copy_from_slice(&self.zeroed);
-            term.screen_zeros(&self.correlations, &self.errors, &mut self.candidates)
-                .map_err(|e| FitError::from_component(e, iteration))?;
-            self.diagnostics.zero_tests += self.active.len();
-            let mut changed = false;
-            for ((zero, &candidate), &coefficient) in self
-                .zeroed
-                .iter_mut()
-                .zip(&self.candidates)
-                .zip(coefficients)
-            {
-                if candidate && coefficient == 0.0 && !*zero {
-                    *zero = true;
-                    changed = true;
-                }
-            }
-            if changed {
-                self.active.retain(|&j| !self.zeroed[j]);
-                self.diagnostics.screened_features = p - self.active.len();
-                self.diagnostics.active_dimension = self.active.len();
-                self.diagnostics.rebuilds += 1;
-            }
-            changed
-        } else {
-            false
-        };
+        self.can_screen = screening && !fallback && term.has_sparsity();
         match &mut self.certificate {
             Some(certificate) => {
                 certificate.vector.clone_from(&self.dual);
@@ -475,6 +495,48 @@ impl ScreeningWorkspace {
                     radius,
                 })
             }
+        }
+        Ok(Some(gap))
+    }
+
+    pub(crate) fn screen<P: ProximalPenalty + ?Sized, E>(
+        &mut self,
+        penalty: &P,
+        coefficients: &[f64],
+        iteration: usize,
+    ) -> Result<bool, FitError<E>> {
+        if !self.can_screen {
+            return Ok(false);
+        }
+        self.can_screen = false;
+        let (Some(certificate), Some(term)) = (&self.certificate, penalty.gap_safe()) else {
+            return Ok(false);
+        };
+        let radius = certificate.radius();
+        for (error, &norm) in self.errors.iter_mut().zip(&self.norms) {
+            *error += radius * norm;
+        }
+        self.candidates.copy_from_slice(&self.zeroed);
+        term.screen_zeros(&self.correlations, &self.errors, &mut self.candidates)
+            .map_err(|e| FitError::from_component(e, iteration))?;
+        self.diagnostics.zero_tests += self.active.len();
+        let mut changed = false;
+        for ((zero, &candidate), &coefficient) in self
+            .zeroed
+            .iter_mut()
+            .zip(&self.candidates)
+            .zip(coefficients)
+        {
+            if candidate && coefficient == 0.0 && !*zero {
+                *zero = true;
+                changed = true;
+            }
+        }
+        if changed {
+            self.active.retain(|&j| !self.zeroed[j]);
+            self.diagnostics.screened_features = coefficients.len() - self.active.len();
+            self.diagnostics.active_dimension = self.active.len();
+            self.diagnostics.rebuilds += 1;
         }
         Ok(changed)
     }

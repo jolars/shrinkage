@@ -22,11 +22,11 @@ class StoppingCriterion:
     """A convergence check with tolerances in its own units.
 
     Gaussian lasso supports ``duality_gap`` and ``kkt_violation``.
-    HybridCoordinateDescent and proximal gradient support only
-    ``proximal_gradient_mapping``. KKT and
-    mapping tolerances must be finite and strictly positive and use no
-    relative component. Gap tolerances must be finite and nonnegative, with
-    at least one positive component. Compatibility is checked when fitting.
+    HybridCoordinateDescent and ProximalGradient support
+    ``proximal_gradient_mapping`` and ``duality_gap``. Gap stopping requires
+    certificate support from the design, loss, and penalty. KKT and mapping
+    tolerances must be finite and strictly positive. Gap tolerances must be
+    finite and nonnegative, with at least one positive component.
     """
 
     kind: Literal["duality_gap", "kkt_violation", "proximal_gradient_mapping"]
@@ -37,7 +37,12 @@ class StoppingCriterion:
     def duality_gap(
         cls, relative: float = 1e-6, *, absolute: float = 0.0
     ) -> StoppingCriterion:
-        """Require gap <= absolute + relative * fixed null-model loss."""
+        """Require gap <= absolute + relative * fixed null-model loss.
+
+        The null loss is the averaged loss at zero coefficients with the
+        intercept optimized when enabled. A zero null loss leaves the absolute
+        tolerance as the threshold.
+        """
         return cls("duality_gap", absolute, relative)
 
     @classmethod

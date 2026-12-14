@@ -95,6 +95,27 @@ impl DifferentiableDatafit for Gaussian<'_> {
 }
 
 impl crate::GapSafeDatafit for Gaussian<'_> {
+    fn null_loss(&self) -> Result<Option<f64>, FitError> {
+        let n = self.response.len();
+        self.validate(n)?;
+        let (reference, shift) = if self.fit_intercept {
+            let reference = self.response[0];
+            let shift = self
+                .response
+                .iter()
+                .map(|y| (y - reference) / n as f64)
+                .sum();
+            (reference, shift)
+        } else {
+            (0.0, 0.0)
+        };
+        Ok(Some(Self::residual_loss(
+            self.response.iter().map(|y| (y - reference) - shift),
+            n,
+            0,
+        )?))
+    }
+
     fn dual_candidate(&self, predictor: &[f64], output: &mut [f64]) -> Result<(), FitError> {
         self.gradient(predictor, output)?;
         for theta in output.iter_mut() {

@@ -86,15 +86,14 @@ impl NullModelDatafit for Binomial<'_> {
     }
 
     fn null_intercepts(&self) -> Result<Vec<f64>, FitError> {
-        self.value(&vec![0.0; self.response().len()])?;
+        self.validate_response()?;
         if !self.fits_intercept() {
             return Ok(vec![0.0]);
         }
         // The common observation count cancels in the odds. Summing before
         // division preserves subnormal positive totals and avoids rounding
         // the mean to a boundary when the finite null intercept still exists.
-        let successes: f64 = self.response().iter().sum();
-        let failures: f64 = self.response().iter().map(|y| 1.0 - y).sum();
+        let (successes, failures) = self.outcome_totals();
         if successes <= 0.0 || failures <= 0.0 {
             return Err(invalid(
                 "automatic binomial paths require a finite null intercept; disable the intercept or use an explicit path for constant boundary responses",

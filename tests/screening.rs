@@ -6,7 +6,8 @@ mod matrix;
 use matrix::Matrix;
 use shrinkage::{
     Binomial, ChainFusedLasso, ClusteredLasso, Gaussian, L1, MatrixDesign, Normalization, Problem,
-    ProximalFit, ProximalGradient, ProximalPenalty, RuntimeProblem, Slope, Termination,
+    ProximalFit, ProximalGradient, ProximalPenalty, RuntimeProblem, Slope, StoppingCriterion,
+    Termination,
 };
 
 struct BorrowedPenalty<'a>(&'a dyn ProximalPenalty);
@@ -116,6 +117,91 @@ fn check_certificate(
     close(fit.dual_objective().unwrap(), dual, 1e-12);
     assert!(dual <= fit.objective() + 1e-11);
     close(fit.duality_gap().unwrap(), fit.objective() - dual, 1e-10);
+}
+
+#[test]
+fn proximal_gap_stopping_uses_a_fixed_null_loss_with_or_without_screening() {
+    let (rows, y, _) = fixture();
+    let matrix = Matrix::from_rows(&rows.iter().map(Vec::as_slice).collect::<Vec<_>>());
+    let penalty = ChainFusedLasso::new(0.2, 0.01).with_weights(vec![1.0, 0.0, 2.0, 0.5]);
+    let absolute = 1e-10;
+    let relative = 1e-6;
+    let criterion = StoppingCriterion::DualityGap { absolute, relative };
+    for intercept in [false, true] {
+        let null_intercept = if intercept {
+            y.iter().sum::<f64>() / y.len() as f64
+        } else {
+            0.0
+        };
+        let null_loss =
+            y.iter().map(|y| (y - null_intercept).powi(2)).sum::<f64>() / (2.0 * y.len() as f64);
+        for screening in [false, true] {
+            let fit = Problem::new(
+                &matrix,
+                Gaussian::new(&y).fit_intercept(intercept),
+                penalty.clone(),
+            )
+            .fit_with(
+                &ProximalGradient::new()
+                    .terminate_on(criterion)
+                    .screening(screening),
+            )
+            .unwrap();
+            assert_eq!(fit.stopping_criterion(), criterion);
+            close(
+                fit.stopping_threshold(),
+                absolute + relative * null_loss,
+                1e-16,
+            );
+            assert_eq!(fit.termination(), Termination::Converged);
+            assert_eq!(fit.stopping_value(), fit.duality_gap().unwrap());
+            assert!(fit.stopping_value() <= fit.stopping_threshold());
+            assert_eq!(fit.screening_diagnostics().screened_features > 0, screening);
+            check_certificate(&fit, &rows, &y, &penalty, false, intercept);
+        }
+    }
+}
+
+#[test]
+fn a_loose_certificate_cannot_converge_even_with_a_zero_mapping() {
+    let matrix = Matrix::from_rows(&[&[0.0, 0.0], &[0.0, 0.0]]);
+    let penalty = ChainFusedLasso::new(0.0, 0.2);
+    let datafit = Gaussian::new(&[-1.0, 1.0]);
+    let problem = Problem::new(&matrix, datafit, penalty);
+    let solver = ProximalGradient::new().max_iterations(3).screening(false);
+    assert_eq!(problem.fit_with(&solver).unwrap().stopping_value(), 0.0);
+
+    let fit = problem
+        .fit_with(&solver.terminate_on(StoppingCriterion::duality_gap(1e-6)))
+        .unwrap();
+    assert_eq!(fit.termination(), Termination::IterationLimit);
+    assert_eq!(fit.iterations(), 3);
+    assert_eq!(fit.dual_certificate().unwrap(), &[0.0; 2]);
+    assert!(fit.stopping_value() >= 0.5);
+    assert!(fit.stopping_value() > fit.stopping_threshold());
+}
+
+#[test]
+fn a_zero_null_loss_uses_the_absolute_component() {
+    let matrix = Matrix::from_rows(&[&[1.0], &[2.0]]);
+    let problem = Problem::new(&matrix, Gaussian::new(&[0.0, 0.0]), Slope::new(vec![0.1]));
+    for absolute in [0.0, 1e-10] {
+        let criterion = StoppingCriterion::DualityGap {
+            absolute,
+            relative: 1e-6,
+        };
+        let fit = problem
+            .fit_with(
+                &ProximalGradient::new()
+                    .terminate_on(criterion)
+                    .screening(false),
+            )
+            .unwrap();
+        assert_eq!(fit.stopping_threshold(), absolute);
+        assert_eq!(fit.stopping_value(), 0.0);
+        assert_eq!(fit.termination(), Termination::Converged);
+        assert_eq!(fit.iterations(), 0);
+    }
 }
 
 #[test]

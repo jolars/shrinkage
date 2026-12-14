@@ -148,19 +148,17 @@ class ModelTests(unittest.TestCase):
                 0.3125,
             ),
         )
-        stopping = StoppingCriterion.proximal_gradient_mapping(1e-9)
+        mapping = StoppingCriterion.proximal_gradient_mapping(1e-9)
+        gap_stopping = StoppingCriterion.duality_gap(1e-8)
         for penalty, subgradient, penalty_value in cases:
             y = beta + len(beta) * np.asarray(subgradient)
             problem = Problem(
                 x, Gaussian(y, fit_intercept=False), penalty, normalization="none"
             )
             objective = np.mean((y - beta) ** 2) / 2 + penalty_value
-            for solver in (
-                HybridCoordinateDescent(stopping=stopping),
-                ProximalGradient(stopping=stopping),
-            ):
-                with self.subTest(penalty=penalty, solver=type(solver)):
-                    fit = problem.fit_with(solver)
+            for solver in (HybridCoordinateDescent, ProximalGradient):
+                with self.subTest(penalty=penalty, solver=solver):
+                    fit = problem.fit_with(solver(stopping=mapping))
                     self.assertEqual(fit.termination, "converged")
                     np.testing.assert_allclose(fit.predict(x), beta, atol=1e-8)
                     self.assertAlmostEqual(fit.objective, objective, delta=1e-9)
@@ -168,6 +166,22 @@ class ModelTests(unittest.TestCase):
                     assert gap is not None
                     self.assertGreaterEqual(gap, 0.0)
                     self.assertLess(gap, 1e-6)
+
+                    fit = problem.fit_with(
+                        solver(stopping=gap_stopping, screening=False)
+                    )
+                    self.assertEqual(fit.termination, "converged")
+                    self.assertEqual(fit.stopping, gap_stopping)
+                    self.assertAlmostEqual(
+                        fit.stopping_threshold,
+                        gap_stopping.relative * np.mean(y**2) / 2,
+                    )
+                    self.assertEqual(fit.stopping_value, fit.duality_gap)
+                    self.assertLessEqual(fit.stopping_value, fit.stopping_threshold)
+                    self.assertAlmostEqual(
+                        fit.objective, objective, delta=fit.stopping_threshold
+                    )
+                    self.assertEqual(fit.screening_diagnostics.screened_features, 0)
 
     def test_structured_penalty_copies_topology_and_weights(self) -> None:
         topology = np.array([[0, 1], [1, 3]], dtype=np.int64)
@@ -710,14 +724,18 @@ class ModelTests(unittest.TestCase):
 
     def test_invalid_controls_and_solver_specific_stopping(self) -> None:
         problem = Problem(self.x, Gaussian(self.y), penalties()[0])
-        for stopping in (
-            StoppingCriterion.kkt_violation(),
-            StoppingCriterion.duality_gap(),
-        ):
-            for solver_type in (HybridCoordinateDescent, ProximalGradient):
-                with self.assertRaisesRegex(
-                    ValueError, "unsupported fit combination.*mapping"
-                ):
+        for solver_type in (HybridCoordinateDescent, ProximalGradient):
+            with self.assertRaisesRegex(
+                ValueError, "unsupported fit combination.*mapping"
+            ):
+                problem.fit_with(
+                    solver_type(stopping=StoppingCriterion.kkt_violation())
+                )
+            for relative, absolute in ((0.0, 0.0), (-1.0, 0.0), (1e-6, np.inf)):
+                with self.assertRaisesRegex(ValueError, "duality-gap tolerances"):
+                    stopping = StoppingCriterion.duality_gap(
+                        relative, absolute=absolute
+                    )
                     problem.fit_with(solver_type(stopping=stopping))
         with self.assertRaisesRegex(ValueError, "unsupported fit combination"):
             Lasso(0.1, stopping=StoppingCriterion.proximal_gradient_mapping()).fit(

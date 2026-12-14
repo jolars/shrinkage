@@ -507,9 +507,9 @@ benchmark cases.
   fits. Verify that sparse input stays sparse through preprocessing and
   fitting, including identity, row-selection, and sparse blur designs used
   by the TV studies.
-- [ ] **Duality-gap stopping.** Add a relative gap criterion to the structured
+- [x] **Duality-gap stopping.** Add a relative gap criterion to the structured
   Rust solvers where a feasible certificate is available, then expose it in
-  Python. Match the benchmark's null-loss denominator and check the full
+  Python. Scale the tolerance by the fixed null loss and check the full
   original objective, including in logistic IRLS and with screening enabled.
   Test loose certificates, degenerate null loss, and iteration limits. Keep
   the benchmark's independent certificate as the acceptance check.

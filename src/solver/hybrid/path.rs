@@ -13,7 +13,7 @@ trait HybridPathDatafit: SmoothDatafit + NullModelDatafit + Copy {
         Ok(0.0)
     }
     fn validate_solver<V>(&self, solver: &HybridCoordinateDescent<V>) -> Result<f64, FitError> {
-        solver.validate()
+        solver.validate(self)
     }
     fn path_deviance<P: ReducedCoordinatePenalty>(
         &self,
@@ -85,7 +85,7 @@ impl HybridPathDatafit for Binomial<'_> {
         self.deviance(&outer.eta)
     }
     fn validate_solver<V>(&self, solver: &HybridCoordinateDescent<V>) -> Result<f64, FitError> {
-        let threshold = solver.validate()?;
+        let threshold = solver.validate(self)?;
         if solver.max_outer_iterations == 0 || solver.max_inner_iterations == 0 {
             return Err(invalid(
                 "logistic outer and inner iteration limits must be positive",

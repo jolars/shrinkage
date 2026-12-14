@@ -12,9 +12,8 @@ use crate::{FitError, HybridStep, Preprocessing, ProximalFit, StoppingCriterion,
 /// SLOPE orders equal-magnitude blocks decreasingly and retains individual
 /// signs in [`Self::coefficient_signs`].
 /// Scaling can change equalities among the reported original-scale parameters.
-/// Gap Safe certificates refer to the original loss and full design. A sweep
-/// that leaves all blocks unchanged does not certify convergence; check
-/// [`Self::termination`] and the full mapping.
+/// Gap Safe certificates and stopping checks use the original loss and full
+/// design. Check [`Self::termination`] for the result of the selected criterion.
 #[derive(Clone, Debug)]
 #[must_use]
 pub struct HybridFit {
@@ -51,7 +50,7 @@ impl HybridFit {
     pub fn preprocessing(&self) -> &Preprocessing {
         self.fit.preprocessing()
     }
-    /// Whether the full mapping passed or the iteration budget expired.
+    /// Whether the selected criterion passed or an iteration budget expired.
     pub fn termination(&self) -> Termination {
         self.fit.termination()
     }
@@ -65,7 +64,7 @@ impl HybridFit {
     }
 
     /// Original-space feasible dual vector from the latest certificate check.
-    /// Screening-disabled fits do not construct a certificate.
+    /// Screening and duality-gap stopping can construct certificates.
     pub fn dual_certificate(&self) -> Option<&[f64]> {
         self.fit.dual_certificate()
     }
@@ -76,7 +75,6 @@ impl HybridFit {
     }
 
     /// Duality gap `G(beta_0, beta, theta) = P(beta_0, beta) - D(theta)`.
-    /// This diagnostic does not replace the full mapping stopping rule.
     pub fn duality_gap(&self) -> Option<f64> {
         self.fit.duality_gap()
     }
@@ -89,13 +87,13 @@ impl HybridFit {
     pub fn stopping_criterion(&self) -> StoppingCriterion {
         self.fit.stopping_criterion()
     }
-    /// Full mapping infinity norm, including the free-intercept derivative,
-    /// evaluated for the original loss at the returned parameters using
-    /// [`Self::step_size`]. Logistic surrogate checks never certify convergence.
+    /// Full mapping infinity norm or duality gap at the returned parameters,
+    /// evaluated on the original loss. The mapping includes the free-intercept
+    /// derivative and uses [`Self::step_size`].
     pub fn stopping_value(&self) -> f64 {
         self.fit.stopping_value()
     }
-    /// Absolute mapping threshold used to certify convergence.
+    /// Absolute threshold in the units of the selected criterion.
     pub fn stopping_threshold(&self) -> f64 {
         self.fit.stopping_threshold()
     }

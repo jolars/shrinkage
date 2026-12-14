@@ -13,7 +13,7 @@ where
     type Error = FitError<M::Error>;
 
     fn solve(&self, problem: &Problem<&M, Binomial<'_>, P>) -> Result<HybridFit, Self::Error> {
-        let threshold = self.validate()?;
+        let threshold = self.validate(problem.datafit())?;
         if self.max_outer_iterations == 0 || self.max_inner_iterations == 0 {
             return Err(invalid(
                 "logistic outer and inner iteration limits must be positive",
@@ -61,7 +61,7 @@ where
         initial: Option<crate::InitialPoint<'_>>,
         observer: &mut O,
     ) -> Result<HybridFit, Self::Error> {
-        let threshold = self.validate()?;
+        let threshold = self.validate(problem.datafit())?;
         if self.max_outer_iterations == 0 || self.max_inner_iterations == 0 {
             return Err(invalid(
                 "logistic outer and inner iteration limits must be positive",
@@ -199,6 +199,7 @@ where
 {
     let (inner, outer) = work;
     let penalty = path_point.penalty;
+    let stationarity_tolerance = options.criterion.stationarity_tolerance(threshold);
     inner.working.begin(
         options.working_set_policy,
         path_point.on_path,
@@ -246,7 +247,7 @@ where
         penalty,
         options,
         inner_options,
-        threshold,
+        stationarity_tolerance,
         inner,
         outer,
         observer,
@@ -266,12 +267,12 @@ where
         Limits {
             iterations: options.max_outer_iterations,
             tolerance: threshold,
-            stationarity: threshold,
+            stationarity: stationarity_tolerance,
         },
     )?;
     let total = Progress {
         objective: outcome.check.diagnostics,
-        mapping: outcome.check.value,
+        stopping_value: outcome.check.value,
         termination: outcome.termination,
         ..kernel.total
     };
@@ -294,7 +295,7 @@ struct LogisticKernel<'s, 'a, M, V, W, P: ReducedCoordinatePenalty, T: ?Sized> {
     penalty: &'s P,
     options: &'s HybridCoordinateDescent<W>,
     inner_options: HybridCoordinateDescent<()>,
-    threshold: f64,
+    stationarity_tolerance: f64,
     inner: &'s mut Workspace<P>,
     outer: &'s mut Outer,
     observer: &'s mut T,
@@ -441,8 +442,9 @@ where
     type Error = FitError<M::Error>;
     type Diagnostics = f64;
 
-    fn full_check_due(&self, _iteration: usize, _moved: bool) -> bool {
+    fn full_check_due(&self, iteration: usize, _moved: bool) -> bool {
         self.inner.working.active.len() == self.inner.coefficients.len()
+            || (self.options.criterion.uses_gap() && iteration % self.options.check_every == 0)
     }
 
     fn budget_exhausted(&self) -> bool {
@@ -450,7 +452,24 @@ where
     }
 
     fn check_full(&mut self, iteration: usize) -> Result<Check<f64>, Self::Error> {
-        self.check(Selection::Full, iteration)
+        let mut check = self.check(Selection::Full, iteration)?;
+        if self.options.criterion.uses_gap() {
+            check.value = self
+                .inner
+                .screening
+                .certify(
+                    self.design,
+                    &self.datafit,
+                    self.penalty,
+                    &self.outer.coefficients,
+                    &self.outer.eta,
+                    check.diagnostics,
+                    iteration,
+                    self.options.screening,
+                )?
+                .ok_or_else(|| gap_unavailable("HybridCoordinateDescent"))?;
+        }
+        Ok(check)
     }
 
     fn update_set(
@@ -462,16 +481,24 @@ where
         let iteration = context.iteration;
         let inner = &mut *self.inner;
         if self.options.screening && (finished || iteration >= self.next_screening) {
-            inner.screening.check(
-                self.design,
-                &self.datafit,
-                self.penalty,
-                &self.outer.coefficients,
-                &self.outer.eta,
-                check.diagnostics,
-                iteration,
-                !finished,
-            )?;
+            if self.options.criterion.uses_gap() {
+                if !finished {
+                    inner
+                        .screening
+                        .screen(self.penalty, &self.outer.coefficients, iteration)?;
+                }
+            } else {
+                inner.screening.check(
+                    self.design,
+                    &self.datafit,
+                    self.penalty,
+                    &self.outer.coefficients,
+                    &self.outer.eta,
+                    check.diagnostics,
+                    iteration,
+                    !finished,
+                )?;
+            }
             self.next_screening = iteration.saturating_add(self.screening_interval);
             self.screening_interval = self.screening_interval.saturating_mul(2);
         }
@@ -483,7 +510,7 @@ where
                 expand: context.iteration > 0,
                 ..context
             },
-            self.threshold,
+            self.stationarity_tolerance,
         );
         inner.pending.set_screened(&inner.working.zeroed);
         if finished {
@@ -528,7 +555,7 @@ where
         let inner = &mut *self.inner;
         if inner
             .working
-            .add_violations(&inner.strong.active, self.threshold)
+            .add_violations(&inner.strong.active, self.stationarity_tolerance)
         {
             inner.state.set_screened(&inner.working.zeroed);
             inner.pending.set_screened(&inner.working.zeroed);
@@ -573,7 +600,7 @@ where
             penalty,
             inner_options,
             QuadraticControl {
-                threshold: 0.1 * self.mapping.max(self.threshold),
+                threshold: 0.1 * self.mapping.max(self.stationarity_tolerance),
                 fixed_working_set: true,
             },
             inner,
@@ -606,7 +633,8 @@ where
             )?;
         }
         if intercept_delta == 0.0 && inner.direction.iter().all(|&d| d == 0.0) {
-            if inner.working.active.len() < inner.coefficients.len() {
+            if options.criterion.uses_gap() || inner.working.active.len() < inner.coefficients.len()
+            {
                 return Ok(false);
             }
             return Err(FitError::LineSearchFailure {

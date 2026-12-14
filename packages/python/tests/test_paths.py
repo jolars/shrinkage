@@ -454,7 +454,7 @@ class PathTests(unittest.TestCase):
                 path.predict(x * np.nan)
         for solver in (
             HybridCoordinateDescent(stopping=StoppingCriterion.kkt_violation()),
-            ProximalGradient(stopping=StoppingCriterion.duality_gap()),
+            ProximalGradient(stopping=StoppingCriterion.kkt_violation()),
         ):
             problem = Problem(x, Gaussian(y), penalty)
             for automatic in (False, True):

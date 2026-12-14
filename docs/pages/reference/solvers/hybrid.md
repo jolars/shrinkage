@@ -39,10 +39,14 @@ reaches its target or stalls. A changed working set can trigger an earlier PG
 transition. Set `.cluster_sweeps(...)`, `.check_every(...)`, and
 `.max_iterations(...)` to change these policies.
 
-Only the full PG mapping on the original loss certifies convergence, including
-the free-intercept derivative. The default absolute threshold is `1e-6`.
-Unchanged block sweeps are insufficient. Backtracking is the default curvature
-policy; `HybridStep::FixedBound` uses a conservative computed bound.
+The default convergence check uses the full original-loss PG mapping, including
+the free-intercept derivative, with an absolute threshold of `1e-6`. Select
+`.terminate_on(StoppingCriterion::duality_gap(1e-6))` to require a feasible gap
+bounded by the tolerance times the averaged null-model loss. The null model has
+zero coefficients and optimizes the intercept when enabled. Hybrid IRLS checks
+the gap at accepted iterates using the logistic loss and complete penalty.
+Backtracking is the default curvature policy. `HybridStep::FixedBound` uses a
+conservative computed bound.
 
 Logistic fitting has separate outer and inner budgets. The [logistic
 controls](../../models/clustered-lasso.md#logistic-regression) explain their
@@ -76,9 +80,8 @@ paths](../../modeling.md#regularization-paths) for automatic sequences and
 explicit independent strengths.
 
 Exact restrictions retain interactions between free and fixed coefficients,
-including graph edges and hyperedges that touch fixed zeros. A heuristic
-exclusion never establishes a zero certificate. Only an unrestricted
-original-loss mapping accepts convergence.
+including graph edges and hyperedges that touch fixed zeros. Convergence checks
+evaluate the full original problem, including features outside the working set.
 
 ## Dynamic zero screening
 
@@ -90,14 +93,13 @@ coefficients keep their original feature order and dimension.
 
 `dual_certificate()`, `dual_objective()`, and `duality_gap()` return optional
 original-problem diagnostics. `screening_diagnostics()` reports certificate
-passes, zero tests, certified features, remaining dimensions, and rebuilds. The
-full original-loss PG mapping still controls convergence. At zero sparsity
-strength, a feasible zero certificate can give a loose gap and screening leaves
-features eligible. Fusion screening remains deferred.
+passes, zero tests, certified features, remaining dimensions, and rebuilds. At
+zero sparsity strength, a feasible zero certificate can give a loose gap and
+leave features eligible. Gap stopping computes certificates even with screening
+disabled.
 
-Certificate passes can reuse full checks on the Gaussian or binomial objective.
-The interval between passes grows over the course of the fit, and the solver
-refreshes the certificate at the returned coefficients.
+The interval between zero screening passes grows over the course of the fit. The
+solver refreshes the certificate at the returned coefficients.
 
 API:
 [`shrinkage::HybridCoordinateDescent`](https://shrinkage.cc/packages/rust/reference/6e142c2de8c70807e35ff7553fffda094241be993dc7a332ee193688dc1f04bf),

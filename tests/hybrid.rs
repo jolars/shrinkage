@@ -534,7 +534,7 @@ fn empty_features_zero_design_and_invalid_settings() {
     assert!(matches!(
         problem.fit_with(
             &HybridCoordinateDescent::<Vec<f64>>::new()
-                .terminate_on(StoppingCriterion::duality_gap(1e-6))
+                .terminate_on(StoppingCriterion::kkt_violation(1e-6))
         ),
         Err(FitError::UnsupportedCombination { .. })
     ));

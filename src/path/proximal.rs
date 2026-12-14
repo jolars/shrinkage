@@ -38,7 +38,7 @@ where
     type Penalty = P::AtStrength;
     type Error = FitError<M::Error>;
     fn maximum_penalty(&self, problem: &Problem<&M, D, P>) -> Result<PenaltyMaximum, Self::Error> {
-        self.validate()?;
+        self.stopping_threshold(problem.datafit())?;
         validate_rows(problem.design().nrows(), problem.datafit())?;
         let prepared = problem.prepare(problem.datafit().fits_intercept())?;
         let mut design = NativeDesign::<_, V>::new_screenable(prepared);
@@ -54,7 +54,7 @@ where
         options: &PathOptions,
     ) -> Result<PathFit<ProximalFit, P::AtStrength>, Self::Error> {
         options.validate()?;
-        let threshold = self.validate()?;
+        let threshold = self.stopping_threshold(problem.datafit())?;
         validate_rows(problem.design().nrows(), problem.datafit())?;
         let prepared = problem.prepare(problem.datafit().fits_intercept())?;
         let design = NativeDesign::<_, V>::new_screenable(prepared);
@@ -82,7 +82,7 @@ where
         problem: &Problem<Box<dyn RuntimeDesign + '_>, D, P>,
         penalties: Vec<Q>,
     ) -> Result<PathFit<ProximalFit, Q>, Self::Error> {
-        let threshold = self.validate()?;
+        let threshold = self.stopping_threshold(problem.datafit())?;
         validate_rows(problem.design().nrows(), problem.datafit())?;
         if penalties.is_empty() {
             return Ok(PathFit::explicit(Vec::new(), penalties));
@@ -122,7 +122,7 @@ where
         &self,
         problem: &Problem<Box<dyn RuntimeDesign + '_>, D, P>,
     ) -> Result<PenaltyMaximum, Self::Error> {
-        self.validate()?;
+        self.stopping_threshold(problem.datafit())?;
         validate_rows(problem.design().nrows(), problem.datafit())?;
         let mut design = problem.design().prepare(
             problem.normalization(),
@@ -142,7 +142,7 @@ where
         options: &PathOptions,
     ) -> Result<PathFit<ProximalFit, P::AtStrength>, Self::Error> {
         options.validate()?;
-        let threshold = self.validate()?;
+        let threshold = self.stopping_threshold(problem.datafit())?;
         validate_rows(problem.design().nrows(), problem.datafit())?;
         let mut design = problem.design().prepare(
             problem.normalization(),

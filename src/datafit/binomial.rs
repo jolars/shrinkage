@@ -85,11 +85,19 @@ impl<'a> Binomial<'a> {
     }
 
     fn validate(&self, predictor: &[f64]) -> Result<(), FitError> {
-        if self.response.is_empty() {
-            return Err(invalid("training data must have at least one observation"));
-        }
         if predictor.len() != self.response.len() {
             return Err(invalid("response and predictor lengths must match"));
+        }
+        self.validate_response()?;
+        if predictor.iter().any(|value| !value.is_finite()) {
+            return Err(invalid("predictor values must be finite"));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn validate_response(&self) -> Result<(), FitError> {
+        if self.response.is_empty() {
+            return Err(invalid("training data must have at least one observation"));
         }
         for (i, &target) in self.response.iter().enumerate() {
             if !target.is_finite() || !(0.0..=1.0).contains(&target) {
@@ -98,10 +106,14 @@ impl<'a> Binomial<'a> {
                 )));
             }
         }
-        if predictor.iter().any(|value| !value.is_finite()) {
-            return Err(invalid("predictor values must be finite"));
-        }
         Ok(())
+    }
+
+    pub(crate) fn outcome_totals(&self) -> (f64, f64) {
+        (
+            self.response.iter().sum(),
+            self.response.iter().map(|y| 1.0 - y).sum(),
+        )
     }
 }
 
@@ -162,6 +174,17 @@ impl DifferentiableDatafit for Binomial<'_> {
 }
 
 impl crate::GapSafeDatafit for Binomial<'_> {
+    fn null_loss(&self) -> Result<Option<f64>, FitError> {
+        self.validate_response()?;
+        if !self.fit_intercept {
+            return Ok(Some(std::f64::consts::LN_2));
+        }
+        let (successes, failures) = self.outcome_totals();
+        let tail = (successes.min(failures) / self.response.len() as f64).min(0.5);
+        // The infimum is zero for a constant boundary response.
+        Ok(Some(-negative_entropy(tail)))
+    }
+
     fn dual_candidate(&self, predictor: &[f64], output: &mut [f64]) -> Result<(), FitError> {
         self.gradient(predictor, output)?;
         for theta in output.iter_mut() {

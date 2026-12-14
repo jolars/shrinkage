@@ -285,7 +285,7 @@ impl ProximalGradient<Vec<f64>> {
         problem: &RuntimeProblem<'_>,
         penalties: &[Box<dyn ProximalPenalty + '_>],
     ) -> Result<Vec<ProximalFit>, FitError<BackendError>> {
-        let threshold = self.validate()?;
+        let threshold = self.stopping_threshold(problem.datafit().as_ref())?;
         if problem.datafit().n_obs() != problem.design().nrows() {
             return Err(invalid(
                 "datafit observation count must match training rows",
@@ -325,7 +325,8 @@ impl<D: SmoothDatafit, P: ProximalPenalty> Solver<Problem<Box<dyn RuntimeDesign 
         &self,
         problem: &Problem<Box<dyn RuntimeDesign + '_>, D, P>,
     ) -> Result<Self::Fit, Self::Error> {
-        let threshold = self.validate()?;
+        let threshold = self.stopping_threshold(problem.datafit())?;
+        self.validate_gap_penalty(problem.penalty())?;
         if problem.datafit().n_obs() != problem.design().nrows() {
             return Err(invalid(
                 "datafit observation count must match training rows",

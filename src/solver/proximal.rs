@@ -9,7 +9,7 @@ use super::observer::{NoObserver, notify};
 use super::point::{self, Check, CheckContext, Kernel, Limits};
 use super::strong::StrongSet;
 use super::working_set::{WorkingSetPolicy, Workspace as WorkingSet};
-use super::{ObservedSolver, SolverObserver, StepKind, WorkingSetDiagnostics};
+use super::{ObservedSolver, SolverObserver, StepKind, WorkingSetDiagnostics, gap_unavailable};
 use std::marker::PhantomData;
 
 use lazymatrix::{
@@ -23,6 +23,8 @@ use crate::{
     FitError, Problem, ProximalFit, ProximalPenalty, SmoothDatafit, Solver, StoppingCriterion,
     Termination,
 };
+
+const CHECK_INTERVAL: usize = 10;
 
 pub(super) fn screened_prox<P: ProximalPenalty + ?Sized>(
     penalty: &P,
@@ -142,7 +144,8 @@ impl<V> ProximalGradient<V> {
         self
     }
 
-    /// Select a criterion. This solver supports proximal-gradient mapping only.
+    /// Select proximal-gradient mapping or, for supported single-response
+    /// problems, a duality gap against the complete original objective.
     pub fn terminate_on(mut self, criterion: StoppingCriterion) -> Self {
         self.criterion = criterion;
         self
@@ -210,7 +213,7 @@ impl<V> ProximalGradient<V> {
         Q: ProximalPenalty,
         V: ProximalVector,
     {
-        let threshold = self.validate()?;
+        let threshold = self.stopping_threshold(problem.datafit())?;
         if problem.datafit().n_obs() != problem.design().nrows() {
             return Err(invalid(
                 "datafit observation count must match training rows",
@@ -230,12 +233,11 @@ impl<V> ProximalGradient<V> {
     }
 
     pub(crate) fn validate<E>(&self) -> Result<f64, FitError<E>> {
-        self.working_set_policy.validate()?;
         let StoppingCriterion::ProximalGradientMapping { absolute } = self.criterion else {
             return Err(unsupported(
                 "ProximalGradient",
                 format!(
-                    "stopping criterion {:?} is not implemented for proximal gradient",
+                    "stopping criterion {:?} is unavailable for this problem",
                     self.criterion
                 ),
                 "select StoppingCriterion::proximal_gradient_mapping",
@@ -246,13 +248,38 @@ impl<V> ProximalGradient<V> {
                 "proximal-gradient mapping tolerance must be finite and strictly positive",
             ));
         }
+        self.validate_options()?;
+        Ok(absolute)
+    }
+
+    pub(crate) fn stopping_threshold<D: SmoothDatafit + ?Sized, E>(
+        &self,
+        datafit: &D,
+    ) -> Result<f64, FitError<E>> {
+        self.validate_options()?;
+        self.criterion
+            .proximal_threshold(datafit, "ProximalGradient")
+    }
+
+    pub(crate) fn validate_gap_penalty<P: ProximalPenalty + ?Sized, E>(
+        &self,
+        penalty: &P,
+    ) -> Result<(), FitError<E>> {
+        if self.criterion.uses_gap() && penalty.gap_safe().is_none() {
+            return Err(gap_unavailable("ProximalGradient"));
+        }
+        Ok(())
+    }
+
+    fn validate_options<E>(&self) -> Result<(), FitError<E>> {
+        self.working_set_policy.validate()?;
         if self.max_iterations == 0 {
             return Err(invalid("max_iterations must be strictly positive"));
         }
         if !self.initial_step.is_finite() || self.initial_step <= 0.0 {
             return Err(invalid("initial step must be finite and strictly positive"));
         }
-        Ok(absolute)
+        Ok(())
     }
 }
 
@@ -289,7 +316,8 @@ where
     type Error = FitError<M::Error>;
 
     fn solve(&self, problem: &Problem<&M, D, P>) -> Result<Self::Fit, Self::Error> {
-        let threshold = self.validate()?;
+        let threshold = self.stopping_threshold(problem.datafit())?;
+        self.validate_gap_penalty(problem.penalty())?;
         if problem.datafit().n_obs() != problem.design().nrows() {
             return Err(invalid(
                 "datafit observation count must match training rows",
@@ -321,7 +349,8 @@ where
         initial: Option<crate::InitialPoint<'_>>,
         observer: &mut O,
     ) -> Result<Self::Fit, Self::Error> {
-        let threshold = self.validate()?;
+        let threshold = self.stopping_threshold(problem.datafit())?;
+        self.validate_gap_penalty(problem.penalty())?;
         if problem.datafit().n_obs() != problem.design().nrows() {
             return Err(invalid(
                 "datafit observation count must match training rows",
@@ -493,6 +522,13 @@ where
     P: ProximalPenalty + ?Sized,
 {
     let penalty = path_point.penalty;
+    if options.criterion.uses_gap() {
+        options.validate_gap_penalty(penalty)?;
+        if design.screening_design().is_none() {
+            return Err(gap_unavailable("ProximalGradient"));
+        }
+    }
+    let stationarity_tolerance = options.criterion.stationarity_tolerance(threshold);
     let coefficients = std::mem::take(&mut work.coefficients);
     let intercept = work.intercept;
     work.screening.reset();
@@ -527,7 +563,7 @@ where
         coefficients,
         intercept,
         step: options.initial_step,
-        threshold,
+        stationarity_tolerance,
         use_working,
         on_path: path_point.on_path,
         trial: None,
@@ -536,14 +572,14 @@ where
         full_checks: 0,
         feature_visits: 0,
         next_screening: 0,
-        screening_interval: 10,
+        screening_interval: CHECK_INTERVAL,
     };
     let outcome = point::solve(
         &mut kernel,
         Limits {
             iterations: options.max_iterations,
             tolerance: threshold,
-            stationarity: threshold,
+            stationarity: stationarity_tolerance,
         },
     )?;
     let approximate_prox_steps = kernel.approximate_prox_steps;
@@ -606,7 +642,7 @@ struct ProximalKernel<'a, O: ?Sized, D: ?Sized, P: ?Sized, V, T: ?Sized> {
     coefficients: Vec<f64>,
     intercept: f64,
     step: f64,
-    threshold: f64,
+    stationarity_tolerance: f64,
     use_working: bool,
     on_path: bool,
     trial: Option<Trial>,
@@ -706,7 +742,11 @@ where
             "computing the objective",
             iteration,
         )?;
-        if options.screening && !self.use_working && iteration % 10 == 0 {
+        if options.screening
+            && !options.criterion.uses_gap()
+            && !self.use_working
+            && iteration % CHECK_INTERVAL == 0
+        {
             work.screening.check(
                 self.design,
                 datafit,
@@ -903,23 +943,22 @@ where
         }
         Ok(mapping)
     }
-}
 
-impl<O, D, P, V, T> Kernel for ProximalKernel<'_, O, D, P, V, T>
-where
-    O: ProximalDesign + ?Sized,
-    D: SmoothDatafit + ?Sized,
-    P: ProximalPenalty + ?Sized,
-    T: SolverObserver + ?Sized,
-{
-    type Error = FitError<O::Error>;
-    type Diagnostics = f64;
-
-    fn initial_check(&mut self) -> Result<bool, Self::Error> {
-        Ok(self.use_working || self.prepare_trial(0)?.mapping <= self.threshold)
+    fn original_objective(&self, iteration: usize) -> Result<f64, FitError<O::Error>> {
+        Ok(finite(
+            self.datafit
+                .value(&self.work.eta)
+                .map_err(|error| FitError::from_component(error, iteration))?
+                + self
+                    .penalty
+                    .value(&self.coefficients)
+                    .map_err(|error| FitError::from_component(error, iteration))?,
+            "computing the original objective",
+            iteration,
+        )?)
     }
 
-    fn check_full(&mut self, iteration: usize) -> Result<Check<f64>, Self::Error> {
+    fn check_mapping(&mut self, iteration: usize) -> Result<(f64, f64), FitError<O::Error>> {
         let trial = self.prepare_trial(iteration)?;
         let needs_exact = trial.restricted || trial.approximate;
         let mapping = if needs_exact {
@@ -928,17 +967,7 @@ where
             trial.mapping
         };
         let objective = if needs_exact {
-            finite(
-                self.datafit
-                    .value(&self.work.eta)
-                    .map_err(|error| FitError::from_component(error, iteration))?
-                    + self
-                        .penalty
-                        .value(&self.coefficients)
-                        .map_err(|error| FitError::from_component(error, iteration))?,
-                "computing the original objective",
-                iteration,
-            )?
+            self.original_objective(iteration)?
         } else {
             trial.objective
         };
@@ -959,9 +988,59 @@ where
                 *score = ((next - beta) / self.step).abs();
             }
         }
+        Ok((objective, mapping))
+    }
+}
+
+impl<O, D, P, V, T> Kernel for ProximalKernel<'_, O, D, P, V, T>
+where
+    O: ProximalDesign + ?Sized,
+    D: SmoothDatafit + ?Sized,
+    P: ProximalPenalty + ?Sized,
+    T: SolverObserver + ?Sized,
+{
+    type Error = FitError<O::Error>;
+    type Diagnostics = f64;
+
+    fn initial_check(&mut self) -> Result<bool, Self::Error> {
+        Ok(self.options.criterion.uses_gap()
+            || self.use_working
+            || self.prepare_trial(0)?.mapping <= self.stationarity_tolerance)
+    }
+
+    fn full_check_due(&self, iteration: usize, _moved: bool) -> bool {
+        self.options.criterion.uses_gap() && iteration % CHECK_INTERVAL == 0
+    }
+
+    fn check_full(&mut self, iteration: usize) -> Result<Check<f64>, Self::Error> {
+        let uses_gap = self.options.criterion.uses_gap();
+        let (objective, mapping) = if uses_gap && !self.use_working {
+            self.restore_predictor(iteration)?;
+            (self.original_objective(iteration)?, 0.0)
+        } else {
+            self.check_mapping(iteration)?
+        };
+        let value = if uses_gap {
+            self.restore_predictor(iteration)?;
+            self.work
+                .screening
+                .certify(
+                    self.design,
+                    self.datafit,
+                    self.penalty,
+                    &self.coefficients,
+                    &self.work.eta,
+                    objective,
+                    iteration,
+                    self.options.screening,
+                )?
+                .ok_or_else(|| gap_unavailable("ProximalGradient"))?
+        } else {
+            mapping
+        };
         self.full_checks += 1;
         Ok(Check {
-            value: mapping,
+            value,
             stationarity: if self.use_working { mapping } else { 0.0 },
             diagnostics: objective,
         })
@@ -977,21 +1056,32 @@ where
         if finished && self.on_path {
             self.restore_predictor(iteration)?;
         }
-        let mut changed_screening = false;
+        let mut changed_restriction = false;
+        let uses_gap = self.options.criterion.uses_gap();
         if self.options.screening
-            && (finished || (self.use_working && iteration >= self.next_screening))
+            && (finished || ((uses_gap || self.use_working) && iteration >= self.next_screening))
         {
-            self.restore_predictor(iteration)?;
-            changed_screening = self.work.screening.check(
-                self.design,
-                self.datafit,
-                self.penalty,
-                &self.coefficients,
-                &self.work.eta,
-                check.diagnostics,
-                iteration,
-                (!finished || iteration == 0) && self.penalty.fixed_zero().is_some(),
-            )?;
+            let reduce = (!finished || iteration == 0) && self.penalty.fixed_zero().is_some();
+            if uses_gap {
+                if reduce {
+                    changed_restriction =
+                        self.work
+                            .screening
+                            .screen(self.penalty, &self.coefficients, iteration)?;
+                }
+            } else {
+                self.restore_predictor(iteration)?;
+                changed_restriction = self.work.screening.check(
+                    self.design,
+                    self.datafit,
+                    self.penalty,
+                    &self.coefficients,
+                    &self.work.eta,
+                    check.diagnostics,
+                    iteration,
+                    reduce,
+                )?;
+            }
             self.next_screening = iteration.saturating_add(self.screening_interval);
             self.screening_interval = self.screening_interval.saturating_mul(2);
         }
@@ -1002,7 +1092,7 @@ where
                 && !self.on_path
                 && self.options.working_set_policy == WorkingSetPolicy::Auto
             {
-                working.size_from_violations(self.threshold);
+                working.size_from_violations(self.stationarity_tolerance);
             }
             let was_restricted =
                 working.initialized && working.active.len() < self.coefficients.len();
@@ -1011,15 +1101,13 @@ where
                 &work.screening.zeroed,
                 &work.strong,
                 context,
-                self.threshold,
+                self.stationarity_tolerance,
             );
-            if !finished
-                && (changed_screening
-                    || (changed
-                        && (was_restricted || working.active.len() < self.coefficients.len())))
-            {
-                self.trial = None;
-            }
+            changed_restriction |=
+                changed && (was_restricted || working.active.len() < self.coefficients.len());
+        }
+        if !finished && changed_restriction {
+            self.trial = None;
         }
         Ok(false)
     }
@@ -1055,6 +1143,9 @@ where
         iteration: usize,
         _moved: bool,
     ) -> Result<Option<f64>, Self::Error> {
+        if self.options.criterion.uses_gap() && !self.use_working {
+            return Ok(None);
+        }
         let trial = self.prepare_trial(iteration)?;
         if self.use_working && trial.restricted {
             self.work
@@ -1084,7 +1175,7 @@ where
             working.scores[j] = ((work.full_candidate[j] - self.coefficients[j]) / self.step).abs();
         }
         working.diagnostics.restricted_checks += 1;
-        if working.add_violations(&work.strong.active, self.threshold) {
+        if working.add_violations(&work.strong.active, self.stationarity_tolerance) {
             self.trial = None;
             Ok(Some(mapping))
         } else {

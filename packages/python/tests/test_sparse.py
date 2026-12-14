@@ -23,11 +23,79 @@ from shrinkage import (
     Problem,
     ProximalGradient,
     Slope,
+    StoppingCriterion,
 )
 
 
 @unittest.skipUnless(importlib.util.find_spec("scipy"), "requires SciPy")
 class SparseTests(unittest.TestCase):
+    def test_explicit_clustered_paths_report_original_loss_gaps(self) -> None:
+        from scipy.sparse import csc_array
+        from scipy.special import xlogy
+
+        rng = np.random.default_rng(42)
+        x = rng.normal(size=(30, 12))
+        x[np.abs(x) < 0.8] = 0.0
+        x[:, 2:] *= 0.001
+        sparse = csc_array(x)
+        y = 0.3 + 0.3 * x[:, 0] + 0.2 * x[:, 1]
+        response = (y > 0.45).astype(np.float64)
+        mean = float(response.mean())
+        datafits: tuple[tuple[Gaussian | Binomial, float], ...] = (
+            (Gaussian(y), float(np.var(y)) / 2),
+            (Binomial(response), float(-xlogy(mean, mean) - xlogy(1 - mean, 1 - mean))),
+        )
+        penalties = (
+            ClusteredLasso(0.06, 0.001),
+            ClusteredLasso(0.015, 0.0003),
+        )
+        stopping = StoppingCriterion.duality_gap(1e-6)
+        for (datafit, null_loss), solver_type in product(
+            datafits, (HybridCoordinateDescent, ProximalGradient)
+        ):
+            solver = solver_type(stopping=stopping)
+            for design in (x, sparse):
+                path = Problem(
+                    design, datafit, penalties[0], normalization="none"
+                ).fit_path_with(solver, penalties)
+                for fit, penalty in zip(path.fits, penalties, strict=True):
+                    with self.subTest(
+                        datafit=type(datafit), solver=solver_type, penalty=penalty
+                    ):
+                        self.assertEqual(fit.termination, "converged")
+                        self.assertEqual(fit.stopping, stopping)
+                        self.assertAlmostEqual(
+                            fit.stopping_threshold,
+                            stopping.relative * null_loss,
+                            delta=1e-16,
+                        )
+                        self.assertEqual(fit.stopping_value, fit.duality_gap)
+                        beta = fit.coefficients
+                        theta = fit.dual_certificate
+                        assert theta is not None
+                        eta = fit.predict(design)
+                        if isinstance(datafit, Binomial):
+                            loss = np.mean(np.logaddexp(0, eta) - response * eta)
+                            probabilities = response - len(y) * theta
+                            dual = np.mean(
+                                -xlogy(probabilities, probabilities)
+                                - xlogy(1 - probabilities, 1 - probabilities)
+                            )
+                        else:
+                            loss = np.mean((y - eta) ** 2) / 2
+                            dual = y @ theta - len(y) / 2 * (theta @ theta)
+                        fusion = np.abs(beta[:, None] - beta)
+                        primal = (
+                            loss
+                            + penalty.l1 * np.abs(beta).sum()
+                            + penalty.fusion * np.triu(fusion, k=1).sum()
+                        )
+                        self.assertAlmostEqual(fit.objective, primal, delta=1e-12)
+                        self.assertAlmostEqual(
+                            fit.stopping_value, primal - dual, delta=1e-10
+                        )
+                        self.assertLessEqual(fit.stopping_value, fit.stopping_threshold)
+
     def test_regularization_paths_match_dense(self) -> None:
         from scipy.sparse import csc_array, csc_matrix
 

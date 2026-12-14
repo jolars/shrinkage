@@ -130,6 +130,23 @@ fit = Problem(X, Gaussian(y), penalty, normalization="none").fit_with(
 `ProximalGradient` also supports these single fits. Inspect `fit.duality_gap`
 for the gap when a dual certificate is available.
 
+To stop on the duality gap, pass a stopping criterion to either solver.
+
+```python
+from shrinkage import StoppingCriterion
+
+solver = HybridCoordinateDescent(stopping=StoppingCriterion.duality_gap(1e-6))
+fit = problem.fit_with(solver)
+```
+
+The threshold is `absolute + relative * null_loss`. The null loss is the
+averaged loss at zero coefficients with the intercept optimized when enabled.
+With zero null loss, the threshold equals `absolute`, which defaults to zero.
+The gap uses the full penalty and original loss, including for logistic IRLS.
+Check `fit.termination` to see whether the gap met `fit.stopping_threshold`. A
+feasible certificate can remain loose for a penalty with unpenalized directions,
+such as pure total variation.
+
 ## Regularization paths
 
 Fit a range of penalty strengths with `ClusteredLasso`, `ChainFusedLasso`, or

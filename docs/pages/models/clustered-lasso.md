@@ -54,15 +54,17 @@ that transformation.
 
 The hybrid takes a full PG step first, then performs five sweeps between full PG
 steps. Sweeps can move zero blocks, cross other blocks, and merge exact ties.
-Full PG steps can split blocks. Only a fresh full-space PG mapping establishes
-convergence; unchanged sweeps do not.
+Full PG steps can split blocks. Convergence checks use the complete original
+objective at the returned coefficients.
 
 Defaults are an absolute mapping tolerance of `1e-6`, 10,000 iterations, and a
 check every ten iterations, with initial and final checks. One iteration is one
 PG transition or one complete sweep. Configure these through `.tolerance(...)`,
 `.max_iterations(...)`, `.cluster_sweeps(...)`, and `.check_every(...)`. The
-mapping also checks the unpenalized intercept derivative. Duality-gap and KKT
-stopping selections are unsupported for this hybrid.
+mapping also checks the unpenalized intercept derivative. Use
+`.terminate_on(StoppingCriterion::duality_gap(1e-6))` to stop when a feasible
+gap falls below a tolerance relative to the averaged null-model loss. The null
+model uses zero coefficients and an optimized intercept when fitted.
 
 Backtracking is the default. To use a computed conservative curvature bound:
 
@@ -155,10 +157,11 @@ The default limits are 100 accepted IRLS steps, 1,000 inner PG transitions or
 sweeps per quadratic model, and 10,000 inner iterations across the whole fit.
 Configure them with `max_outer_iterations`, `max_inner_iterations`, and
 `max_iterations`. `max_outer_backtracks` limits logistic step halvings, while
-`HybridStep` controls quadratic PG curvature. The final objective and mapping
-use the original logistic loss. Check `termination()` before interpreting a fit
-as converged. `outer_iterations()` and `outer_backtracks()` report outer work;
-the existing PG and sweep counters report inner work. Predictions are logits.
+`HybridStep` controls quadratic PG curvature. The final objective and
+convergence check use the original logistic loss. Check `termination()` before
+interpreting a fit as converged. `outer_iterations()` and `outer_backtracks()`
+report outer work. The PG and sweep counters report inner work. Predictions are
+logits.
 
 Run `task bench:hybrid:irls` for complete-fit comparisons with PG and
 `task bench:hybrid:irls:heap` for weighted workspace storage checks.

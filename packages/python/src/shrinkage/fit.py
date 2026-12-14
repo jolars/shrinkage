@@ -29,6 +29,7 @@ class ScreeningDiagnostics:
     ``supported`` reports whether screening was enabled and supported.
     ``active_dimension`` counts features remaining after safe screening,
     independently of any heuristic working-set exclusions.
+    Certificate counts include checks for duality-gap stopping.
     """
 
     supported: bool
@@ -99,7 +100,7 @@ class ProximalFit:
 
     @property
     def termination(self) -> Termination:
-        """Whether the full mapping passed or an iteration budget expired."""
+        """Whether the selected criterion passed or an iteration budget expired."""
         return self._native.termination
 
     @property
@@ -114,17 +115,18 @@ class ProximalFit:
 
     @property
     def stopping(self) -> StoppingCriterion:
-        """Resolved full-space proximal-gradient mapping criterion."""
-        return StoppingCriterion.proximal_gradient_mapping(self.stopping_threshold)
+        """Selected criterion and its configured tolerances."""
+        kind, absolute, relative = self._native.stopping
+        return StoppingCriterion(kind, absolute, relative)
 
     @property
     def stopping_value(self) -> float:
-        """Full mapping infinity norm, including the free-intercept derivative."""
+        """Full mapping infinity norm or duality gap at the returned parameters."""
         return self._native.stopping_value
 
     @property
     def stopping_threshold(self) -> float:
-        """Absolute mapping tolerance used to certify convergence."""
+        """Absolute threshold in the units of the selected criterion."""
         return self._native.stopping_threshold
 
     @property
@@ -140,12 +142,12 @@ class ProximalFit:
 
     @property
     def dual_objective(self) -> float | None:
-        """Original-problem dual lower bound, or ``None`` without screening."""
+        """Original-problem dual lower bound when a certificate was constructed."""
         return self._native.dual_objective
 
     @property
     def duality_gap(self) -> float | None:
-        """Padded original-problem gap; the full mapping controls convergence."""
+        """Padded gap between the full objective and the feasible dual bound."""
         return self._native.duality_gap
 
     @property
