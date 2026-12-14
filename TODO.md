@@ -513,11 +513,15 @@ benchmark cases.
   original objective, including in logistic IRLS and with screening enabled.
   Test loose certificates, degenerate null loss, and iteration limits. Keep
   the benchmark's independent certificate as the acceptance check.
-- [ ] **Clustered-lasso paths.** Fit the shared explicit strength grid for
+- [x] **Clustered-lasso paths.** Fit the shared explicit strength grid for
   Gaussian Koussounadis2014 and logistic RCV1 at relative gap targets of
   `1e-4`, `1e-5`, and `1e-6`. Verify the warm starts, L1 and fusion weights,
   per-point status, and screening and working-set diagnostics against the
-  benchmark protocol. Use the same grid for every timed method.
+  benchmark protocol. Use the same grid for every timed method. The
+  independent evaluator certified all 570 fits from an installed wheel. One
+  Gaussian proximal-gradient point reached the iteration limit at the
+  tightest null-loss tolerance.
+  [Reproduction](packages/python/benchmarks/README.md#clustered-lasso-paths)
 - [ ] **Benchmark adapters and release.** Run tractable checks from an installed
   wheel, then exercise the public API on SLOPE, weighted chain fused lasso,
   sparse clustered lasso, graph TV, hypergraph TV, and overlapping group

@@ -1496,8 +1496,8 @@ visits. Diagnostics count quadratic subproblems within their parent fit. Sweep
 budgets count restricted sweeps as one sweep, and checks do not consume updates.
 `task bench:working-sets` measures complete fits and existing paths, including
 preprocessing, scans, rebuilds, allocations, and memory at matched original-loss
-accuracy. Python exposes these policies for HybridCoordinateDescent single fits
-and reports the resolved policy and work counters.
+accuracy. Python exposes these policies for `HybridCoordinateDescent` and
+`ProximalGradient`, with the resolved policy and work counters on each fit.
 
 An initial quick comparison on October 29, 2026, validated 544 configurations on
 a synthetic design with 160 observations and 256 features, stored densely and as

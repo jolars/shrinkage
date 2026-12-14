@@ -117,10 +117,11 @@ python packages/python/benchmarks/clustered_paths.py .build/paths/rcv1 \
 For an existing materialized dataset, pass its directory with `data.json` and
 the design and response artifacts. Each solver uses the same prepared design,
 free intercept, and ordered penalties at all three targets (`1e-4`, `1e-5`, and
-`1e-6`). For strength $s$ and $p$ features the L1 strength is $s/2$ and the
-fusion strength is $s/[2(p - 1)]$ per unordered pair. The timer covers penalty
-and solver setup, the binding's input copies, and the complete warm fit.
-Loading, grid preparation, and independent certification run outside the timer.
+`1e-6`). Both run with safe zero screening and ever-active working sets. For
+strength $s$ and $p$ features the L1 strength is $s/2$ and the fusion strength
+is $s/[2(p - 1)]$ per unordered pair. The timer covers penalty and solver setup,
+the binding's input copies, and the complete warm fit. Loading, grid
+preparation, and independent certification run outside the timer.
 
 The output contains one JSON record per solver and target, with the input
 checksum, exact grid, native extension checksum, and per-point status and work
