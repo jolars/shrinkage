@@ -1,6 +1,8 @@
 from typing import Literal
 
-_PenaltySpec = tuple[str, float, float, tuple[float, ...] | None]
+from .penalty import FitPenaltySpec as _FitPenaltySpec
+from .penalty import PenaltySpec as _PenaltySpec
+
 _PolicySpec = tuple[str, int, bool]
 _PolicyRecord = tuple[Literal["auto", "disabled", "ever_active", "adaptive"], int, bool]
 _StepSpec = tuple[str, float | None, int]
@@ -99,7 +101,7 @@ class _Solver:
         family: str,
         fit_intercept: bool,
         normalization_name: str,
-        penalty: _PenaltySpec,
+        penalty: _FitPenaltySpec,
         *,
         copy: bool = True,
     ) -> _ModelFit: ...

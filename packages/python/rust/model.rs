@@ -8,13 +8,14 @@ pub(crate) use path::PyModelPath;
 
 use std::sync::Arc;
 
-use ndarray::Array1;
+use ndarray::{Array1, ArrayView2};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use shrinkage::{
-    Binomial, ChainFusedLasso, ClusteredLasso, Gaussian, HybridCoordinateDescent, HybridFit,
-    HybridStep, MatrixDesign, Normalization, Problem, ProximalFit, ProximalGradient,
-    ProximalPenalty, RuntimeProblem, Slope, SmoothDatafit, StoppingCriterion, WorkingSetPolicy,
+    Binomial, ChainFusedLasso, ClusteredLasso, Gaussian, GraphFusedLasso, GroupLinf,
+    HybridCoordinateDescent, HybridFit, HybridStep, HypergraphTotalVariation, MatrixDesign,
+    Normalization, Problem, ProximalFit, ProximalGradient, ProximalPenalty, RuntimeProblem, Slope,
+    SmoothDatafit, StoppingCriterion, WorkingSetPolicy,
 };
 
 use crate::common::{
@@ -23,6 +24,8 @@ use crate::common::{
 use crate::input::{DenseDesign, DenseInputs};
 
 type PenaltyInput = (String, f64, f64, Option<Vec<f64>>);
+type FitPenaltyInput<'py> = (String, f64, f64, Bound<'py, PyAny>);
+type WeightedSets = Vec<(Vec<usize>, f64)>;
 type PolicyInput = (String, isize, bool);
 type StepInput = (String, Option<f64>, isize);
 type PolicyRecord = (&'static str, usize, bool);
@@ -83,14 +86,54 @@ impl Penalty {
             )),
         }
     }
+}
 
-    fn boxed(self) -> Box<dyn ProximalPenalty> {
-        match self {
-            Self::Clustered(l1, fusion) => Box::new(ClusteredLasso::new(l1, fusion)),
-            Self::Chain(l1, fusion, weights) => Box::new(chain(l1, fusion, weights)),
-            Self::Slope(weights) => Box::new(Slope::new(weights)),
+enum FitPenalty {
+    Path(Penalty),
+    Graph(f64, f64, Vec<(usize, usize, f64)>),
+    Hypergraph(f64, f64, WeightedSets),
+    Group(f64, WeightedSets),
+}
+
+impl FitPenalty {
+    fn parse((name, l1, fusion, payload): FitPenaltyInput<'_>, family: Family) -> PyResult<Self> {
+        let penalty = match name.as_str() {
+            "graph_fused_lasso" => Self::Graph(
+                l1,
+                fusion,
+                weighted_topology::<(usize, usize)>(payload.extract()?)?
+                    .map(|((i, j), weight)| (i, j, weight))
+                    .collect(),
+            ),
+            "hypergraph_total_variation" => {
+                Self::Hypergraph(l1, fusion, weighted_topology(payload.extract()?)?.collect())
+            }
+            "group_linf" => Self::Group(l1, weighted_topology(payload.extract()?)?.collect()),
+            _ => return Penalty::parse((name, l1, fusion, payload.extract()?)).map(Self::Path),
+        };
+        if matches!(family, Family::Binomial) {
+            return Err(PyValueError::new_err(format!(
+                "the {name} penalty requires a Gaussian datafit"
+            )));
         }
+        Ok(penalty)
     }
+}
+
+fn weighted_topology<T>(
+    (elements, weights): (Vec<T>, Option<Vec<f64>>),
+) -> PyResult<impl Iterator<Item = (T, f64)>> {
+    if weights
+        .as_ref()
+        .is_some_and(|weights| weights.len() != elements.len())
+    {
+        return Err(PyValueError::new_err(
+            "weights must contain one value per edge, hyperedge, or group",
+        ));
+    }
+    Ok(elements
+        .into_iter()
+        .zip(weights.into_iter().flatten().chain(std::iter::repeat(1.0))))
 }
 
 fn chain(l1: f64, fusion: f64, weights: Option<Vec<f64>>) -> ChainFusedLasso {
@@ -173,6 +216,24 @@ impl ProximalSettings {
             None => solver,
         }
     }
+
+    fn solve(
+        self,
+        matrix: &ArrayView2<'_, f64>,
+        datafit: Box<dyn SmoothDatafit + '_>,
+        penalty: Box<dyn ProximalPenalty>,
+        normalization: Normalization,
+    ) -> Result<NativeFit, DetachedError> {
+        RuntimeProblem::new(
+            Box::new(MatrixDesign::<_, Array1<f64>>::new(matrix)),
+            datafit,
+            penalty,
+        )
+        .normalize(normalization)
+        .fit_with(&self.solver())
+        .map(|fit| NativeFit::Proximal(Box::new(fit)))
+        .map_err(DetachedError::from)
+    }
 }
 
 impl Method {
@@ -189,59 +250,56 @@ impl Method {
         family: Family,
         fit_intercept: bool,
         normalization: Normalization,
-        penalty: Penalty,
+        penalty: FitPenalty,
     ) -> Result<NativeFit, DetachedError> {
         let matrix = data.design.matrix();
-        match self {
-            Self::Hybrid(solver) => {
-                // Only these six specialized combinations are instantiated for the hybrid.
-                macro_rules! solve {
-                    ($penalty:expr) => {
-                        match family {
-                            Family::Gaussian => Problem::new(
-                                &matrix,
-                                Gaussian::new(&data.response).fit_intercept(fit_intercept),
-                                $penalty,
-                            )
-                            .normalize(normalization)
-                            .fit_with(&solver),
-                            Family::Binomial => Problem::new(
-                                &matrix,
-                                Binomial::new(&data.response).fit_intercept(fit_intercept),
-                                $penalty,
-                            )
-                            .normalize(normalization)
-                            .fit_with(&solver),
-                        }
-                    };
+        let nfeatures = matrix.ncols();
+        let gaussian = Gaussian::new(&data.response).fit_intercept(fit_intercept);
+        macro_rules! solve {
+            ($datafit:expr, $penalty:expr) => {{
+                let datafit = $datafit;
+                let penalty = $penalty;
+                match self {
+                    Self::Hybrid(solver) => Problem::new(&matrix, datafit, penalty)
+                        .normalize(normalization)
+                        .fit_with(&solver)
+                        .map(|fit| NativeFit::Hybrid(Box::new(fit)))
+                        .map_err(DetachedError::from),
+                    Self::Proximal(settings) => {
+                        settings.solve(&matrix, Box::new(datafit), Box::new(penalty), normalization)
+                    }
                 }
-                let fit = match penalty {
-                    Penalty::Clustered(l1, fusion) => solve!(ClusteredLasso::new(l1, fusion)),
-                    Penalty::Chain(l1, fusion, weights) => solve!(chain(l1, fusion, weights)),
-                    Penalty::Slope(weights) => solve!(Slope::new(weights)),
-                };
-                fit.map(|fit| NativeFit::Hybrid(Box::new(fit)))
-                    .map_err(DetachedError::from)
-            }
-            Self::Proximal(settings) => {
-                let datafit: Box<dyn SmoothDatafit> = match family {
-                    Family::Gaussian => {
-                        Box::new(Gaussian::new(&data.response).fit_intercept(fit_intercept))
-                    }
-                    Family::Binomial => {
-                        Box::new(Binomial::new(&data.response).fit_intercept(fit_intercept))
-                    }
-                };
-                let problem = RuntimeProblem::new(
-                    Box::new(MatrixDesign::<_, Array1<f64>>::new(&matrix)),
-                    datafit,
-                    penalty.boxed(),
+            }};
+        }
+        macro_rules! solve_either {
+            ($penalty:expr) => {
+                match family {
+                    Family::Gaussian => solve!(gaussian, $penalty),
+                    Family::Binomial => solve!(
+                        Binomial::new(&data.response).fit_intercept(fit_intercept),
+                        $penalty
+                    ),
+                }
+            };
+        }
+        match penalty {
+            FitPenalty::Path(penalty) => match penalty {
+                Penalty::Clustered(l1, fusion) => solve_either!(ClusteredLasso::new(l1, fusion)),
+                Penalty::Chain(l1, fusion, weights) => solve_either!(chain(l1, fusion, weights)),
+                Penalty::Slope(weights) => solve_either!(Slope::new(weights)),
+            },
+            FitPenalty::Graph(l1, fusion, edges) => {
+                solve!(
+                    gaussian,
+                    GraphFusedLasso::new(nfeatures, l1, fusion, edges)?
                 )
-                .normalize(normalization);
-                problem
-                    .fit_with(&settings.solver())
-                    .map(|fit| NativeFit::Proximal(Box::new(fit)))
-                    .map_err(DetachedError::from)
+            }
+            FitPenalty::Hypergraph(l1, fusion, hyperedges) => solve!(
+                gaussian,
+                HypergraphTotalVariation::new(nfeatures, l1, fusion, hyperedges)?
+            ),
+            FitPenalty::Group(strength, groups) => {
+                solve!(gaussian, GroupLinf::new(nfeatures, strength, groups)?)
             }
         }
     }
@@ -315,12 +373,12 @@ impl PySolver {
         family: &str,
         fit_intercept: bool,
         normalization_name: &str,
-        penalty: PenaltyInput,
+        penalty: FitPenaltyInput<'_>,
         copy: bool,
     ) -> PyResult<PyModelFit> {
         let family = Family::parse(family)?;
         let normalization = normalization(normalization_name)?;
-        let penalty = Penalty::parse(penalty)?;
+        let penalty = FitPenalty::parse(penalty, family)?;
         let method = self.method.clone();
         let data = DenseInputs::from_python(x, y, copy)?;
         // Penalties and runtime oracles are created only after detaching. Neither

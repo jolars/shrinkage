@@ -61,6 +61,15 @@ from .penalty import (
     ClusteredLasso as ClusteredLasso,
 )
 from .penalty import (
+    GraphFusedLasso as GraphFusedLasso,
+)
+from .penalty import (
+    GroupLinf as GroupLinf,
+)
+from .penalty import (
+    HypergraphTotalVariation as HypergraphTotalVariation,
+)
+from .penalty import (
     Slope as Slope,
 )
 from .problem import Problem as Problem
@@ -85,9 +94,12 @@ __all__ = [
     "CrossValidation",
     "CrossValidationFit",
     "Gaussian",
+    "GraphFusedLasso",
+    "GroupLinf",
     "HybridCoordinateDescent",
     "HybridFit",
     "HybridStep",
+    "HypergraphTotalVariation",
     "Lasso",
     "LassoFit",
     "Normalization",

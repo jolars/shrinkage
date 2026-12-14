@@ -68,9 +68,29 @@ neighboring coefficients to be equal, and `Slope`, which penalizes coefficients
 by their rank in magnitude. Both work with Gaussian and binomial models. See the
 [model guides](https://shrinkage.cc/modeling/) for choosing a penalty.
 
+For single Gaussian fits, use `GraphFusedLasso` to shrink differences between
+pairs of coefficients, `HypergraphTotalVariation` to penalize the coefficient
+range within each hyperedge, or `GroupLinf` to penalize the largest coefficient
+magnitude in each group. Supply zero-based column indices and optional weights.
+Groups can overlap. This example penalizes the difference between the two
+coefficients for `X` on the original scale.
+
+```python
+from shrinkage import GraphFusedLasso
+
+penalty = GraphFusedLasso(l1=0.1, fusion=0.05, edges=[(0, 1)], weights=[2.0])
+fit = Problem(X, Gaussian(y), penalty, normalization="none").fit_with(
+    HybridCoordinateDescent()
+)
+```
+
+`ProximalGradient` also supports these single fits. Inspect `fit.duality_gap`
+for the gap when a dual certificate is available.
+
 ## Regularization paths
 
-Fit a range of penalty strengths to explore how the coefficients change:
+Fit a range of penalty strengths with `ClusteredLasso`, `ChainFusedLasso`, or
+`Slope` to explore how the coefficients change:
 
 ```python
 from shrinkage import PathOptions
