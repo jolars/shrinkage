@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.5.0](https://github.com/jolars/shrinkage/compare/shrinkage-python-v0.4.0...shrinkage-python-v0.5.0) (2026-12-14)
+
+### Features
+
+- **python:** expose structured Gaussian penalties ([`3d37d5e`](https://github.com/jolars/shrinkage/commit/3d37d5e9a94fe9d2884684a05a2066e6b3783bdc))
+
 ## [0.4.0](https://github.com/jolars/shrinkage/compare/shrinkage-python-v0.3.1...shrinkage-python-v0.4.0) (2026-12-14)
 
 ### Breaking changes
