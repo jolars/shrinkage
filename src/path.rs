@@ -3,11 +3,15 @@
 mod coordinate;
 mod datafit;
 mod irls;
+#[cfg(feature = "parallel")]
+pub(crate) mod parallel;
 mod penalty;
 mod proximal;
 pub(crate) use proximal::null_state;
 
 pub use datafit::{NullModelDatafit, PathDatafit};
+#[cfg(feature = "parallel")]
+pub use parallel::ParallelPathOptions;
 pub use penalty::{ErasedPathPenalty, PathPenalty};
 
 use crate::error::{finite, invalid};
@@ -257,7 +261,7 @@ pub(crate) fn null_deviance<D: NullModelDatafit + ?Sized, E>(
         .map_err(|e| FitError::from_component(e, 0))
 }
 
-/// The current penalty and the immediately preceding converged penalty.
+/// The current penalty and the converged penalty that supplied its warm start.
 pub(crate) struct PathPoint<'a, P: ?Sized> {
     pub penalty: &'a P,
     pub previous: Option<&'a P>,
@@ -305,65 +309,108 @@ pub(crate) fn fit_explicit<P, S, E>(
     })
 }
 
+struct PathProgress {
+    options: PathOptions,
+    points: usize,
+    count: usize,
+    previous: Option<(f64, bool)>,
+    diagnostics: PathDiagnostics,
+}
+
+impl PathProgress {
+    fn new<E>(
+        options: &PathOptions,
+        null: Option<f64>,
+        points: usize,
+    ) -> Result<Self, FitError<E>> {
+        if null.is_some_and(|value| !value.is_finite() || value < 0.0) {
+            return Err(invalid("null deviance must be finite and nonnegative"));
+        }
+        Ok(Self {
+            options: *options,
+            points,
+            count: 0,
+            previous: None,
+            diagnostics: PathDiagnostics {
+                null_deviance: null,
+                deviances: null.map(|_| Vec::with_capacity(points)),
+                ..PathDiagnostics::default()
+            },
+        })
+    }
+
+    fn record<E>(
+        &mut self,
+        deviance: Option<f64>,
+        termination: Termination,
+    ) -> Result<bool, FitError<E>> {
+        self.count += 1;
+        if deviance.is_some_and(|value| !value.is_finite() || value < 0.0) {
+            return Err(invalid("path deviance must be finite and nonnegative"));
+        }
+        let (Some(null), Some(deviances)) = (
+            self.diagnostics.null_deviance,
+            &mut self.diagnostics.deviances,
+        ) else {
+            return Ok(false);
+        };
+        let deviance = deviance
+            .ok_or_else(|| invalid("datafit deviance support must be consistent along a path"))?;
+        deviances.push(deviance);
+        let converged = termination == Termination::Converged;
+        if self.options.early_stopping
+            && null > 0.0
+            && converged
+            && self.count >= self.options.min_points
+            && self.count < self.points
+        {
+            if 1.0 - deviance / null >= self.options.deviance_ratio_tolerance {
+                self.diagnostics.termination = PathTermination::DevianceRatio;
+                return Ok(true);
+            }
+            if let Some((last, true)) = self.previous {
+                if last > 0.0
+                    && deviance <= last
+                    && (last - deviance) / last < self.options.deviance_change_tolerance
+                {
+                    self.diagnostics.termination = PathTermination::DevianceChange;
+                    return Ok(true);
+                }
+            }
+        }
+        self.previous = Some((deviance, converged));
+        Ok(false)
+    }
+}
+
 impl<P> Sequence<P> {
+    fn finish(&mut self, progress: PathProgress) {
+        self.penalties.truncate(progress.count);
+        self.lambdas.truncate(progress.count);
+        self.diagnostics = progress.diagnostics;
+    }
+
     pub(crate) fn fit<S, E>(
         &mut self,
         options: &PathOptions,
         null: Option<f64>,
         mut fit: impl FnMut(PathPoint<'_, P>) -> Result<(S, Option<f64>, Termination), FitError<E>>,
     ) -> Result<Vec<S>, FitError<E>> {
-        if null.is_some_and(|value| !value.is_finite() || value < 0.0) {
-            return Err(invalid("null deviance must be finite and nonnegative"));
-        }
-        self.diagnostics.null_deviance = null;
-        self.diagnostics.deviances = null.map(|_| Vec::with_capacity(self.penalties.len()));
-        let mut previous = None;
-        let mut count = 0;
-        let points = self.penalties.len();
+        let mut progress = PathProgress::new(options, null, self.penalties.len())?;
         let solutions = fit_points(&self.penalties, |point| {
             let (solution, deviance, termination) = fit(point)?;
-            count += 1;
-            if deviance.is_some_and(|value| !value.is_finite() || value < 0.0) {
-                return Err(invalid("path deviance must be finite and nonnegative"));
-            }
-            let (Some(null), Some(deviances)) = (null, &mut self.diagnostics.deviances) else {
-                return Ok((solution, termination, false));
-            };
-            let deviance = deviance.ok_or_else(|| {
-                invalid("datafit deviance support must be consistent along a path")
-            })?;
-            deviances.push(deviance);
-            let converged = termination == Termination::Converged;
-            if options.early_stopping
-                && null > 0.0
-                && converged
-                && count >= options.min_points
-                && count < points
-            {
-                if 1.0 - deviance / null >= options.deviance_ratio_tolerance {
-                    self.diagnostics.termination = PathTermination::DevianceRatio;
-                    return Ok((solution, termination, true));
-                }
-                if let Some((last, true)) = previous {
-                    if last > 0.0
-                        && deviance <= last
-                        && (last - deviance) / last < options.deviance_change_tolerance
-                    {
-                        self.diagnostics.termination = PathTermination::DevianceChange;
-                        return Ok((solution, termination, true));
-                    }
-                }
-            }
-            previous = Some((deviance, converged));
-            Ok((solution, termination, false))
+            Ok::<_, FitError<E>>((
+                solution,
+                termination,
+                progress.record(deviance, termination)?,
+            ))
         })?;
-        self.penalties.truncate(solutions.len());
-        self.lambdas.truncate(solutions.len());
+        self.finish(progress);
         Ok(solutions)
     }
 }
 
-/// Owned fits and their penalty settings in the order they were fitted.
+/// Owned fits and their penalty settings in path order.
 ///
 /// Parameters and diagnostics belong to each fit. Automatic paths additionally
 /// retain scalar strengths and distinguish their starting anchor from a true

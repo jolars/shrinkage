@@ -124,3 +124,89 @@ fn fit_folds<F: Send, P: Send, E: Send>(
     let results: Vec<_> = (0..cv.folds.nfolds()).into_par_iter().map(fit).collect();
     results.into_iter().collect()
 }
+
+impl<M, P> Problem<&M, crate::Gaussian<'_>, P>
+where
+    M: RowSubset + Sync + ?Sized,
+    M::Subset: Sync,
+    M::Error: Send,
+{
+    /// Cross-validate explicit lasso strengths with fold and interval parallelism.
+    ///
+    /// Available with the `parallel` feature. The active Rayon pool reserves
+    /// one worker per active fold. Folds share spare workers for refinement,
+    /// and the full-data refit uses the entire pool.
+    ///
+    /// # Errors
+    /// Returns the same errors as fold-parallel cross-validation, plus invalid
+    /// interval options. If several folds fail, returns the first in fold order.
+    pub fn cross_validate_path_with_parallel_paths(
+        &self,
+        solver: &crate::CoordinateDescent,
+        penalties: Vec<crate::L1>,
+        cv: &CrossValidation,
+        parallel: &crate::ParallelPathOptions,
+    ) -> Result<CrossValidationFit<crate::LassoFit, crate::L1>, CrossValidationError<M::Error>>
+    {
+        parallel.validate()?;
+        let validation = self.validation_folds(cv)?;
+        let count = explicit_count(&penalties)?;
+        let spare = crate::path::parallel::SpareWorkers::for_folds(cv.folds.nfolds());
+        let folds = fit_folds(cv, |fold| {
+            let result = validation.fit_fold(
+                fold,
+                count,
+                || (),
+                |problem| problem.fit_intervals(solver, penalties.clone(), parallel, &spare),
+            );
+            spare.fold_finished();
+            result
+        })?;
+        finish(cv, validation.metric, folds, None, || {
+            self.fit_path_parallel_with(solver, penalties, parallel)
+        })
+    }
+}
+
+impl<M> Problem<&M, crate::Gaussian<'_>, crate::L1>
+where
+    M: RowSubset + Sync + ?Sized,
+    M::Subset: Sync,
+    M::Error: Send,
+{
+    /// Cross-validate automatic lasso paths with fold and interval parallelism.
+    ///
+    /// Available with the `parallel` feature. Each fold fits its own anchor and
+    /// preprocessing. Folds share spare Rayon workers to refine their paths.
+    ///
+    /// # Errors
+    /// Returns the usual automatic cross-validation errors and invalid interval
+    /// options. If several folds fail, returns the first in fold order.
+    pub fn cross_validate_regularization_path_with_parallel_paths(
+        &self,
+        solver: &crate::CoordinateDescent,
+        options: &PathOptions,
+        cv: &CrossValidation,
+        parallel: &crate::ParallelPathOptions,
+    ) -> Result<CrossValidationFit<crate::LassoFit, crate::L1>, CrossValidationError<M::Error>>
+    {
+        parallel.validate()?;
+        let validation = self.validation_folds(cv)?;
+        let (options, fractions) = validation.path_options(options)?;
+        let penalty = *self.penalty();
+        let spare = crate::path::parallel::SpareWorkers::for_folds(cv.folds.nfolds());
+        let folds = fit_folds(cv, |fold| {
+            let result = validation.fit_fold(
+                fold,
+                fractions.len(),
+                || penalty,
+                |problem| problem.fit_regularization_intervals(solver, &options, parallel, &spare),
+            );
+            spare.fold_finished();
+            result
+        })?;
+        finish(cv, validation.metric, folds, Some(fractions), || {
+            self.fit_regularization_path_parallel_with(solver, &options, parallel)
+        })
+    }
+}

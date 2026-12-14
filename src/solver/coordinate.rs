@@ -15,6 +15,11 @@ mod tests;
 
 const CHECK_INTERVAL: usize = 10;
 
+#[cfg(feature = "parallel")]
+type ColumnSummaries = std::sync::Arc<[ColumnSummary]>;
+#[cfg(not(feature = "parallel"))]
+type ColumnSummaries = Vec<ColumnSummary>;
+
 struct ColumnSummary {
     raw_sum: f64,
     sum: f64,
@@ -375,8 +380,15 @@ fn coordinate_violation(coefficient: f64, correlation: f64, lambda: f64) -> f64 
     }
 }
 
+#[cfg(feature = "parallel")]
+pub(crate) struct WarmStart {
+    coefficients: Vec<f64>,
+    intercept: f64,
+    correlations: Vec<f64>,
+}
+
 pub(crate) struct Workspace {
-    summaries: Vec<ColumnSummary>,
+    summaries: ColumnSummaries,
     coefficients: Vec<f64>,
     intercept: f64,
     residual: Residual,
@@ -414,10 +426,14 @@ impl Workspace {
         };
         let residual = Residual::new(datafit.response, intercept)?;
         let reference_loss = residual.loss(0)?;
+        let summaries: Vec<_> = (0..matrix.ncols())
+            .map(|j| ColumnSummary::new(&matrix.column(j)))
+            .collect::<Result<_, _>>()?;
         Ok(Self {
-            summaries: (0..matrix.ncols())
-                .map(|j| ColumnSummary::new(&matrix.column(j)))
-                .collect::<Result<_, _>>()?,
+            #[cfg(feature = "parallel")]
+            summaries: summaries.into(),
+            #[cfg(not(feature = "parallel"))]
+            summaries,
             coefficients: vec![0.0; matrix.ncols()],
             intercept,
             residual,
@@ -429,6 +445,55 @@ impl Workspace {
             strong: StrongSet::default(),
             screened: vec![false; matrix.ncols()],
         })
+    }
+
+    #[cfg(feature = "parallel")]
+    pub(crate) fn fork(&self) -> Self {
+        let p = self.coefficients.len();
+        let n = self.residual.base.len();
+        Self {
+            summaries: self.summaries.clone(),
+            coefficients: vec![0.0; p],
+            intercept: self.intercept,
+            // The point driver rebuilds the residual before its first update.
+            residual: Residual {
+                base: vec![0.0; n],
+                base_sum: 0.0,
+                offset: 0.0,
+            },
+            reference_loss: self.reference_loss,
+            dual_certificate: vec![0.0; n],
+            dual_correlations: vec![0.0; p],
+            correlations: vec![0.0; p],
+            working: WorkingSet::new(p),
+            strong: StrongSet::default(),
+            screened: vec![false; p],
+        }
+    }
+
+    #[cfg(feature = "parallel")]
+    pub(crate) fn seed(&self) -> WarmStart {
+        WarmStart {
+            coefficients: self.coefficients.clone(),
+            intercept: self.intercept,
+            correlations: self.correlations.clone(),
+        }
+    }
+
+    #[cfg(feature = "parallel")]
+    pub(crate) fn install(&mut self, seed: &WarmStart) {
+        self.coefficients.copy_from_slice(&seed.coefficients);
+        self.intercept = seed.intercept;
+        self.correlations.copy_from_slice(&seed.correlations);
+        self.working.reset_history();
+    }
+
+    #[cfg(feature = "parallel")]
+    pub(crate) fn reset_to_null(&mut self, template: &Self) {
+        self.coefficients.fill(0.0);
+        self.intercept = template.intercept;
+        self.correlations.fill(0.0);
+        self.working.reset_history();
     }
 
     fn screen(&mut self, penalty: L1, options: &CoordinateDescent, check: &Diagnostics) -> usize {
@@ -553,6 +618,47 @@ pub(crate) fn solve_with_workspace_observed<M: RawColumns<f64>, T: SolverObserve
     work: &mut Workspace,
     observer: &mut T,
 ) -> Result<Solution, NumericalFailure> {
+    let (outcome, criterion, threshold) =
+        run_point(matrix, datafit, path_point, options, work, observer)?;
+    let check = outcome.check.diagnostics;
+    Ok(Solution {
+        coefficients: work.coefficients.clone(),
+        intercept: work.intercept,
+        termination: outcome.termination,
+        iterations: outcome.iteration,
+        objective: check.objective,
+        kkt_violation: check.kkt_violation,
+        dual_certificate: work.dual_certificate.clone(),
+        dual_objective: check.dual_objective,
+        duality_gap: check.duality_gap,
+        reference_loss: work.reference_loss,
+        stopping_criterion: criterion,
+        stopping_value: outcome.check.value,
+        stopping_threshold: threshold,
+        working_set: work.working.diagnostics.clone(),
+    })
+}
+
+#[cfg(feature = "parallel")]
+pub(crate) fn solve_anchor<M: RawColumns<f64>>(
+    matrix: &LazyMatrix<M>,
+    datafit: Gaussian<'_>,
+    path_point: PathPoint<'_, L1>,
+    options: &CoordinateDescent,
+    work: &mut Workspace,
+) -> Result<Termination, NumericalFailure> {
+    let (outcome, _, _) = run_point(matrix, datafit, path_point, options, work, &mut NoObserver)?;
+    Ok(outcome.termination)
+}
+
+fn run_point<M: RawColumns<f64>, T: SolverObserver + ?Sized>(
+    matrix: &LazyMatrix<M>,
+    datafit: Gaussian<'_>,
+    path_point: PathPoint<'_, L1>,
+    options: &CoordinateDescent,
+    work: &mut Workspace,
+    observer: &mut T,
+) -> Result<(point::Outcome<Diagnostics>, StoppingCriterion, f64), NumericalFailure> {
     let penalty = *path_point.penalty;
     let criterion = options.criterion(penalty);
     let n = matrix.nrows() as f64;
@@ -607,7 +713,6 @@ pub(crate) fn solve_with_workspace_observed<M: RawColumns<f64>, T: SolverObserve
             stationarity: stationarity_tolerance,
         },
     )?;
-    let check = outcome.check.diagnostics;
     notify(
         observer,
         &work.coefficients,
@@ -615,22 +720,7 @@ pub(crate) fn solve_with_workspace_observed<M: RawColumns<f64>, T: SolverObserve
         outcome.iteration,
         StepKind::Final(outcome.termination),
     );
-    Ok(Solution {
-        coefficients: work.coefficients.clone(),
-        intercept: work.intercept,
-        termination: outcome.termination,
-        iterations: outcome.iteration,
-        objective: check.objective,
-        kkt_violation: check.kkt_violation,
-        dual_certificate: work.dual_certificate.clone(),
-        dual_objective: check.dual_objective,
-        duality_gap: check.duality_gap,
-        reference_loss,
-        stopping_criterion: criterion,
-        stopping_value: outcome.check.value,
-        stopping_threshold: threshold,
-        working_set: work.working.diagnostics.clone(),
-    })
+    Ok((outcome, criterion, threshold))
 }
 
 struct CoordinateKernel<'s, 'a, M, T: ?Sized> {

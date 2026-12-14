@@ -130,6 +130,26 @@ deviance sums over responses. Binomial deviance includes the saturated-loss
 correction for fractional responses. See the [runnable path
 example](https://github.com/jolars/shrinkage/blob/main/examples/regularization_path.rs).
 
+### Parallel paths {#parallel-paths}
+
+With the Rust `parallel` Cargo feature, Gaussian lasso can refine intervals of a
+path concurrently. Use `Lasso::fit_path_parallel` for explicit strengths or
+`Lasso::fit_regularization_path_parallel` for an automatic sequence. On a typed
+Gaussian problem, use `fit_path_parallel_with` or
+`fit_regularization_path_parallel_with` with `CoordinateDescent`.
+
+An anchor fit initializes each interval. Anchors are eight points apart by
+default, with a coarse tolerance of `1e-2`. Adjust these settings with
+`ParallelPathOptions::anchor_stride` and
+`ParallelPathOptions::coarse_tolerance`. Within an interval, each fit
+initializes the next. If a refiner is idle and the queue is empty, it can take
+the latter half of an unfinished interval. Both pieces start from the last
+completed fit.
+
+Set the worker budget with `rayon::ThreadPool::install`. Every returned point
+uses the configured solver tolerance. Automatic paths apply deviance stopping in
+strength order, even when some later points finish first.
+
 ## Cross-validation {#cross-validation}
 
 Rust cross-validation fits a complete regularization path inside each training
@@ -215,6 +235,14 @@ Each concurrent fold allocates its own row subsets and solver workspace. Use
 fewer workers to limit peak memory use. Candidate order within each fold and the
 order of returned folds match the serial methods. If several folds fail, the
 result reports the error from the lowest-numbered fold.
+
+For Gaussian lasso, use `cross_validate_path_with_parallel_paths` or
+`cross_validate_regularization_path_with_parallel_paths` to refine intervals
+within folds as well. These methods are available on both `Lasso` and typed
+Gaussian problems with `CoordinateDescent`. With eight Rayon workers and four
+folds, four workers are reserved for folds and the four spare workers can refine
+intervals in any active fold. If the pool has at most as many workers as folds,
+each training path runs serially. The full-data refit uses the entire pool.
 
 ## Examples and diagnostics
 

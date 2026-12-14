@@ -117,6 +117,11 @@ impl Workspace {
         }
     }
 
+    #[cfg(feature = "parallel")]
+    pub(super) fn reset_history(&mut self) {
+        self.history.fill(false);
+    }
+
     pub fn begin(&mut self, policy: WorkingSetPolicy, path: bool, coefficients: &[f64]) {
         if !path {
             self.history.fill(false);

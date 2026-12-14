@@ -390,3 +390,120 @@ fn ndarray_and_sprs_agree() {
     let sparse = shrinkage::lazymatrix::SprsCsc::try_new(sprs_matrix()).unwrap();
     compare(&ndarray_matrix(), &sparse);
 }
+
+#[cfg(all(feature = "parallel", feature = "faer_v0_24"))]
+#[test]
+fn parallel_paths_preserve_explicit_order_and_full_certificates() {
+    use shrinkage::ParallelPathOptions;
+
+    fn check<M: RawColumns<f64> + ColumnStats<f64> + Sync>(design: &M) {
+        let lambdas = [1.0, 0.4, 0.15, 0.15, 0.05, 0.0, 0.2, 0.01, 0.0, 0.001];
+        for intercept in [true, false] {
+            let model = Lasso::new(1.0).fit_intercept(intercept).tolerance(1e-10);
+            let serial = model.fit_path(design, &Y, &lambdas).unwrap();
+            for stride in [1, 4, 8, usize::MAX] {
+                let parallel = ParallelPathOptions::new().anchor_stride(stride);
+                let path = model
+                    .fit_path_parallel(design, &Y, &lambdas, &parallel)
+                    .unwrap();
+                assert_eq!(path.lambdas().unwrap(), &lambdas);
+                for ((penalty, fit), expected) in path.iter().zip(serial.fits()) {
+                    assert_eq!(fit.termination(), Termination::Converged);
+                    verify_diagnostics(fit, intercept, penalty.lambda());
+                    close(fit.objective(), expected.objective());
+                    for (prediction, expected) in fit
+                        .predict(design)
+                        .unwrap()
+                        .into_iter()
+                        .zip(expected.predict(design).unwrap())
+                    {
+                        close(prediction, expected);
+                    }
+                }
+            }
+        }
+    }
+
+    let (dense, sparse) = faer_matrices();
+    rayon::ThreadPoolBuilder::new()
+        .num_threads(4)
+        .build()
+        .unwrap()
+        .install(|| {
+            check(&dense);
+            check(&sparse);
+        });
+}
+
+#[cfg(all(feature = "parallel", feature = "faer_v0_24"))]
+#[test]
+fn parallel_paths_handle_early_stopping_and_iteration_limits() {
+    use shrinkage::{ParallelPathOptions, PathOptions, PathTermination};
+    let (dense, _) = faer_matrices();
+    let x = faer::Mat::from_fn(4, 1, |i, _| i as f64);
+    let response = [0.0, 1.0, 2.0, 3.0];
+    let model = Lasso::new(1.0).tolerance(1e-10);
+    let options = PathOptions::new().nlambda(100);
+    let parallel = ParallelPathOptions::new().anchor_stride(6);
+    let serial = model
+        .fit_regularization_path(&x, &response, &options)
+        .unwrap();
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(4)
+        .build()
+        .unwrap();
+    pool.install(|| {
+        let path = model
+            .fit_regularization_path_parallel(&x, &response, &options, &parallel)
+            .unwrap();
+        assert_eq!(path.termination(), PathTermination::DevianceRatio);
+        assert_eq!(path.lambdas(), serial.lambdas());
+        assert_eq!(path.maximum_penalty(), serial.maximum_penalty());
+        assert_eq!(path.null_deviance(), serial.null_deviance());
+        for (&actual, &expected) in path
+            .deviances()
+            .unwrap()
+            .iter()
+            .zip(serial.deviances().unwrap())
+        {
+            close(actual, expected);
+        }
+        let path = model
+            .clone()
+            .max_iterations(1)
+            .fit_path_parallel(&dense, &Y, &[1.0, 0.3, 0.1, 0.02, 0.01], &parallel)
+            .unwrap();
+        assert_eq!(path.len(), 5);
+        assert!(
+            path.fits()
+                .iter()
+                .any(|fit| fit.termination() == Termination::IterationLimit)
+        );
+        assert!(
+            model
+                .fit_path_parallel(&dense, &Y, &[], &parallel)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            model
+                .fit_path_parallel(&dense, &Y, &[1.0], &parallel.anchor_stride(0))
+                .is_err()
+        );
+        assert!(
+            model
+                .fit_path_parallel(&dense, &Y, &[1.0], &parallel.coarse_tolerance(f64::NAN))
+                .is_err()
+        );
+        assert!(
+            model
+                .fit_path_parallel(&dense, &Y, &[1.0, -0.1], &parallel)
+                .is_err()
+        );
+        let zeros = model
+            .fit_regularization_path_parallel(&dense, &[0.0; 6], &options.nlambda(12), &parallel)
+            .unwrap();
+        assert_eq!(zeros.lambdas().unwrap(), &[0.0; 12]);
+        assert_eq!(zeros.termination(), PathTermination::Completed);
+    });
+}

@@ -100,13 +100,16 @@ cargo run --locked --example regularization_path --features faer
   coefficients to be equal.
 - **Regularization paths** fit a sequence of penalty strengths, reusing previous
   fits and workspaces across all solver families. Automatic paths support
-  deviance-based early stopping; explicit paths fit every supplied point. See
-  the [regularization path example](examples/regularization_path.rs).
+  deviance-based early stopping; explicit paths fit every supplied point. The
+  Rust `parallel` feature can refine Gaussian lasso path intervals concurrently.
+  See the [regularization path example](examples/regularization_path.rs) and
+  [parallel paths](https://shrinkage.cc/modeling/#parallel-paths).
 - **Cross-validation** fits a complete path within each training fold, scores
   held-out observations, selects by minimum error or the one-standard-error
   rule, and refits on all observations. Gaussian and binomial models support
   seeded folds, explicit candidates, and training-only automatic anchors. The
-  Rust `parallel` feature adds methods that fit folds concurrently. See the
+  Rust `parallel` feature adds methods that fit folds concurrently and lets
+  Gaussian lasso folds share workers for path refinement. See the
   [cross-validation example](examples/cross_validation.rs) and [parallel fold
   setup](https://shrinkage.cc/modeling/#parallel-folds).
 

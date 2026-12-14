@@ -330,6 +330,115 @@ impl Lasso {
             .cross_validate_regularization_path_parallel_with(&self.solver(), options, cv)
     }
 
+    /// Fit explicit lambda values in caller order with the interval pool.
+    ///
+    /// Available with the `parallel` Cargo feature. Use
+    /// `rayon::ThreadPool::install` to set the worker budget.
+    ///
+    /// # Errors
+    /// Returns invalid options, input failures, or numerical errors without a partial path.
+    #[cfg(feature = "parallel")]
+    pub fn fit_path_parallel<M>(
+        &self,
+        x: &M,
+        y: &[f64],
+        lambdas: &[f64],
+        parallel: &crate::ParallelPathOptions,
+    ) -> Result<crate::PathFit<LassoFit, L1>, LassoError<M::Error>>
+    where
+        M: RawColumns<f64> + ColumnStats<f64> + Sync + ?Sized,
+    {
+        Ok(self
+            .problem(x, y)
+            .fit_path_parallel_with(
+                &self.solver(),
+                lambdas.iter().copied().map(L1::new).collect(),
+                parallel,
+            )?
+            .with_lambdas(lambdas.to_vec()))
+    }
+
+    /// Generate and fit a decreasing lasso path with the interval pool.
+    ///
+    /// Available with the `parallel` Cargo feature. Early stopping follows
+    /// `options` in strength order.
+    ///
+    /// # Errors
+    /// Returns invalid options, input failures, or numerical errors without a partial path.
+    #[cfg(feature = "parallel")]
+    pub fn fit_regularization_path_parallel<M>(
+        &self,
+        x: &M,
+        y: &[f64],
+        options: &crate::PathOptions,
+        parallel: &crate::ParallelPathOptions,
+    ) -> Result<crate::PathFit<LassoFit, L1>, LassoError<M::Error>>
+    where
+        M: RawColumns<f64> + ColumnStats<f64> + Sync + ?Sized,
+    {
+        self.problem(x, y)
+            .fit_regularization_path_parallel_with(&self.solver(), options, parallel)
+    }
+
+    /// Cross-validate explicit lambda candidates with fold and interval parallelism.
+    ///
+    /// Available with the `parallel` Cargo feature. The active Rayon pool gives
+    /// each active fold a worker, with spare workers shared across paths.
+    ///
+    /// # Errors
+    /// Returns the same errors as fold-parallel cross-validation, plus invalid interval options.
+    #[cfg(feature = "parallel")]
+    pub fn cross_validate_path_with_parallel_paths<M>(
+        &self,
+        x: &M,
+        y: &[f64],
+        lambdas: &[f64],
+        cv: &crate::CrossValidation,
+        parallel: &crate::ParallelPathOptions,
+    ) -> Result<crate::CrossValidationFit<LassoFit, L1>, crate::CrossValidationError<M::Error>>
+    where
+        M: crate::RowSubset + Sync + ?Sized,
+        M::Subset: Sync,
+        M::Error: Send,
+    {
+        self.problem(x, y).cross_validate_path_with_parallel_paths(
+            &self.solver(),
+            lambdas.iter().copied().map(L1::new).collect(),
+            cv,
+            parallel,
+        )
+    }
+
+    /// Cross-validate automatic paths with fold and interval parallelism.
+    ///
+    /// Available with the `parallel` Cargo feature. The active Rayon pool gives
+    /// each active fold a worker, with spare workers shared across paths.
+    ///
+    /// # Errors
+    /// Returns the same errors as fold-parallel cross-validation, plus invalid interval options.
+    #[cfg(feature = "parallel")]
+    pub fn cross_validate_regularization_path_with_parallel_paths<M>(
+        &self,
+        x: &M,
+        y: &[f64],
+        options: &crate::PathOptions,
+        cv: &crate::CrossValidation,
+        parallel: &crate::ParallelPathOptions,
+    ) -> Result<crate::CrossValidationFit<LassoFit, L1>, crate::CrossValidationError<M::Error>>
+    where
+        M: crate::RowSubset + Sync + ?Sized,
+        M::Subset: Sync,
+        M::Error: Send,
+    {
+        self.problem(x, y)
+            .cross_validate_regularization_path_with_parallel_paths(
+                &self.solver(),
+                options,
+                cv,
+                parallel,
+            )
+    }
+
     fn solver(&self) -> CoordinateDescent {
         let mut solver = CoordinateDescent::new()
             .max_iterations(self.max_iterations)

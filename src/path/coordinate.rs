@@ -18,12 +18,7 @@ where
         problem: &Problem<&M, Gaussian<'_>, P>,
         penalties: Vec<L1>,
     ) -> Result<PathFit<LassoFit, L1>, Self::Error> {
-        self.validate(self.criterion(L1::new(1.0)))?;
-        problem.datafit().validate(problem.design().nrows())?;
-        for &penalty in &penalties {
-            penalty.validate()?;
-            self.validate(self.criterion(penalty))?;
-        }
+        validate_explicit(self, problem, &penalties)?;
         if penalties.is_empty() {
             return Ok(PathFit::explicit(Vec::new(), penalties));
         }
@@ -100,7 +95,24 @@ where
     }
 }
 
-fn null_gradient<M: RawColumns<f64>, E>(
+pub(super) fn validate_explicit<M, P>(
+    solver: &CoordinateDescent,
+    problem: &Problem<&M, Gaussian<'_>, P>,
+    penalties: &[L1],
+) -> Result<(), FitError<M::Error>>
+where
+    M: RawColumns<f64> + ColumnStats<f64> + ?Sized,
+{
+    solver.validate(solver.criterion(L1::new(1.0)))?;
+    problem.datafit().validate(problem.design().nrows())?;
+    for &penalty in penalties {
+        penalty.validate()?;
+        solver.validate(solver.criterion(penalty))?;
+    }
+    Ok(())
+}
+
+pub(super) fn null_gradient<M: RawColumns<f64>, E>(
     matrix: &lazymatrix::LazyMatrix<M>,
     datafit: Gaussian<'_>,
 ) -> Result<Vec<f64>, FitError<E>> {

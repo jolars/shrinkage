@@ -115,6 +115,8 @@ pub use layout::CoefficientLayout;
 pub use link::{ConvexLink, Identity, Link, Logit, Probit, TwiceDifferentiableLink};
 pub use model::{Lasso, lasso};
 pub use normalization::{Centering, Normalization, QuantileRange, Scaling};
+#[cfg(feature = "parallel")]
+pub use path::ParallelPathOptions;
 pub use path::{
     ErasedPathPenalty, NullModelDatafit, PathDatafit, PathFit, PathOptions, PathPenalty,
     PathSolver, PathTermination, PenaltyMaximum, RegularizationPathSolver,

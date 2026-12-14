@@ -6,8 +6,8 @@ use nalgebra::{DMatrix, DVector};
 use rayon::ThreadPoolBuilder;
 use shrinkage::{
     CrossValidation, CrossValidationError, CrossValidationFit, FoldAssignments, Gaussian,
-    HybridCoordinateDescent, L1, Lasso, PathOptions, Problem, ProximalGradient, SelectionRule,
-    Slope, ValidationFit,
+    HybridCoordinateDescent, L1, Lasso, ParallelPathOptions, PathOptions, Problem,
+    ProximalGradient, SelectionRule, Slope, ValidationFit,
 };
 
 const Y: [f64; 8] = [-1.0, 0.0, 1.0, 3.0, 2.0, 4.0, 5.0, 1.0];
@@ -222,4 +222,88 @@ fn folds_overlap_and_report_the_first_fold_error() {
         CrossValidationError::Fold { fold: 0, source: FitError::InvalidInput { message } }
             if message == "training response starts at 0"
     ));
+}
+
+#[test]
+fn interval_paths_share_spare_workers_during_cross_validation() {
+    let x = design();
+    let cv = CrossValidation::new(FoldAssignments::new(vec![0, 1, 2, 0, 1, 2, 0, 1]).unwrap());
+    let model = Lasso::new(1.0).tolerance(1e-11);
+    let options = PathOptions::new().nlambda(21).lambda_min_ratio(0.1);
+    let parallel = ParallelPathOptions::new().anchor_stride(5);
+    let lambdas = [1.0, 0.8, 0.5, 0.3, 0.2, 0.15, 0.1, 0.05, 0.01];
+    let explicit = model.cross_validate_path(&x, &Y, &lambdas, &cv).unwrap();
+    let expected = model
+        .cross_validate_regularization_path(&x, &Y, &options, &cv)
+        .unwrap();
+    for workers in [1, 2, 3, 4, 6] {
+        let pool = ThreadPoolBuilder::new()
+            .num_threads(workers)
+            .build()
+            .unwrap();
+        let actual = pool.install(|| {
+            model
+                .cross_validate_regularization_path_with_parallel_paths(
+                    &x, &Y, &options, &cv, &parallel,
+                )
+                .unwrap()
+        });
+        let actual_explicit = pool.install(|| {
+            model
+                .cross_validate_path_with_parallel_paths(&x, &Y, &lambdas, &cv, &parallel)
+                .unwrap()
+        });
+        assert_eq!(actual_explicit.selected_index(), explicit.selected_index());
+        for (&actual, &expected) in actual_explicit
+            .mean_scores()
+            .iter()
+            .zip(explicit.mean_scores())
+        {
+            assert!((actual - expected).abs() < 1e-9);
+        }
+        assert_eq!(actual.selected_index(), expected.selected_index());
+        assert_eq!(actual.relative_strengths(), expected.relative_strengths());
+        for (actual, expected) in actual.folds().iter().zip(expected.folds()) {
+            assert_eq!(actual.path().lambdas(), expected.path().lambdas());
+            for (&actual, &expected) in actual.scores().iter().zip(expected.scores()) {
+                assert!((actual - expected).abs() < 1e-9);
+            }
+        }
+        assert_eq!(
+            actual.refit_path().lambdas(),
+            expected.refit_path().lambdas()
+        );
+    }
+}
+
+#[test]
+fn interval_cv_reports_nonconvergence_in_fold_and_candidate_order() {
+    let x = design();
+    let cv = CrossValidation::new(FoldAssignments::new(vec![0, 1, 0, 1, 0, 1, 0, 1]).unwrap());
+    let model = Lasso::new(1.0)
+        .fit_intercept(false)
+        .max_iterations(1)
+        .tolerance(1e-14);
+    let pool = ThreadPoolBuilder::new().num_threads(4).build().unwrap();
+    let error = pool.install(|| {
+        model
+            .cross_validate_path_with_parallel_paths(
+                &x,
+                &Y,
+                &[1e6, 0.1, 0.01],
+                &cv,
+                &ParallelPathOptions::new(),
+            )
+            .unwrap_err()
+    });
+    assert!(
+        matches!(
+            error,
+            CrossValidationError::NonConverged {
+                fold: Some(0),
+                candidate: 1
+            }
+        ),
+        "{error:?}"
+    );
 }

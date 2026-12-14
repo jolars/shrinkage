@@ -1445,6 +1445,21 @@ and nonconverged points fail the whole cross-validation operation, including
 full-data refits. `CrossValidationError` retains fold and candidate context when
 available, with original backend errors in its source chain.
 
+The Rust `parallel` feature also supports Gaussian lasso interval paths. A
+producer walks the first, last, and every eighth path point by default at a
+coarser tolerance. Each published anchor initializes an interval through the
+point before the next anchor. Refiners share the prepared design and column
+summaries, retain their own workspaces, and run the complete original checks at
+each requested strength. When a refiner is available and the queue is empty,
+split the unfinished portion of an active interval at its midpoint and
+initialize both parts from the most recent fit. An ordered prefix applies the
+same stopping rule as the serial automatic path.
+
+Combined fold and interval fitting reserves one worker per active fold. Extra
+workers take interval jobs from any active fold on the same Rayon pool. Each
+fold can advance its own path when the extra workers are occupied. The full-data
+refit uses the pool after fold fitting completes.
+
 ### Per-point checks and working sets
 
 Explicit and automatic paths share point traversal. The previous fit supplies
