@@ -20,6 +20,7 @@ num-bigint = "0.4.8"
 num-rational = "0.4.2"
 num-traits = "0.2.19"
 lazymatrix = { version = "0.14.0", default-features = false }
+rayon = { version = "1", optional = true }
 faer = { version = "0.24", optional = true, default-features = false, features = [
   "std",
   "linalg",
@@ -33,6 +34,7 @@ zarrs_0_23 = { package = "zarrs", version = "0.23.14", optional = true, default-
 
 [features]
 default = []
+parallel = ["dep:rayon"]
 experimental-block-reader = []
 zarrs = ["zarrs_v0_22"]
 zarrs_v0_22 = ["zarrs_all", "dep:zarrs", "lazymatrix/zarrs_v0_22"]

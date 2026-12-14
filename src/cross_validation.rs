@@ -11,10 +11,17 @@
 //! chooses the first candidate within one standard error of the minimum.
 //! This ordering is caller-defined for independent strengths or weight profiles;
 //! no scalar ordering is inferred from a multi-parameter penalty.
+//!
+//! Enable the `parallel` Cargo feature to fit folds on the active Rayon pool
+//! with `Problem::cross_validate_path_parallel_with` or
+//! `Problem::cross_validate_regularization_path_parallel_with`. Use
+//! `rayon::ThreadPool::install` to control how many folds may run at once.
 
 mod error;
 mod folds;
 mod metric;
+#[cfg(feature = "parallel")]
+mod parallel;
 mod rows;
 
 pub use crate::fit::{CrossValidationFit, FoldPath};
@@ -27,8 +34,8 @@ use lazymatrix::RawColumns;
 
 use crate::error::{finite, invalid};
 use crate::{
-    FitError, PathFit, PathOptions, PathPenalty, PathSolver, Problem, RegularizationPathSolver,
-    Termination,
+    FitError, Normalization, PathFit, PathOptions, PathPenalty, PathSolver, Problem,
+    RegularizationPathSolver, Termination,
 };
 
 /// Rule used to select a candidate after all validation paths converge.
@@ -135,33 +142,21 @@ where
                 Error = FitError<M::Error>,
             >,
     {
-        let metric = self.validate_cross_validation(cv)?;
-        if penalties.is_empty() {
-            return Err(invalid("cross-validation requires at least one candidate").into());
-        }
-        let mut folds = Vec::with_capacity(cv.folds.nfolds());
-        for fold in 0..cv.folds.nfolds() {
-            let result = (|| {
-                let (training_rows, validation_rows) = cv.folds.rows(fold);
-                let training = self.design().select_rows(&training_rows)?;
-                let response = training_rows
-                    .iter()
-                    .map(|&i| self.datafit().response()[i])
-                    .collect::<Vec<_>>();
-                let datafit = self.training_datafit(&response)?;
-                let problem = Problem::new(&training, datafit, ()).normalize(self.normalization());
-                let path = solver.solve_path(&problem, penalties.clone())?;
-                self.score_fold(path, validation_rows, metric, penalties.len())
-            })()
-            .map_err(|source| CrossValidationError::Fold { fold, source })?;
-            check_convergence(&result.path, Some(fold))?;
-            folds.push(result);
-        }
-        let summary = summarize(&folds, cv.selection_rule)?;
-        let refit = solver
-            .solve_path(self, penalties)
-            .map_err(|source| CrossValidationError::Refit { source })?;
-        finish(cv, metric, folds, refit, summary, None)
+        let validation = self.validation_folds(cv)?;
+        let count = explicit_count(&penalties)?;
+        let folds = (0..cv.folds.nfolds())
+            .map(|fold| {
+                validation.fit_fold(
+                    fold,
+                    count,
+                    || (),
+                    |problem| solver.solve_path(problem, penalties.clone()),
+                )
+            })
+            .collect::<Result<_, _>>()?;
+        finish(cv, validation.metric, folds, None, || {
+            solver.solve_path(self, penalties)
+        })
     }
 
     /// Cross-validate automatic paths aligned by relative training-fold strength.
@@ -198,40 +193,27 @@ where
                 Error = FitError<M::Error>,
             >,
     {
-        let metric = self.validate_cross_validation(cv)?;
-        options.validate()?;
-        let min_training = self.design().nrows() - cv.folds.fold_sizes().iter().max().unwrap();
-        let (options, fractions) = options.cross_validation(min_training, self.design().ncols());
-        let mut folds = Vec::with_capacity(cv.folds.nfolds());
-        for fold in 0..cv.folds.nfolds() {
-            let result = (|| {
-                let (training_rows, validation_rows) = cv.folds.rows(fold);
-                let training = self.design().select_rows(&training_rows)?;
-                let response = training_rows
-                    .iter()
-                    .map(|&i| self.datafit().response()[i])
-                    .collect::<Vec<_>>();
-                let datafit = self.training_datafit(&response)?;
-                let problem = Problem::new(&training, datafit, self.penalty().clone())
-                    .normalize(self.normalization());
-                let path = solver.solve_regularization_path(&problem, &options)?;
-                self.score_fold(path, validation_rows, metric, fractions.len())
-            })()
-            .map_err(|source| CrossValidationError::Fold { fold, source })?;
-            check_convergence(&result.path, Some(fold))?;
-            folds.push(result);
-        }
-        let summary = summarize(&folds, cv.selection_rule)?;
-        let refit = solver
-            .solve_regularization_path(self, &options)
-            .map_err(|source| CrossValidationError::Refit { source })?;
-        finish(cv, metric, folds, refit, summary, Some(fractions))
+        let validation = self.validation_folds(cv)?;
+        let (options, fractions) = validation.path_options(options)?;
+        let folds = (0..cv.folds.nfolds())
+            .map(|fold| {
+                validation.fit_fold(
+                    fold,
+                    fractions.len(),
+                    || self.penalty().clone(),
+                    |problem| solver.solve_regularization_path(problem, &options),
+                )
+            })
+            .collect::<Result<_, _>>()?;
+        finish(cv, validation.metric, folds, Some(fractions), || {
+            solver.solve_regularization_path(self, &options)
+        })
     }
 
-    fn validate_cross_validation(
-        &self,
-        cv: &CrossValidation,
-    ) -> Result<ValidationMetric, FitError<M::Error>> {
+    fn validation_folds<'a>(
+        &'a self,
+        cv: &'a CrossValidation,
+    ) -> Result<ValidationFolds<'a, M, D>, FitError<M::Error>> {
         if self.design().nrows() != self.datafit().response().len()
             || self.design().nrows() != cv.folds.assignments().len()
         {
@@ -256,25 +238,78 @@ where
                 "validation metric does not support the problem's response family",
             ));
         }
-        Ok(metric)
+        Ok(ValidationFolds {
+            design: self.design(),
+            datafit: self.datafit(),
+            normalization: self.normalization(),
+            assignments: &cv.folds,
+            metric,
+        })
+    }
+}
+
+fn explicit_count<Q, E>(penalties: &[Q]) -> Result<usize, FitError<E>> {
+    if penalties.is_empty() {
+        return Err(invalid("cross-validation requires at least one candidate"));
+    }
+    Ok(penalties.len())
+}
+
+struct ValidationFolds<'a, M: ?Sized, D> {
+    design: &'a M,
+    datafit: &'a D,
+    normalization: Normalization,
+    assignments: &'a FoldAssignments,
+    metric: ValidationMetric,
+}
+
+impl<M: RowSubset + ?Sized, D: CrossValidationDatafit> ValidationFolds<'_, M, D> {
+    fn path_options(
+        &self,
+        options: &PathOptions,
+    ) -> Result<(PathOptions, Vec<f64>), FitError<M::Error>> {
+        options.validate()?;
+        let min_training =
+            self.design.nrows() - self.assignments.fold_sizes().iter().max().unwrap();
+        Ok(options.cross_validation(min_training, self.design.ncols()))
     }
 
-    fn training_datafit<'a>(
+    fn fit_fold<P, Q, F: ValidationFit>(
         &self,
-        response: &'a [f64],
-    ) -> Result<D::WithResponse<'a>, FitError<M::Error>> {
-        let datafit = self.datafit().with_response(response);
-        datafit
-            .validate_training()
-            .map_err(|e| FitError::from_component(e, 0))?;
-        Ok(datafit)
+        fold: usize,
+        count: usize,
+        penalty: impl FnOnce() -> P,
+        solve: impl for<'a> FnOnce(
+            &Problem<&'a M::Subset, D::WithResponse<'a>, P>,
+        ) -> Result<PathFit<F, Q>, FitError<M::Error>>,
+    ) -> Result<FoldPath<F, Q>, CrossValidationError<M::Error>> {
+        let result = (|| {
+            let (training_rows, validation_rows) = self.assignments.rows(fold);
+            let path = {
+                let training = self.design.select_rows(&training_rows)?;
+                let response = training_rows
+                    .iter()
+                    .map(|&i| self.datafit.response()[i])
+                    .collect::<Vec<_>>();
+                let datafit = self.datafit.with_response(&response);
+                datafit
+                    .validate_training()
+                    .map_err(|e| FitError::from_component(e, 0))?;
+                let problem =
+                    Problem::new(&training, datafit, penalty()).normalize(self.normalization);
+                solve(&problem)?
+            };
+            self.score_fold(path, validation_rows, count)
+        })()
+        .map_err(|source| CrossValidationError::Fold { fold, source })?;
+        check_convergence(&result.path, Some(fold))?;
+        Ok(result)
     }
 
     fn score_fold<F: ValidationFit, Q>(
         &self,
         path: PathFit<F, Q>,
         validation_rows: Vec<usize>,
-        metric: ValidationMetric,
         count: usize,
     ) -> Result<FoldPath<F, Q>, FitError<M::Error>> {
         if path.len() != count {
@@ -282,10 +317,10 @@ where
                 "every cross-validation path must fit the complete candidate sequence",
             ));
         }
-        let validation = self.design().select_rows(&validation_rows)?;
+        let validation = self.design.select_rows(&validation_rows)?;
         let response = validation_rows
             .iter()
-            .map(|&i| self.datafit().response()[i])
+            .map(|&i| self.datafit.response()[i])
             .collect::<Vec<_>>();
         let scores = path
             .fits()
@@ -294,7 +329,7 @@ where
                 let predictor = fit
                     .predict(&validation)
                     .map_err(|e| FitError::from_component(e, 0))?;
-                metric
+                self.metric
                     .score(&response, &predictor)
                     .map_err(|e| FitError::from_component(e, 0))
             })
@@ -368,10 +403,11 @@ fn finish<F: ValidationFit, P, E>(
     cv: &CrossValidation,
     metric: ValidationMetric,
     folds: Vec<FoldPath<F, P>>,
-    refit: PathFit<F, P>,
-    summary: Summary,
     fractions: Option<Vec<f64>>,
+    refit: impl FnOnce() -> Result<PathFit<F, P>, FitError<E>>,
 ) -> Result<CrossValidationFit<F, P>, CrossValidationError<E>> {
+    let summary = summarize(&folds, cv.selection_rule)?;
+    let refit = refit().map_err(|source| CrossValidationError::Refit { source })?;
     if refit.len() != summary.means.len() {
         return Err(CrossValidationError::Refit {
             source: invalid("full-data refit must retain every validation candidate"),

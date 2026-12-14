@@ -193,6 +193,29 @@ candidate aborts cross-validation before selection; errors retain fold context
 and backend sources. See the [runnable cross-validation
 example](https://github.com/jolars/shrinkage/blob/main/examples/cross_validation.rs).
 
+### Parallel folds
+
+Enable Shrinkage's `parallel` Cargo feature and use
+`cross_validate_path_parallel_with` or
+`cross_validate_regularization_path_parallel_with` on a `Problem`. The `Lasso`
+methods are `cross_validate_path_parallel` and
+`cross_validate_regularization_path_parallel`.
+
+The parallel methods use the active Rayon pool. Add `rayon` as a direct
+dependency to run CV in a pool with a specific worker count.
+
+```rust
+let pool = rayon::ThreadPoolBuilder::new().num_threads(2).build()?;
+let result = pool.install(move || {
+    problem.cross_validate_path_parallel_with(&solver, penalties, &cv)
+})?;
+```
+
+Each concurrent fold allocates its own row subsets and solver workspace. Use
+fewer workers to limit peak memory use. Candidate order within each fold and the
+order of returned folds match the serial methods. If several folds fail, the
+result reports the error from the lowest-numbered fold.
+
 ## Examples and diagnostics
 
 The fitting examples use `faer::Mat` and, for proximal and hybrid solvers,

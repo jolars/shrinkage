@@ -277,6 +277,59 @@ impl Lasso {
             .cross_validate_regularization_path_with(&self.solver(), options, cv)
     }
 
+    /// Cross-validate explicit lambda candidates across folds on the active Rayon pool.
+    ///
+    /// Available with the `parallel` Cargo feature. Each fold fits its path in
+    /// caller preference order. Use `rayon::ThreadPool::install` to set the
+    /// worker budget.
+    ///
+    /// # Errors
+    /// Returns the same errors as [`Self::cross_validate_path`]. If multiple
+    /// folds fail, returns the error from the lowest-numbered fold.
+    #[cfg(feature = "parallel")]
+    pub fn cross_validate_path_parallel<M>(
+        &self,
+        x: &M,
+        y: &[f64],
+        lambdas: &[f64],
+        cv: &crate::CrossValidation,
+    ) -> Result<crate::CrossValidationFit<LassoFit, L1>, crate::CrossValidationError<M::Error>>
+    where
+        M: crate::RowSubset + Sync + ?Sized,
+        M::Error: Send,
+    {
+        self.problem(x, y).cross_validate_path_parallel_with(
+            &self.solver(),
+            lambdas.iter().copied().map(L1::new).collect(),
+            cv,
+        )
+    }
+
+    /// Cross-validate automatic regularization paths across folds on the active Rayon pool.
+    ///
+    /// Available with the `parallel` Cargo feature. Each fold fits its own
+    /// preprocessing and anchor. Use `rayon::ThreadPool::install` to set the
+    /// worker budget.
+    ///
+    /// # Errors
+    /// Returns the same errors as [`Self::cross_validate_regularization_path`].
+    /// If multiple folds fail, returns the error from the lowest-numbered fold.
+    #[cfg(feature = "parallel")]
+    pub fn cross_validate_regularization_path_parallel<M>(
+        &self,
+        x: &M,
+        y: &[f64],
+        options: &crate::PathOptions,
+        cv: &crate::CrossValidation,
+    ) -> Result<crate::CrossValidationFit<LassoFit, L1>, crate::CrossValidationError<M::Error>>
+    where
+        M: crate::RowSubset + Sync + ?Sized,
+        M::Error: Send,
+    {
+        self.problem(x, y)
+            .cross_validate_regularization_path_parallel_with(&self.solver(), options, cv)
+    }
+
     fn solver(&self) -> CoordinateDescent {
         let mut solver = CoordinateDescent::new()
             .max_iterations(self.max_iterations)

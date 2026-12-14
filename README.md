@@ -105,8 +105,10 @@ cargo run --locked --example regularization_path --features faer
 - **Cross-validation** fits a complete path within each training fold, scores
   held-out observations, selects by minimum error or the one-standard-error
   rule, and refits on all observations. Gaussian and binomial models support
-  seeded folds, explicit candidates, and training-only automatic anchors. See
-  the [cross-validation example](examples/cross_validation.rs).
+  seeded folds, explicit candidates, and training-only automatic anchors. The
+  Rust `parallel` feature adds methods that fit folds concurrently. See the
+  [cross-validation example](examples/cross_validation.rs) and [parallel fold
+  setup](https://shrinkage.cc/modeling/#parallel-folds).
 
 Solvers include coordinate descent, proximal gradient, hybrid coordinate
 descent, and iteratively reweighted least squares (IRLS). Supported combinations

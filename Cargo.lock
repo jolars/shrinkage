@@ -1868,6 +1868,7 @@ dependencies = [
  "num-bigint",
  "num-rational",
  "num-traits",
+ "rayon",
  "serde_json",
  "sprs",
  "tempfile",

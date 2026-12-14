@@ -40,7 +40,8 @@ where
     M: RowSubset<Error = Infallible>
         + IndexedRowSource<f64>
         + MatVecInto<V>
-        + MatTransposeVecInto<V>,
+        + MatTransposeVecInto<V>
+        + Sync,
     M::Subset: MatVecInto<V> + MatTransposeVecInto<V>,
     V: ProximalVector + VectorViewMut<f64>,
 {
@@ -55,6 +56,18 @@ where
         .cross_validate_regularization_path(&reference, &Y, &options, &cv)
         .unwrap();
     compare(native.mean_scores(), expected.mean_scores());
+    #[cfg(feature = "parallel")]
+    {
+        let parallel = Lasso::new(1.0)
+            .cross_validate_regularization_path_parallel(x, &Y, &options, &cv)
+            .unwrap();
+        assert_eq!(parallel.mean_scores(), native.mean_scores());
+        assert_eq!(parallel.selected_index(), native.selected_index());
+        assert_eq!(
+            parallel.refit_path().lambdas(),
+            native.refit_path().lambdas()
+        );
+    }
     for (a, b) in native.folds().iter().zip(expected.folds()) {
         compare(a.path().lambdas().unwrap(), b.path().lambdas().unwrap());
         compare(a.scores(), b.scores());
