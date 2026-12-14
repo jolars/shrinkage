@@ -7,8 +7,7 @@ use super::working_set::{WorkingSetPolicy, Workspace as WorkingSet};
 use super::{ObservedSolver, SolverObserver, StepKind};
 
 use lazymatrix::{
-    ColumnStats, LazyMatrix, MatrixErrorType, MatrixShape, RawColumn, RawColumns,
-    WeightedColumnWorkspace,
+    ColumnStats, LazyMatrix, MatrixErrorType, RawColumn, RawColumns, WeightedColumnWorkspace,
 };
 
 use crate::error::{finite, invalid, unsupported};
@@ -260,8 +259,6 @@ pub(crate) struct Workspace {
     curvatures: Vec<f64>,
     weighted_sums: Vec<f64>,
     column_workspace: WeightedColumnWorkspace<f64>,
-    selected_centers: Vec<f64>,
-    selected_scales: Vec<f64>,
     working: WorkingSet,
     strong: StrongSet,
     residual: WeightedResidual,
@@ -283,8 +280,6 @@ impl Workspace {
             curvatures: vec![0.0; p],
             weighted_sums: vec![0.0; p],
             column_workspace: WeightedColumnWorkspace::new(),
-            selected_centers: Vec::with_capacity(p),
-            selected_scales: Vec::with_capacity(p),
             working: WorkingSet::new(p),
             strong: StrongSet::default(),
             residual: WeightedResidual {
@@ -359,38 +354,15 @@ impl Workspace {
             );
         }
 
-        let normalization = matrix.normalization();
-        let take_parameter = |parameter: Option<&[f64]>, scratch: &mut Vec<f64>| {
-            parameter.map(|values| {
-                scratch.clear();
-                scratch.extend(active.iter().map(|&j| values[j]));
-                std::mem::take(scratch)
-            })
-        };
-        let selected = LazyMatrix::from_column_parts(
-            SelectedRawColumns {
-                data: matrix.data(),
-                active,
-            },
-            take_parameter(normalization.centers(), &mut self.selected_centers),
-            take_parameter(normalization.scales(), &mut self.selected_scales),
-        );
         let count = active.len();
-        let result = selected.weighted_column_sums_and_squared_norms_with_workspace(
-            &self.weights,
-            &mut self.weighted_sums[..count],
-            &mut self.curvatures[..count],
-            &mut self.column_workspace,
-        );
-        let (_, normalization) = selected.into_parts();
-        let (_, centers, scales) = normalization.into_parts();
-        if let Some(centers) = centers {
-            self.selected_centers = centers;
-        }
-        if let Some(scales) = scales {
-            self.selected_scales = scales;
-        }
-        result?;
+        matrix
+            .select_columns(active)
+            .weighted_column_sums_and_squared_norms_with_workspace(
+                &self.weights,
+                &mut self.weighted_sums[..count],
+                &mut self.curvatures[..count],
+                &mut self.column_workspace,
+            )?;
 
         // The indices increase, so moving to original indexing in reverse
         // leaves every yet-to-be-copied entry in the compact prefix intact.
@@ -603,36 +575,6 @@ impl Workspace {
         }
         self.working.diagnostics.restricted_checks += 1;
         Ok(maximum)
-    }
-}
-
-struct SelectedRawColumns<'a, M> {
-    data: &'a M,
-    active: &'a [usize],
-}
-
-impl<M: MatrixShape> MatrixShape for SelectedRawColumns<'_, M> {
-    fn nrows(&self) -> usize {
-        self.data.nrows()
-    }
-
-    fn ncols(&self) -> usize {
-        self.active.len()
-    }
-}
-
-impl<M: MatrixErrorType> MatrixErrorType for SelectedRawColumns<'_, M> {
-    type Error = M::Error;
-}
-
-impl<M: RawColumns<f64>> RawColumns<f64> for SelectedRawColumns<'_, M> {
-    type Column<'a>
-        = M::Column<'a>
-    where
-        Self: 'a;
-
-    fn raw_column(&self, j: usize) -> Self::Column<'_> {
-        self.data.raw_column(self.active[j])
     }
 }
 
