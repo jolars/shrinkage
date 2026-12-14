@@ -49,3 +49,4 @@ result-*
 /packages/r/src/*.o
 /packages/r/src/*.so
 /packages/r/src/*.dll
+/packages/rust-benchmarks/target
