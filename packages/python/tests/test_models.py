@@ -28,6 +28,8 @@ from shrinkage import (
     HypergraphTotalVariation,
     Lasso,
     Normalization,
+    PathOptions,
+    PenalizedRegressor,
     Problem,
     ProximalFit,
     ProximalGradient,
@@ -220,8 +222,8 @@ class ModelTests(unittest.TestCase):
                 ),
             ),
             (
-                GroupLinf(0.1, groups=[[0, 1, 2]]),
-                GroupLinf(0.1, groups=[[0, 1, 2]], weights=[1.0]),
+                GroupLinf(0.1, groups=[[3, 0, 1, 2, 1]]),
+                GroupLinf(0.1, groups=[[3, 0, 1, 2, 1]], weights=[1.0]),
             ),
         ):
             with self.subTest(penalty=default):
@@ -231,14 +233,47 @@ class ModelTests(unittest.TestCase):
                 np.testing.assert_array_equal(fit.coefficients, explicit.coefficients)
                 with self.assertRaisesRegex(ValueError, "requires a Gaussian datafit"):
                     Problem(self.x, Binomial(self.binary_y), default).fit_with(solver)
-                with self.assertRaisesRegex(ValueError, "single Gaussian fits"):
-                    problem.fit_path_with(solver, [])
-                with self.assertRaisesRegex(ValueError, "single Gaussian fits"):
-                    problem.fit_regularization_path_with(solver)
-                with self.assertRaisesRegex(ValueError, "single Gaussian fits"):
-                    problem.cross_validate_path_with(solver, [])
-                with self.assertRaisesRegex(ValueError, "single Gaussian fits"):
-                    problem.cross_validate_regularization_path_with(solver)
+                path = problem.fit_path_with(solver, [weighted, default, default])
+                self.assertEqual(path.penalties, (weighted, default, default))
+                self.assertEqual(path.fits[-1].iterations, 0)
+                np.testing.assert_allclose(
+                    path.predict(self.x)[:, 1], fit.predict(self.x)
+                )
+                options = PathOptions(nlambda=3, lambda_min_ratio=0.1)
+                automatic = problem.fit_regularization_path_with(solver, options)
+                self.assertEqual(len(automatic), 3)
+                np.testing.assert_allclose(automatic.fits[0].coefficients, 0, atol=1e-8)
+                for cv in (
+                    problem.cross_validate_path_with(solver, [weighted, default]),
+                    problem.cross_validate_regularization_path_with(solver, options),
+                ):
+                    self.assertEqual(len(cv.fit.coefficients), self.x.shape[1])
+                with self.assertRaisesRegex(ValueError, "requires a Gaussian datafit"):
+                    Problem(self.x, Binomial(self.binary_y), default).fit_path_with(
+                        solver, []
+                    )
+
+    def test_regressor_paths_handle_an_unpenalized_direction(self) -> None:
+        penalty = GroupLinf(0.1, groups=[[0, 1, 2]])
+        model = PenalizedRegressor(penalty=penalty)
+        with self.assertRaisesRegex(ValueError, "no finite"):
+            model.fit_regularization_path(self.x.tolist(), self.y)
+        opts = PathOptions(nlambda=2, lambda_start=2.0, lambda_min_ratio=0.5)
+        automatic = model.fit_regularization_path(self.x.tolist(), self.y, opts)
+        self.assertEqual(automatic.maximum_penalty, np.inf)
+        self.assertEqual(
+            automatic.penalties, (GroupLinf(0.2, groups=[[0, 1, 2]]), penalty)
+        )
+        path = model.fit_path(self.x, self.y, [penalty])
+        np.testing.assert_allclose(
+            path.predict(self.x)[:, 0], automatic.predict(self.x)[:, 1], atol=1e-5
+        )
+        self.assertEqual(
+            model.cross_validate_path(self.x, self.y, [penalty]).penalty, penalty
+        )
+        cv = model.cross_validate_regularization_path(self.x, self.y, opts)
+        self.assertEqual(len(cv.refit_path), 2)
+        self.assertFalse(hasattr(model, "coef_"))
 
     def test_invalid_structured_penalty_inputs(self) -> None:
         with self.assertRaisesRegex(ValueError, "feature indices must be nonnegative"):

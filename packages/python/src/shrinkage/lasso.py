@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -24,6 +25,8 @@ from ._common import (
 from ._common import (
     Termination as Termination,
 )
+from .cross_validation import CrossValidation, CrossValidationFit, _cv_options
+from .path import PathFit, PathOptions, _path_options
 
 __all__ = [
     "Lasso",
@@ -77,14 +80,73 @@ class Lasso:
         Nonfinite arithmetic from finite inputs raises ``FloatingPointError``.
         An exhausted budget returns a fit with termination ``"iteration_limit"``.
         """
-        native = _shrinkage._Lasso(
+        return LassoFit(self._native().fit(x, y, copy=copy))
+
+    def _native(self) -> _shrinkage._Lasso:
+        return _shrinkage._Lasso(
             self.lambda_,
             self.fit_intercept,
             self.normalization,
             stopping_spec(self.stopping),
             self.max_iterations,
         )
-        return LassoFit(native.fit(x, y, copy=copy))
+
+    def fit_path(
+        self, x: object, y: object, lambdas: Iterable[float], *, copy: bool = True
+    ) -> PathFit[LassoFit]:
+        """Fit explicit strengths in caller order with warm starts."""
+        return _lasso_path(self._native().path(x, y, lambdas=list(lambdas), copy=copy))
+
+    def fit_regularization_path(
+        self,
+        x: object,
+        y: object,
+        options: PathOptions | None = None,
+        *,
+        copy: bool = True,
+    ) -> PathFit[LassoFit]:
+        """Fit a decreasing path anchored at the zero-coefficient model."""
+        return _lasso_path(
+            self._native().path(x, y, options=_path_options(options), copy=copy)
+        )
+
+    def cross_validate_path(
+        self,
+        x: object,
+        y: object,
+        lambdas: Iterable[float],
+        *,
+        cv: CrossValidation | None = None,
+        copy: bool = True,
+    ) -> CrossValidationFit[LassoFit]:
+        """Score explicit strengths on training folds and refit on all rows."""
+        summary, folds, refit = self._native().cross_validate(
+            x, y, cv=_cv_options(cv), lambdas=list(lambdas), copy=copy
+        )
+        return CrossValidationFit(
+            summary, tuple(map(_lasso_path, folds)), _lasso_path(refit)
+        )
+
+    def cross_validate_regularization_path(
+        self,
+        x: object,
+        y: object,
+        options: PathOptions | None = None,
+        *,
+        cv: CrossValidation | None = None,
+        copy: bool = True,
+    ) -> CrossValidationFit[LassoFit]:
+        """Score strengths relative to each training-fold anchor and refit."""
+        summary, folds, refit = self._native().cross_validate(
+            x, y, cv=_cv_options(cv), options=_path_options(options), copy=copy
+        )
+        return CrossValidationFit(
+            summary, tuple(map(_lasso_path, folds)), _lasso_path(refit)
+        )
+
+
+def _lasso_path(native: _shrinkage._ModelPath) -> PathFit[LassoFit]:
+    return PathFit(native, lambda path: tuple(LassoFit(fit) for fit in path.lasso_fits))
 
 
 @dataclass(frozen=True, eq=False)

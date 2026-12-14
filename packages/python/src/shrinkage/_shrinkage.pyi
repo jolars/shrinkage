@@ -1,8 +1,8 @@
 from typing import Literal
 
 from .penalty import FitPenaltySpec as _FitPenaltySpec
-from .penalty import PenaltySpec as _PenaltySpec
 
+_PenaltyRecord = tuple[str, float, float, list[float] | None, list[list[int]] | None]
 _PolicySpec = tuple[str, int, bool]
 _PolicyRecord = tuple[Literal["auto", "disabled", "ever_active", "adaptive"], int, bool]
 _StepSpec = tuple[str, float | None, int]
@@ -32,6 +32,25 @@ class _Lasso:
         max_iterations: int,
     ) -> None: ...
     def fit(self, x: object, y: object, *, copy: bool = True) -> _LassoFit: ...
+    def path(
+        self,
+        x: object,
+        y: object,
+        *,
+        lambdas: list[float] | None = None,
+        options: _OptionsSpec | None = None,
+        copy: bool = True,
+    ) -> _ModelPath: ...
+    def cross_validate(
+        self,
+        x: object,
+        y: object,
+        *,
+        cv: _CVSpec,
+        lambdas: list[float] | None = None,
+        options: _OptionsSpec | None = None,
+        copy: bool = True,
+    ) -> tuple[_ModelCrossValidation, list[_ModelPath], _ModelPath]: ...
 
 class _LassoFit:
     @property
@@ -113,9 +132,9 @@ class _Solver:
         family: str,
         fit_intercept: bool,
         normalization_name: str,
-        penalty: _PenaltySpec,
+        penalty: _FitPenaltySpec,
         *,
-        penalties: list[_PenaltySpec] | None = None,
+        penalties: list[_FitPenaltySpec] | None = None,
         options: _OptionsSpec | None = None,
         copy: bool = True,
     ) -> _ModelPath: ...
@@ -126,10 +145,10 @@ class _Solver:
         family: str,
         fit_intercept: bool,
         normalization_name: str,
-        penalty: _PenaltySpec,
+        penalty: _FitPenaltySpec,
         *,
         cv: _CVSpec,
-        penalties: list[_PenaltySpec] | None = None,
+        penalties: list[_FitPenaltySpec] | None = None,
         options: _OptionsSpec | None = None,
         copy: bool = True,
     ) -> tuple[_ModelCrossValidation, list[_ModelPath], _ModelPath]: ...
@@ -158,13 +177,17 @@ class _ModelCrossValidation:
 
 class _ModelPath:
     @property
-    def solver(self) -> Literal["hybrid", "proximal_gradient"]: ...
+    def solver(
+        self,
+    ) -> Literal["hybrid", "proximal_gradient", "coordinate_descent"]: ...
     @property
     def npoints(self) -> int: ...
     @property
     def fits(self) -> list[_ModelFit]: ...
     @property
-    def penalties(self) -> list[_PenaltySpec]: ...
+    def lasso_fits(self) -> list[_LassoFit]: ...
+    @property
+    def penalties(self) -> list[_PenaltyRecord]: ...
     @property
     def family(self) -> Literal["gaussian", "binomial"]: ...
     @property

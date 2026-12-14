@@ -13,7 +13,7 @@ import numpy.typing as npt
 from . import _shrinkage
 from ._common import FloatArray
 from .path import FitT, PathFit
-from .penalty import ChainFusedLasso, ClusteredLasso, Slope
+from .penalty import ModelPenalty
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -86,6 +86,14 @@ class CrossValidation:
         )
 
 
+def _cv_options(cv: CrossValidation | None) -> OptionsSpec:
+    if cv is None:
+        cv = CrossValidation()
+    if not isinstance(cv, CrossValidation):
+        raise TypeError("cv must be CrossValidation")
+    return cv._spec()
+
+
 @dataclass(frozen=True, eq=False)
 class CrossValidationFit(Generic[FitT]):
     """Owned training-fold paths, held-out scores, and full-data refits.
@@ -155,7 +163,7 @@ class CrossValidationFit(Generic[FitT]):
         return self.refit_path.fits[self.selected_index]
 
     @property
-    def penalty(self) -> ClusteredLasso | ChainFusedLasso | Slope:
+    def penalty(self) -> ModelPenalty | float:
         """Complete penalty used by the selected full-data model."""
         return self.refit_path.penalties[self.selected_index]
 

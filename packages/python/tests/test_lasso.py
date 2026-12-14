@@ -11,7 +11,7 @@ from typing import Any, cast
 
 import numpy as np
 
-from shrinkage import Lasso, Normalization, StoppingCriterion
+from shrinkage import Lasso, LassoFit, Normalization, PathOptions, StoppingCriterion
 
 
 class LassoTests(unittest.TestCase):
@@ -29,6 +29,30 @@ class LassoTests(unittest.TestCase):
             ]
         )
         self.y = np.array([1.0, 2.3, 0.8, 3.9, 4.2, 2.7, 6.1, 5.4])
+
+    def test_lasso_paths_and_cross_validation(self) -> None:
+        model = Lasso(0.1)
+        lambdas = [0.3, 0.1, 0.1]
+        path = model.fit_path(self.x, self.y, lambdas)
+        np.testing.assert_array_equal(path.lambdas, lambdas)
+        self.assertEqual(path.penalties, tuple(lambdas))
+        self.assertEqual(path.solver, "coordinate_descent")
+        self.assertIsInstance(path.fits[0], LassoFit)
+        self.assertEqual(path.fits[-1].iterations, 0)
+        np.testing.assert_allclose(
+            path.predict(self.x)[:, 1],
+            model.fit(self.x, self.y).predict(self.x),
+            atol=1e-5,
+        )
+        opts = PathOptions(nlambda=3, lambda_min_ratio=0.1)
+        automatic = model.fit_regularization_path(self.x, self.y, opts)
+        self.assertEqual(len(automatic), 3)
+        np.testing.assert_allclose(automatic.fits[0].coefficients, 0, atol=1e-12)
+        explicit_cv = model.cross_validate_path(self.x, self.y, lambdas)
+        self.assertEqual(explicit_cv.penalty, lambdas[explicit_cv.selected_index])
+        np.testing.assert_array_equal(explicit_cv.refit_path.lambdas, lambdas)
+        automatic_cv = model.cross_validate_regularization_path(self.x, self.y, opts)
+        self.assertEqual(len(automatic_cv.refit_path), 3)
 
     def test_analytical_fit_and_prediction(self) -> None:
         x = np.array([[-1.0], [0.0], [1.0]])

@@ -115,8 +115,8 @@ neighboring coefficients to be equal, and `Slope`, which penalizes coefficients
 by their rank in magnitude. Both work with Gaussian and binomial models. See the
 [model guides](https://shrinkage.cc/modeling/) for choosing a penalty.
 
-For single Gaussian fits, `GraphFusedLasso` penalizes differences between pairs
-of coefficients, `HypergraphTotalVariation` penalizes the range within each
+For Gaussian models, `GraphFusedLasso` penalizes differences between pairs of
+coefficients, `HypergraphTotalVariation` penalizes the range within each
 hyperedge, and `GroupLinf` penalizes the largest coefficient magnitude in each
 group, including overlapping groups. Use either `HybridCoordinateDescent` or
 `ProximalGradient` with `Problem.fit_with`. Supply zero-based feature indices
@@ -125,8 +125,16 @@ and optional weights for edges, hyperedges, or groups. Use
 
 ## Regularization paths
 
-Fit a range of penalty strengths with `ClusteredLasso`, `ChainFusedLasso`, or
-`Slope` to explore how the coefficients change:
+Every Python penalty supports explicit and automatic paths for its supported
+losses. Use `Problem` with either `HybridCoordinateDescent` or
+`ProximalGradient`.
+
+  | Penalty                                                    | Path losses           |
+  | ---------------------------------------------------------- | --------------------- |
+  | `ClusteredLasso`, `ChainFusedLasso`, `Slope`               | Gaussian and binomial |
+  | `GraphFusedLasso`, `HypergraphTotalVariation`, `GroupLinf` | Gaussian              |
+
+Generate a decreasing path from a penalty and the fitted null model:
 
 ```python
 from shrinkage import PathOptions
@@ -140,7 +148,11 @@ print(path.coefficients)
 ```
 
 Paths reuse previous fits to reduce computation. Each row of `path.coefficients`
-corresponds to one fitted model.
+corresponds to one fitted model. Automatic structured paths scale the penalty
+strengths and keep the graph, hyperedges, or groups and their weights fixed.
+Supply `PathOptions(lambda_start=...)` when the null gradient has a component in
+an unpenalized direction and there is no finite strength for the all-zero
+solution.
 
 Use an explicit path when you already have a grid of L1 and fusion strengths.
 The same grid works with `Gaussian` or `Binomial` and with either
@@ -170,6 +182,13 @@ coefficients with the intercept optimized when fitted. Inspect each point's
 `screening_diagnostics` and `working_set_diagnostics` for the work performed
 under that penalty.
 
+For the dedicated Gaussian `Lasso` solver, call
+`Lasso(0.1).fit_path(X, y, [0.2, 0.1, 0.05])` or
+`Lasso(0.1).fit_regularization_path(X, y, PathOptions(nlambda=20))`. The fitted
+strengths are in `path.lambdas`, and `path.fits` gives one `LassoFit` per
+strength. `PenalizedRegressor` offers the same path method names for structured
+Gaussian models, with `fit_path` taking a sequence of complete penalties.
+
 ## Cross-validation
 
 Select a penalty strength from held-out scores and use the selected full-data
@@ -192,7 +211,10 @@ rules. Automatic paths share relative strengths across folds, with each fold
 estimating its own starting strength from its training rows. Use
 `cross_validate_path_with` for explicit candidates and supply them in order of
 preference for simpler fits. Each plotted candidate index corresponds to the
-complete penalty in `cv.refit_path.penalties`.
+complete penalty in `cv.refit_path.penalties`. On `Lasso` and
+`PenalizedRegressor`, call `cross_validate_path(X, y, candidates, cv=...)` or
+`cross_validate_regularization_path(X, y, options, cv=...)`. The returned
+`cv.fit` is the selected full-data fit.
 
 ## Training and prediction input
 
@@ -208,10 +230,9 @@ row of a CSR design. Index and pointer arrays must use aligned, native-endian
 `int32` or `int64` storage.
 
 `Lasso`, `PenalizedRegressor`, and `Problem` accept sparse designs for fitting
-and prediction. `Problem` also accepts them for explicit paths, automatic paths,
-and native cross-validation with the same loss, penalty, and solver combinations
-as dense designs. Preprocessing and fold selection preserve sparse storage.
-SciPy is only needed to supply SciPy inputs.
+and prediction. The same sparse formats work for explicit paths, automatic
+paths, and native cross-validation. Preprocessing and fold selection preserve
+sparse storage. SciPy is only needed to supply SciPy inputs.
 
 The native API copies input buffers into Rust-owned storage when fitting or
 predicting. Keep the buffers unchanged until the call returns. A CSC snapshot

@@ -228,5 +228,13 @@ class Slope:
         return ("slope", 0.0, 0.0, self.weights)
 
 
-PathPenalty = ClusteredLasso | ChainFusedLasso | Slope
-ModelPenalty = PathPenalty | GraphFusedLasso | GroupLinf | HypergraphTotalVariation
+ModelPenalty = (
+    ClusteredLasso
+    | ChainFusedLasso
+    | Slope
+    | GraphFusedLasso
+    | GroupLinf
+    | HypergraphTotalVariation
+)
+
+PathPenalty = ModelPenalty

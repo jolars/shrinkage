@@ -4,7 +4,7 @@ use super::*;
 use shrinkage::lazymatrix::MatrixShape;
 use shrinkage::{PathFit, PathOptions, PathTermination, PenaltyMaximum, RuntimeDesign};
 
-pub(super) type OptionsInput = (isize, Option<f64>, Option<f64>, bool, isize, f64, f64);
+pub(crate) type OptionsInput = (isize, Option<f64>, Option<f64>, bool, isize, f64, f64);
 type Predictions = (usize, Vec<Vec<f64>>);
 
 pub(super) enum Request<P = Penalty> {
@@ -12,33 +12,38 @@ pub(super) enum Request<P = Penalty> {
     Automatic(PathOptions),
 }
 
+pub(crate) fn path_options(
+    (count, ratio, start, early, minimum, change, explained): OptionsInput,
+) -> PyResult<PathOptions> {
+    let mut options = PathOptions::new()
+        .nlambda(positive("nlambda", count)?)
+        .early_stopping(early)
+        .min_points(positive("min_points", minimum)?)
+        .deviance_change_tolerance(change)
+        .deviance_ratio_tolerance(explained);
+    if let Some(ratio) = ratio {
+        options = options.lambda_min_ratio(ratio);
+    }
+    if let Some(start) = start {
+        options = options.lambda_start(start);
+    }
+    Ok(options)
+}
+
 impl Request {
     pub(super) fn parse(
-        penalties: Option<Vec<PenaltyInput>>,
+        penalties: Option<Vec<PenaltyInput<'_>>>,
         options: Option<OptionsInput>,
+        family: Family,
     ) -> PyResult<Self> {
         match (penalties, options) {
             (Some(points), None) => Ok(Self::Explicit(
                 points
                     .into_iter()
-                    .map(Penalty::parse)
+                    .map(|point| Penalty::parse(point, family))
                     .collect::<PyResult<_>>()?,
             )),
-            (None, Some((count, ratio, start, early, minimum, change, explained))) => {
-                let mut options = PathOptions::new()
-                    .nlambda(positive("nlambda", count)?)
-                    .early_stopping(early)
-                    .min_points(positive("min_points", minimum)?)
-                    .deviance_change_tolerance(change)
-                    .deviance_ratio_tolerance(explained);
-                if let Some(ratio) = ratio {
-                    options = options.lambda_min_ratio(ratio);
-                }
-                if let Some(start) = start {
-                    options = options.lambda_start(start);
-                }
-                Ok(Self::Automatic(options))
-            }
+            (None, Some(options)) => Ok(Self::Automatic(path_options(options)?)),
             _ => Err(PyValueError::new_err(
                 "supply exactly one of penalties or options",
             )),
@@ -61,7 +66,7 @@ impl Request {
 // Match the complete penalty type before solving so each path can reuse its
 // workspace. Both the ordinary path and CV use the same converters and records.
 macro_rules! with_penalty {
-    ($base:expr, $request:expr, $solve:ident) => {{
+    ($base:expr, $request:expr, $solve:ident, $nfeatures:expr) => {{
         let mismatch = || {
             DetachedError::from(
                 shrinkage::FitError::<std::convert::Infallible>::InvalidInput {
@@ -69,35 +74,66 @@ macro_rules! with_penalty {
                 },
             )
         };
+        let nfeatures = $nfeatures;
         macro_rules! dispatch {
             ($typed_base:expr, $candidate:pat => $typed:expr, $record:expr) => {{
                 let request = $request.map(|penalty| match penalty {
-                    $candidate => Ok($typed),
+                    $candidate => $typed,
                     _ => Err(mismatch()),
                 })?;
                 $solve!($typed_base, request, $record)
             }};
         }
+        // Keep caller topology as supplied, including omitted weights and
+        // member order, even if a numerical penalty canonicalizes its inputs.
+        let topologies: Vec<_> = match &$request {
+            Request::Explicit(points) => points.iter().filter_map(Penalty::topology).cloned().collect(),
+            Request::Automatic(_) => $base.topology().cloned().into_iter().collect(),
+        };
+        let explicit = matches!(&$request, Request::Explicit(_));
+        let record = |index: usize, name: &str, l1, fusion| {
+            let (members, weights) = topologies[if explicit { index } else { 0 }].clone();
+            (name.into(), l1, fusion, weights, Some(members))
+        };
         match $base {
             Penalty::Clustered(l1, fusion) => dispatch!(
                 ClusteredLasso::new(l1, fusion),
-                Penalty::Clustered(l1, fusion) => ClusteredLasso::new(l1, fusion),
-                |p: &ClusteredLasso| ("clustered_lasso".into(), p.l1(), p.fusion(), None)
+                Penalty::Clustered(l1, fusion) => Ok(ClusteredLasso::new(l1, fusion)),
+                |_, p: &ClusteredLasso| ("clustered_lasso".into(), p.l1(), p.fusion(), None, None)
             ),
             Penalty::Chain(l1, fusion, weights) => dispatch!(
                 chain(l1, fusion, weights),
-                Penalty::Chain(l1, fusion, weights) => chain(l1, fusion, weights),
-                |p: &ChainFusedLasso| (
+                Penalty::Chain(l1, fusion, weights) => Ok(chain(l1, fusion, weights)),
+                |_, p: &ChainFusedLasso| (
                     "chain_fused_lasso".into(),
                     p.l1(),
                     p.fusion(),
-                    p.weights().map(<[f64]>::to_vec)
+                    p.weights().map(<[f64]>::to_vec),
+                    None,
                 )
             ),
             Penalty::Slope(weights) => dispatch!(
                 Slope::new(weights),
-                Penalty::Slope(weights) => Slope::new(weights),
-                |p: &Slope| ("slope".into(), 0.0, 0.0, Some(p.weights().to_vec()))
+                Penalty::Slope(weights) => Ok(Slope::new(weights)),
+                |_, p: &Slope| ("slope".into(), 0.0, 0.0, Some(p.weights().to_vec()), None)
+            ),
+            Penalty::Graph(l1, fusion, topology) => dispatch!(
+                if explicit { GraphFusedLasso::new(nfeatures, 0.0, 0.0, vec![])? }
+                else { graph(nfeatures, l1, fusion, topology)? },
+                Penalty::Graph(l1, fusion, topology) => Ok(graph(nfeatures, l1, fusion, topology)?),
+                |i, p: &GraphFusedLasso| record(i, "graph_fused_lasso", p.l1(), p.fusion())
+            ),
+            Penalty::Hypergraph(l1, fusion, topology) => dispatch!(
+                if explicit { HypergraphTotalVariation::new(nfeatures, 0.0, 0.0, vec![])? }
+                else { hypergraph(nfeatures, l1, fusion, topology)? },
+                Penalty::Hypergraph(l1, fusion, topology) => Ok(hypergraph(nfeatures, l1, fusion, topology)?),
+                |i, p: &HypergraphTotalVariation| record(i, "hypergraph_total_variation", p.l1(), p.fusion())
+            ),
+            Penalty::Group(strength, topology) => dispatch!(
+                if explicit { GroupLinf::new(nfeatures, 0.0, vec![])? }
+                else { group_linf(nfeatures, strength, topology)? },
+                Penalty::Group(strength, topology) => Ok(group_linf(nfeatures, strength, topology)?),
+                |i, p: &GroupLinf| record(i, "group_linf", p.strength(), 0.0)
             ),
         }
     }};
@@ -119,6 +155,7 @@ pub(super) fn solve<M: ModelMatrix>(
     let solver_name = method.name();
     macro_rules! solve {
         ($base:expr, $request:expr, $record:expr) => {{
+            let base = $base;
             macro_rules! fit {
                 ($problem:expr, $solver:expr, $wrap:expr) => {{
                     let problem = $problem.normalize(normalization);
@@ -144,8 +181,8 @@ pub(super) fn solve<M: ModelMatrix>(
                     let datafit = $datafit.fit_intercept(fit_intercept);
                     match method {
                         Method::Hybrid(solver) => {
-                            fit!(Problem::new(matrix, datafit, $base), solver, |fit| {
-                                NativeFit::Hybrid(Box::new(fit))
+                            fit!(Problem::new(matrix, datafit, base), solver, |fit| {
+                                PointFit::model(NativeFit::Hybrid(Box::new(fit)), family)
                             })
                         }
                         Method::Proximal(settings) => fit!(
@@ -153,10 +190,10 @@ pub(super) fn solve<M: ModelMatrix>(
                                 Box::new(MatrixDesign::<_, Col<f64>>::new(matrix))
                                     as Box<dyn RuntimeDesign>,
                                 datafit,
-                                $base,
+                                base,
                             ),
                             settings.solver(),
-                            |fit| NativeFit::Proximal(Box::new(fit))
+                            |fit| PointFit::model(NativeFit::Proximal(Box::new(fit)), family)
                         ),
                     }
                 }};
@@ -167,19 +204,40 @@ pub(super) fn solve<M: ModelMatrix>(
             }
         }};
     }
-    with_penalty!(base, request, solve)
+    with_penalty!(base, request, solve, nfeatures)
 }
 
-pub(super) fn collect<F, P>(
+pub(crate) enum PointFit {
+    Model(PyModelFit),
+    Lasso(crate::lasso::PyLassoFit),
+}
+
+impl PointFit {
+    pub(super) fn model(fit: NativeFit, family: Family) -> Self {
+        Self::Model(PyModelFit {
+            fit: Arc::new(fit),
+            family,
+        })
+    }
+}
+
+pub(crate) fn collect<F, P>(
     path: PathFit<F, P>,
     family: Family,
     solver: &'static str,
     nfeatures: usize,
-    wrap: impl Fn(F) -> NativeFit,
-    record: impl Fn(&P) -> PenaltyInput,
+    wrap: impl Fn(F) -> PointFit,
+    record: impl Fn(usize, &P) -> PenaltyRecord,
 ) -> PyModelPath {
-    let penalties = path.penalties().iter().map(record).collect();
-    let lambdas = path.lambdas().map(<[f64]>::to_vec);
+    let penalties: Vec<_> = path
+        .penalties()
+        .iter()
+        .enumerate()
+        .map(|(i, point)| record(i, point))
+        .collect();
+    let lambdas = path.lambdas().map(<[f64]>::to_vec).or_else(|| {
+        (solver == "coordinate_descent").then(|| penalties.iter().map(|record| record.1).collect())
+    });
     let maximum_penalty = path.maximum_penalty().map(|maximum| match maximum {
         PenaltyMaximum::Finite(value) => value,
         PenaltyMaximum::Unbounded => f64::INFINITY,
@@ -193,15 +251,7 @@ pub(super) fn collect<F, P>(
     };
     let null_deviance = path.null_deviance();
     let deviances = path.deviances().map(<[f64]>::to_vec);
-    let fits = path
-        .into_parts()
-        .0
-        .into_iter()
-        .map(|fit| PyModelFit {
-            fit: Arc::new(wrap(fit)),
-            family,
-        })
-        .collect();
+    let fits = path.into_parts().0.into_iter().map(wrap).collect();
     PyModelPath {
         fits,
         penalties,
@@ -219,10 +269,9 @@ pub(super) fn collect<F, P>(
 
 #[pyclass(frozen, name = "_ModelPath", module = "shrinkage._shrinkage")]
 pub(crate) struct PyModelPath {
+    fits: Vec<PointFit>,
     #[pyo3(get)]
-    fits: Vec<PyModelFit>,
-    #[pyo3(get)]
-    penalties: Vec<PenaltyInput>,
+    penalties: Vec<PenaltyRecord>,
     family: Family,
     #[pyo3(get)]
     solver: &'static str,
@@ -253,12 +302,46 @@ impl PyModelPath {
         self.family.name()
     }
     #[getter]
+    fn fits(&self) -> PyResult<Vec<PyModelFit>> {
+        self.fits
+            .iter()
+            .map(|fit| match fit {
+                PointFit::Model(fit) => Ok(fit.clone()),
+                PointFit::Lasso(_) => Err(PyValueError::new_err("expected a compositional path")),
+            })
+            .collect()
+    }
+    #[getter]
+    fn lasso_fits(&self) -> PyResult<Vec<crate::lasso::PyLassoFit>> {
+        self.fits
+            .iter()
+            .map(|fit| match fit {
+                PointFit::Lasso(fit) => Ok(fit.clone()),
+                PointFit::Model(_) => {
+                    Err(PyValueError::new_err("expected a coordinate descent path"))
+                }
+            })
+            .collect()
+    }
+    #[getter]
     fn coefficients(&self) -> Vec<Vec<f64>> {
-        self.fits.iter().map(PyModelFit::coefficients).collect()
+        self.fits
+            .iter()
+            .map(|fit| match fit {
+                PointFit::Model(fit) => fit.coefficients(),
+                PointFit::Lasso(fit) => fit.coefficients(),
+            })
+            .collect()
     }
     #[getter]
     fn intercepts(&self) -> Vec<f64> {
-        self.fits.iter().map(PyModelFit::intercept).collect()
+        self.fits
+            .iter()
+            .map(|fit| match fit {
+                PointFit::Model(fit) => fit.intercept(),
+                PointFit::Lasso(fit) => fit.intercept(),
+            })
+            .collect()
     }
     #[pyo3(signature = (x, *, copy = true))]
     fn predict(&self, py: Python<'_>, x: &Bound<'_, PyAny>, copy: bool) -> PyResult<Predictions> {
@@ -275,12 +358,15 @@ impl PyModelPath {
                 let predictions = self
                     .fits
                     .iter()
-                    .map(|fit| match fit.fit.as_ref() {
-                        NativeFit::Hybrid(fit) => fit.predict(matrix),
-                        NativeFit::Proximal(fit) => fit.predict(matrix),
+                    .map(|fit| match fit {
+                        PointFit::Model(fit) => match fit.fit.as_ref() {
+                            NativeFit::Hybrid(fit) => fit.predict(matrix),
+                            NativeFit::Proximal(fit) => fit.predict(matrix),
+                        }
+                        .map_err(fit_error),
+                        PointFit::Lasso(fit) => fit.fit.predict(matrix).map_err(fit_error),
                     })
-                    .collect::<Result<Vec<_>, _>>()
-                    .map_err(fit_error)?;
+                    .collect::<PyResult<_>>()?;
                 Ok((matrix.nrows(), predictions))
             })
         })

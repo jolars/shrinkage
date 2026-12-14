@@ -206,20 +206,34 @@ class SparseTests(unittest.TestCase):
                     with self.subTest(
                         design=sparse.shape, penalty=penalty, solver=type(solver)
                     ):
-                        expected = Problem(dense, Gaussian(y), penalty).fit_with(solver)
+                        dense_problem = Problem(dense, Gaussian(y), penalty)
+                        expected = dense_problem.fit_with(solver)
+                        options = PathOptions(
+                            nlambda=2, lambda_start=2.0, lambda_min_ratio=0.5
+                        )
+                        dense_path = dense_problem.fit_regularization_path_with(
+                            solver, options
+                        )
                         with patch.object(
                             csc_array, "toarray", side_effect=AssertionError
                         ):
-                            result = Problem(sparse, Gaussian(y), penalty).fit_with(
-                                solver
-                            )
+                            sparse_problem = Problem(sparse, Gaussian(y), penalty)
+                            result = sparse_problem.fit_with(solver)
                             predicted = result.predict(sparse)
+                            path = sparse_problem.fit_regularization_path_with(
+                                solver, options
+                            )
+                            predicted_path = path.predict(sparse)
                         self.assertEqual(result.termination, "converged")
                         self.assertAlmostEqual(
                             result.objective, expected.objective, places=7
                         )
                         np.testing.assert_allclose(
                             predicted, expected.predict(dense), atol=2e-5
+                        )
+                        self.assertEqual(path.penalties, dense_path.penalties)
+                        np.testing.assert_allclose(
+                            predicted_path, dense_path.predict(dense), atol=2e-5
                         )
 
     def test_explicit_paths_cv_and_lasso_use_sparse_data(self) -> None:
@@ -233,6 +247,17 @@ class SparseTests(unittest.TestCase):
         lasso = Lasso(0.1)
         np.testing.assert_allclose(
             lasso.fit(sparse, y).predict(sparse), lasso.fit(x, y).predict(x)
+        )
+
+        strengths = [0.2, 0.1]
+        lasso_path = lasso.fit_path(sparse, y, strengths)
+        np.testing.assert_allclose(
+            lasso_path.predict(sparse), lasso.fit_path(x, y, strengths).predict(x)
+        )
+        lasso_cv = CrossValidation(n_folds=3, seed=3)
+        np.testing.assert_allclose(
+            lasso.cross_validate_path(sparse, y, strengths, cv=lasso_cv).fold_scores,
+            lasso.cross_validate_path(x, y, strengths, cv=lasso_cv).fold_scores,
         )
 
         penalties = (ClusteredLasso(0.2, 0.1), ClusteredLasso(0.1, 0.05))

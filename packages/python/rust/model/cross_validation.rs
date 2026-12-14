@@ -1,13 +1,13 @@
 //! Delegate path validation and selection to the typed Rust API.
 
 use super::*;
-use path::Request;
+use path::{PointFit, Request};
 use shrinkage::cross_validation::RowSubset;
 use shrinkage::{
     CrossValidation, CrossValidationFit, FoldAssignments, SelectionRule, ValidationMetric,
 };
 
-pub(super) type OptionsInput = (
+pub(crate) type OptionsInput = (
     Option<Vec<isize>>,
     Option<isize>,
     u64,
@@ -25,14 +25,14 @@ enum Folds {
     },
 }
 
-pub(super) struct Options {
+pub(crate) struct Options {
     folds: Folds,
     metric: Option<ValidationMetric>,
     rule: SelectionRule,
 }
 
 impl Options {
-    pub(super) fn parse(
+    pub(crate) fn parse(
         (fold_ids, count, seed, stratified, metric, rule): OptionsInput,
         family: Family,
     ) -> PyResult<Self> {
@@ -88,7 +88,7 @@ impl Options {
         })
     }
 
-    pub(super) fn build(self, response: &[f64]) -> Result<CrossValidation, DetachedError> {
+    pub(crate) fn build(self, response: &[f64]) -> Result<CrossValidation, DetachedError> {
         let folds = match self.folds {
             Folds::Assigned(ids) => FoldAssignments::new(ids),
             Folds::Generated {
@@ -141,7 +141,7 @@ pub(crate) struct PyModelCrossValidation {
     selected_index: usize,
 }
 
-pub(super) type Output = (PyModelCrossValidation, Vec<PyModelPath>, PyModelPath);
+pub(crate) type Output = (PyModelCrossValidation, Vec<PyModelPath>, PyModelPath);
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn solve<M>(
@@ -162,9 +162,10 @@ where
     let solver_name = method.name();
     macro_rules! solve {
         ($base:expr, $request:expr, $record:expr) => {{
+            let base = $base;
             macro_rules! validate {
                 ($datafit:expr, $solver:expr, $wrap:expr) => {{
-                    let problem = Problem::new(matrix, $datafit, $base).normalize(normalization);
+                    let problem = Problem::new(matrix, $datafit, base).normalize(normalization);
                     let result = match $request {
                         Request::Explicit(points) => {
                             problem.cross_validate_path_with(&$solver, points, cv)
@@ -189,11 +190,13 @@ where
                     let datafit = $datafit.fit_intercept(fit_intercept);
                     match method {
                         Method::Hybrid(solver) => {
-                            validate!(datafit, solver, |fit| { NativeFit::Hybrid(Box::new(fit)) })
+                            validate!(datafit, solver, |fit| {
+                                PointFit::model(NativeFit::Hybrid(Box::new(fit)), family)
+                            })
                         }
                         Method::Proximal(settings) => {
                             validate!(datafit, settings.solver::<Col<f64>>(), |fit| {
-                                NativeFit::Proximal(Box::new(fit))
+                                PointFit::model(NativeFit::Proximal(Box::new(fit)), family)
                             })
                         }
                     }
@@ -205,16 +208,16 @@ where
             }
         }};
     }
-    path::with_penalty!(base, request, solve)
+    path::with_penalty!(base, request, solve, matrix.ncols())
 }
 
-fn collect<F: Clone, P: Clone>(
+pub(crate) fn collect<F: Clone, P: Clone>(
     result: CrossValidationFit<F, P>,
     family: Family,
     solver: &'static str,
     nfeatures: usize,
-    wrap: impl Fn(F) -> NativeFit,
-    record: impl Fn(&P) -> PenaltyInput,
+    wrap: impl Fn(F) -> PointFit,
+    record: impl Fn(usize, &P) -> PenaltyRecord,
 ) -> Output {
     let wrap_path = |path: &shrinkage::PathFit<F, P>| {
         path::collect(path.clone(), family, solver, nfeatures, &wrap, &record)

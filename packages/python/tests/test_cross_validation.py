@@ -11,6 +11,8 @@ from test_paths import penalty_from_record
 
 from shrinkage import (
     Binomial,
+    ChainFusedLasso,
+    ClusteredLasso,
     CrossValidation,
     CrossValidationFit,
     Gaussian,
@@ -163,6 +165,7 @@ class CrossValidationTests(unittest.TestCase):
         for penalty, record in zip(
             cv.refit_path.penalties, expected["refit_penalties"], strict=True
         ):
+            assert isinstance(penalty, ClusteredLasso | ChainFusedLasso | Slope)
             name, l1, fusion, weights = penalty._spec()
             expected_name, expected_l1, expected_fusion, expected_weights = (
                 penalty_from_record(record)._spec()

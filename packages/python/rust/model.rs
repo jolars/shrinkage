@@ -1,7 +1,7 @@
 //! Coarse dispatch into typed hybrid and runtime proximal fitting.
 
-mod cross_validation;
-mod path;
+pub(crate) mod cross_validation;
+pub(crate) mod path;
 
 pub(crate) use cross_validation::PyModelCrossValidation;
 pub(crate) use path::PyModelPath;
@@ -24,9 +24,9 @@ use crate::common::{
 };
 use crate::input::{Design, Inputs, with_matrix};
 
-type PenaltyInput = (String, f64, f64, Option<Vec<f64>>);
-type FitPenaltyInput<'py> = (String, f64, f64, Bound<'py, PyAny>);
-type WeightedSets = Vec<(Vec<usize>, f64)>;
+type PenaltyInput<'py> = (String, f64, f64, Bound<'py, PyAny>);
+pub(crate) type PenaltyRecord = (String, f64, f64, Option<Vec<f64>>, Option<Vec<Vec<usize>>>);
+type Topology = (Vec<Vec<usize>>, Option<Vec<f64>>);
 type PolicyInput = (String, isize, bool);
 type StepInput = (String, Option<f64>, isize);
 type PolicyRecord = (&'static str, usize, bool);
@@ -46,7 +46,7 @@ type WorkingRecord = (
 );
 
 #[derive(Clone, Copy)]
-enum Family {
+pub(crate) enum Family {
     Gaussian,
     Binomial,
 }
@@ -72,69 +72,103 @@ enum Penalty {
     Clustered(f64, f64),
     Chain(f64, f64, Option<Vec<f64>>),
     Slope(Vec<f64>),
+    Graph(f64, f64, Topology),
+    Hypergraph(f64, f64, Topology),
+    Group(f64, Topology),
 }
 
 impl Penalty {
-    fn parse((name, l1, fusion, weights): PenaltyInput) -> PyResult<Self> {
-        match name.as_str() {
-            "clustered_lasso" if weights.is_none() => Ok(Self::Clustered(l1, fusion)),
-            "chain_fused_lasso" => Ok(Self::Chain(l1, fusion, weights)),
-            "slope" => weights
-                .map(Self::Slope)
-                .ok_or_else(|| PyValueError::new_err("Slope requires explicit rank weights")),
-            _ => Err(PyValueError::new_err(
-                "penalty must be clustered_lasso, chain_fused_lasso, or slope",
-            )),
-        }
-    }
-}
-
-enum FitPenalty {
-    Path(Penalty),
-    Graph(f64, f64, Vec<(usize, usize, f64)>),
-    Hypergraph(f64, f64, WeightedSets),
-    Group(f64, WeightedSets),
-}
-
-impl FitPenalty {
-    fn parse((name, l1, fusion, payload): FitPenaltyInput<'_>, family: Family) -> PyResult<Self> {
-        let penalty = match name.as_str() {
-            "graph_fused_lasso" => Self::Graph(
-                l1,
-                fusion,
-                weighted_topology::<(usize, usize)>(payload.extract()?)?
-                    .map(|((i, j), weight)| (i, j, weight))
-                    .collect(),
-            ),
-            "hypergraph_total_variation" => {
-                Self::Hypergraph(l1, fusion, weighted_topology(payload.extract()?)?.collect())
+    fn parse((name, l1, fusion, payload): PenaltyInput<'_>, family: Family) -> PyResult<Self> {
+        let topology = match name.as_str() {
+            "clustered_lasso" if payload.is_none() => return Ok(Self::Clustered(l1, fusion)),
+            "chain_fused_lasso" => return Ok(Self::Chain(l1, fusion, payload.extract()?)),
+            "slope" => return Ok(Self::Slope(payload.extract()?)),
+            "graph_fused_lasso" | "hypergraph_total_variation" | "group_linf" => {
+                payload.extract()?
             }
-            "group_linf" => Self::Group(l1, weighted_topology(payload.extract()?)?.collect()),
-            _ => return Penalty::parse((name, l1, fusion, payload.extract()?)).map(Self::Path),
+            _ => return Err(PyValueError::new_err("unknown model penalty")),
         };
         if matches!(family, Family::Binomial) {
             return Err(PyValueError::new_err(format!(
                 "the {name} penalty requires a Gaussian datafit"
             )));
         }
-        Ok(penalty)
+        Ok(match name.as_str() {
+            "graph_fused_lasso" => Self::Graph(l1, fusion, topology),
+            "hypergraph_total_variation" => Self::Hypergraph(l1, fusion, topology),
+            _ => Self::Group(l1, topology),
+        })
+    }
+
+    fn topology(&self) -> Option<&Topology> {
+        match self {
+            Self::Graph(_, _, topology)
+            | Self::Hypergraph(_, _, topology)
+            | Self::Group(_, topology) => Some(topology),
+            _ => None,
+        }
     }
 }
 
-fn weighted_topology<T>(
-    (elements, weights): (Vec<T>, Option<Vec<f64>>),
-) -> PyResult<impl Iterator<Item = (T, f64)>> {
+fn invalid_topology(message: &str) -> shrinkage::FitError {
+    shrinkage::FitError::InvalidInput {
+        message: message.into(),
+    }
+}
+
+fn weighted_topology(
+    (members, weights): Topology,
+) -> Result<impl Iterator<Item = (Vec<usize>, f64)>, shrinkage::FitError> {
     if weights
         .as_ref()
-        .is_some_and(|weights| weights.len() != elements.len())
+        .is_some_and(|weights| weights.len() != members.len())
     {
-        return Err(PyValueError::new_err(
+        return Err(invalid_topology(
             "weights must contain one value per edge, hyperedge, or group",
         ));
     }
-    Ok(elements
+    Ok(members
         .into_iter()
         .zip(weights.into_iter().flatten().chain(std::iter::repeat(1.0))))
+}
+
+fn graph(
+    nfeatures: usize,
+    l1: f64,
+    fusion: f64,
+    topology: Topology,
+) -> Result<GraphFusedLasso, shrinkage::FitError> {
+    let edges = weighted_topology(topology)?
+        .map(|(edge, weight)| {
+            let [i, j] = edge.as_slice() else {
+                return Err(invalid_topology("graph edges must contain two endpoints"));
+            };
+            Ok((*i, *j, weight))
+        })
+        .collect::<Result<_, _>>()?;
+    GraphFusedLasso::new(nfeatures, l1, fusion, edges)
+}
+
+fn hypergraph(
+    nfeatures: usize,
+    l1: f64,
+    fusion: f64,
+    topology: Topology,
+) -> Result<HypergraphTotalVariation, shrinkage::FitError> {
+    HypergraphTotalVariation::new(
+        nfeatures,
+        l1,
+        fusion,
+        weighted_topology(topology)?.collect(),
+    )
+}
+
+fn group_linf(
+    nfeatures: usize,
+    strength: f64,
+    topology: Topology,
+) -> Result<GroupLinf, shrinkage::FitError> {
+    GroupLinf::new(nfeatures, strength, weighted_topology(topology)?.collect())
 }
 
 fn chain(l1: f64, fusion: f64, weights: Option<Vec<f64>>) -> ChainFusedLasso {
@@ -270,7 +304,7 @@ impl Method {
         family: Family,
         fit_intercept: bool,
         normalization: Normalization,
-        penalty: FitPenalty,
+        penalty: Penalty,
     ) -> Result<NativeFit, DetachedError> {
         let nfeatures = matrix.ncols();
         let gaussian = Gaussian::new(response).fit_intercept(fit_intercept);
@@ -302,23 +336,17 @@ impl Method {
             };
         }
         match penalty {
-            FitPenalty::Path(penalty) => match penalty {
-                Penalty::Clustered(l1, fusion) => solve_either!(ClusteredLasso::new(l1, fusion)),
-                Penalty::Chain(l1, fusion, weights) => solve_either!(chain(l1, fusion, weights)),
-                Penalty::Slope(weights) => solve_either!(Slope::new(weights)),
-            },
-            FitPenalty::Graph(l1, fusion, edges) => {
-                solve!(
-                    gaussian,
-                    GraphFusedLasso::new(nfeatures, l1, fusion, edges)?
-                )
+            Penalty::Clustered(l1, fusion) => solve_either!(ClusteredLasso::new(l1, fusion)),
+            Penalty::Chain(l1, fusion, weights) => solve_either!(chain(l1, fusion, weights)),
+            Penalty::Slope(weights) => solve_either!(Slope::new(weights)),
+            Penalty::Graph(l1, fusion, topology) => {
+                solve!(gaussian, graph(nfeatures, l1, fusion, topology)?)
             }
-            FitPenalty::Hypergraph(l1, fusion, hyperedges) => solve!(
-                gaussian,
-                HypergraphTotalVariation::new(nfeatures, l1, fusion, hyperedges)?
-            ),
-            FitPenalty::Group(strength, groups) => {
-                solve!(gaussian, GroupLinf::new(nfeatures, strength, groups)?)
+            Penalty::Hypergraph(l1, fusion, topology) => {
+                solve!(gaussian, hypergraph(nfeatures, l1, fusion, topology)?)
+            }
+            Penalty::Group(strength, topology) => {
+                solve!(gaussian, group_linf(nfeatures, strength, topology)?)
             }
         }
     }
@@ -394,12 +422,12 @@ impl PySolver {
         family: &str,
         fit_intercept: bool,
         normalization_name: &str,
-        penalty: FitPenaltyInput<'_>,
+        penalty: PenaltyInput<'_>,
         copy: bool,
     ) -> PyResult<PyModelFit> {
         let family = Family::parse(family)?;
         let normalization = normalization(normalization_name)?;
-        let penalty = FitPenalty::parse(penalty, family)?;
+        let penalty = Penalty::parse(penalty, family)?;
         let method = self.method.clone();
         let data = Inputs::from_python(x, y, copy)?;
         // Penalties and runtime oracles are created only after detaching. Neither
@@ -432,15 +460,15 @@ impl PySolver {
         family: &str,
         fit_intercept: bool,
         normalization_name: &str,
-        penalty: PenaltyInput,
-        penalties: Option<Vec<PenaltyInput>>,
+        penalty: PenaltyInput<'_>,
+        penalties: Option<Vec<PenaltyInput<'_>>>,
         options: Option<path::OptionsInput>,
         copy: bool,
     ) -> PyResult<PyModelPath> {
         let family = Family::parse(family)?;
         let normalization = normalization(normalization_name)?;
-        let penalty = Penalty::parse(penalty)?;
-        let request = path::Request::parse(penalties, options)?;
+        let penalty = Penalty::parse(penalty, family)?;
+        let request = path::Request::parse(penalties, options, family)?;
         let method = self.method.clone();
         let data = Inputs::from_python(x, y, copy)?;
         py.detach(move || {
@@ -468,16 +496,16 @@ impl PySolver {
         family: &str,
         fit_intercept: bool,
         normalization_name: &str,
-        penalty: PenaltyInput,
+        penalty: PenaltyInput<'_>,
         cv: cross_validation::OptionsInput,
-        penalties: Option<Vec<PenaltyInput>>,
+        penalties: Option<Vec<PenaltyInput<'_>>>,
         options: Option<path::OptionsInput>,
         copy: bool,
     ) -> PyResult<cross_validation::Output> {
         let family = Family::parse(family)?;
         let normalization = normalization(normalization_name)?;
-        let penalty = Penalty::parse(penalty)?;
-        let request = path::Request::parse(penalties, options)?;
+        let penalty = Penalty::parse(penalty, family)?;
+        let request = path::Request::parse(penalties, options, family)?;
         let cv = cross_validation::Options::parse(cv, family)?;
         let method = self.method.clone();
         let data = Inputs::from_python(x, y, copy)?;

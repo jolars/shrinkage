@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import fields, replace
 from typing import Self
 
@@ -9,7 +10,10 @@ import numpy as np
 
 from . import _shrinkage
 from ._common import FloatArray, Normalization
+from .cross_validation import CrossValidation, CrossValidationFit
 from .datafit import Gaussian
+from .fit import HybridFit, ProximalFit
+from .path import PathFit, PathOptions
 from .penalty import ModelPenalty
 from .problem import Problem
 from .solver import HybridCoordinateDescent, ProximalGradient
@@ -127,8 +131,7 @@ class PenalizedRegressor:
             setattr(self, name, value)
         return self
 
-    def fit(self, X: object, y: object) -> Self:
-        """Fit on dense or sparse features and a one-dimensional numeric response."""
+    def _problem(self, X: object, y: object) -> tuple[Problem, _Solver]:
         if y is None:
             raise ValueError(
                 "PenalizedRegressor requires y to be passed, but the target y is None"
@@ -147,6 +150,11 @@ class PenalizedRegressor:
             self.penalty,
             normalization=self.normalization,
         )
+        return problem, solver
+
+    def fit(self, X: object, y: object) -> Self:
+        """Fit on dense or sparse features and a one-dimensional numeric response."""
+        problem, solver = self._problem(X, y)
         result = problem.fit_with(solver)
         coefficients = result.coefficients
         if coefficients.size == 0:
@@ -158,6 +166,44 @@ class PenalizedRegressor:
         self.objective_ = result.objective
         self.termination_ = result.termination
         return self
+
+    def fit_path(
+        self, X: object, y: object, penalties: Iterable[ModelPenalty]
+    ) -> PathFit[HybridFit] | PathFit[ProximalFit]:
+        """Fit explicit penalties in caller order and return the owned path."""
+        problem, solver = self._problem(X, y)
+        return problem.fit_path_with(solver, penalties)
+
+    def fit_regularization_path(
+        self, X: object, y: object, options: PathOptions | None = None
+    ) -> PathFit[HybridFit] | PathFit[ProximalFit]:
+        """Fit an automatic path for the configured penalty."""
+        problem, solver = self._problem(X, y)
+        return problem.fit_regularization_path_with(solver, options)
+
+    def cross_validate_path(
+        self,
+        X: object,
+        y: object,
+        penalties: Iterable[ModelPenalty],
+        *,
+        cv: CrossValidation | None = None,
+    ) -> CrossValidationFit[HybridFit] | CrossValidationFit[ProximalFit]:
+        """Score explicit penalties and refit the path on all rows."""
+        problem, solver = self._problem(X, y)
+        return problem.cross_validate_path_with(solver, penalties, cv=cv)
+
+    def cross_validate_regularization_path(
+        self,
+        X: object,
+        y: object,
+        options: PathOptions | None = None,
+        *,
+        cv: CrossValidation | None = None,
+    ) -> CrossValidationFit[HybridFit] | CrossValidationFit[ProximalFit]:
+        """Score automatic candidates at fractions of each training-fold anchor."""
+        problem, solver = self._problem(X, y)
+        return problem.cross_validate_regularization_path_with(solver, options, cv=cv)
 
     def predict(self, X: object) -> FloatArray:
         """Predict response means on the original input scale."""

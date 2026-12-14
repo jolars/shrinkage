@@ -7,27 +7,19 @@ from dataclasses import dataclass, field
 from typing import overload
 
 from ._common import Family, Normalization
-from .cross_validation import CrossValidation, CrossValidationFit
+from .cross_validation import CrossValidation, CrossValidationFit, _cv_options
 from .datafit import Binomial, Gaussian
 from .fit import HybridFit, ProximalFit
-from .path import OptionsSpec, PathFit, PathOptions
-from .penalty import ModelPenalty, PathPenalty, PenaltySpec
+from .path import OptionsSpec, PathFit, PathOptions, _model_path, _path_options
+from .penalty import FitPenaltySpec, ModelPenalty
 from .solver import HybridCoordinateDescent, ProximalGradient
 
 __all__ = ["Problem"]
 
 
-def _path_options(options: PathOptions | None) -> OptionsSpec:
-    if options is None:
-        options = PathOptions()
-    if not isinstance(options, PathOptions):
-        raise TypeError("options must be PathOptions")
-    return options._spec()
-
-
 def _path_penalties(
-    base: PathPenalty, penalties: Iterable[PathPenalty]
-) -> list[PenaltySpec]:
+    base: ModelPenalty, penalties: Iterable[ModelPenalty]
+) -> list[FitPenaltySpec]:
     points = tuple(penalties)
     if any(type(point) is not type(base) for point in points):
         raise TypeError("path penalties must have the same type as the problem penalty")
@@ -45,8 +37,8 @@ class Problem:
     intercepts, and predictions use the original input scale.
 
     ``GraphFusedLasso``, ``HypergraphTotalVariation``, and ``GroupLinf``
-    support single Gaussian fits. ``ClusteredLasso``, ``ChainFusedLasso``,
-    and ``Slope`` also support binomial fits, paths, and cross-validation.
+    support Gaussian fits, paths, and cross-validation. ``ClusteredLasso``,
+    ``ChainFusedLasso``, and ``Slope`` also support binomial data.
     """
 
     x: object = field(repr=False)
@@ -67,14 +59,6 @@ class Problem:
                 "solver must be HybridCoordinateDescent or ProximalGradient"
             )
         return "gaussian" if isinstance(self.datafit, Gaussian) else "binomial"
-
-    def _path_penalty(self) -> PathPenalty:
-        if not isinstance(self.penalty, PathPenalty):
-            raise ValueError(
-                f"{type(self.penalty).__name__} supports single Gaussian fits "
-                "via fit_with"
-            )
-        return self.penalty
 
     @overload
     def fit_with(
@@ -118,7 +102,7 @@ class Problem:
     def fit_path_with(
         self,
         solver: HybridCoordinateDescent,
-        penalties: Iterable[PathPenalty],
+        penalties: Iterable[ModelPenalty],
         *,
         copy: bool = True,
     ) -> PathFit[HybridFit]: ...
@@ -127,7 +111,7 @@ class Problem:
     def fit_path_with(
         self,
         solver: ProximalGradient,
-        penalties: Iterable[PathPenalty],
+        penalties: Iterable[ModelPenalty],
         *,
         copy: bool = True,
     ) -> PathFit[ProximalFit]: ...
@@ -135,7 +119,7 @@ class Problem:
     def fit_path_with(
         self,
         solver: HybridCoordinateDescent | ProximalGradient,
-        penalties: Iterable[PathPenalty],
+        penalties: Iterable[ModelPenalty],
         *,
         copy: bool = True,
     ) -> PathFit[HybridFit] | PathFit[ProximalFit]:
@@ -150,7 +134,7 @@ class Problem:
         returning a partial path. Input and GIL rules match fit.
         """
         family = self._validate(solver)
-        base = self._path_penalty()
+        base = self.penalty
         native = solver._native().path(
             self.x,
             self.datafit.y,
@@ -162,9 +146,9 @@ class Problem:
             copy=copy,
         )
         return (
-            PathFit(native, HybridFit)
+            _model_path(native, HybridFit)
             if isinstance(solver, HybridCoordinateDescent)
-            else PathFit(native, ProximalFit)
+            else _model_path(native, ProximalFit)
         )
 
     @overload
@@ -194,9 +178,10 @@ class Problem:
     ) -> PathFit[HybridFit] | PathFit[ProximalFit]:
         """Generate and warm-fit a decreasing sequence from Rust's null model.
 
-        Scalar strengths multiply both clustered or chain strengths, or all
-        SLOPE rank weights. Chain edge weights stay fixed. Paths with no finite
-        zero threshold require an explicit ``lambda_start``. Free-intercept
+        Scalar strengths multiply the base L1 and fusion strengths, the
+        group multiplier, or all SLOPE rank weights. Topology weights stay fixed.
+        Paths with no finite zero threshold require an explicit ``lambda_start``.
+        Free-intercept
         binomial paths reject all-zero or all-one responses because their
         null optimum is not finite. Inputs are copied once for the whole path.
         """
@@ -208,21 +193,21 @@ class Problem:
             family,
             self.datafit.fit_intercept,
             self.normalization,
-            self._path_penalty()._spec(),
+            self.penalty._spec(),
             options=path_options,
             copy=copy,
         )
         return (
-            PathFit(native, HybridFit)
+            _model_path(native, HybridFit)
             if isinstance(solver, HybridCoordinateDescent)
-            else PathFit(native, ProximalFit)
+            else _model_path(native, ProximalFit)
         )
 
     @overload
     def cross_validate_path_with(
         self,
         solver: HybridCoordinateDescent,
-        penalties: Iterable[PathPenalty],
+        penalties: Iterable[ModelPenalty],
         *,
         cv: CrossValidation | None = None,
         copy: bool = True,
@@ -232,7 +217,7 @@ class Problem:
     def cross_validate_path_with(
         self,
         solver: ProximalGradient,
-        penalties: Iterable[PathPenalty],
+        penalties: Iterable[ModelPenalty],
         *,
         cv: CrossValidation | None = None,
         copy: bool = True,
@@ -241,7 +226,7 @@ class Problem:
     def cross_validate_path_with(
         self,
         solver: HybridCoordinateDescent | ProximalGradient,
-        penalties: Iterable[PathPenalty],
+        penalties: Iterable[ModelPenalty],
         *,
         cv: CrossValidation | None = None,
         copy: bool = True,
@@ -300,15 +285,11 @@ class Problem:
         cv: CrossValidation | None,
         *,
         copy: bool,
-        penalties: Iterable[PathPenalty] | None = None,
+        penalties: Iterable[ModelPenalty] | None = None,
         options: OptionsSpec | None = None,
     ) -> CrossValidationFit[HybridFit] | CrossValidationFit[ProximalFit]:
         family = self._validate(solver)
-        base = self._path_penalty()
-        if cv is None:
-            cv = CrossValidation()
-        if not isinstance(cv, CrossValidation):
-            raise TypeError("cv must be CrossValidation")
+        base = self.penalty
         native, folds, refit = solver._native().cross_validate(
             self.x,
             self.datafit.y,
@@ -316,7 +297,7 @@ class Problem:
             self.datafit.fit_intercept,
             self.normalization,
             base._spec(),
-            cv=cv._spec(),
+            cv=_cv_options(cv),
             penalties=None if penalties is None else _path_penalties(base, penalties),
             options=options,
             copy=copy,
@@ -324,11 +305,11 @@ class Problem:
         if isinstance(solver, HybridCoordinateDescent):
             return CrossValidationFit(
                 native,
-                tuple(PathFit(path, HybridFit) for path in folds),
-                PathFit(refit, HybridFit),
+                tuple(_model_path(path, HybridFit) for path in folds),
+                _model_path(refit, HybridFit),
             )
         return CrossValidationFit(
             native,
-            tuple(PathFit(path, ProximalFit) for path in folds),
-            PathFit(refit, ProximalFit),
+            tuple(_model_path(path, ProximalFit) for path in folds),
+            _model_path(refit, ProximalFit),
         )

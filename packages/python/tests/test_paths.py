@@ -333,7 +333,7 @@ class PathTests(unittest.TestCase):
                                 actual.weights, strength * np.asarray(penalty.weights)
                             )
                         else:
-                            assert not isinstance(actual, Slope)
+                            assert isinstance(actual, ClusteredLasso | ChainFusedLasso)
                             self.assertAlmostEqual(actual.l1, strength * penalty.l1)
                             self.assertAlmostEqual(
                                 actual.fusion, strength * penalty.fusion
