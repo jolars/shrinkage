@@ -1,6 +1,6 @@
 //! Gaussian lasso calls over owned input, detached from the Python interpreter.
 
-use std::sync::Arc;
+use std::{num::NonZeroUsize, sync::Arc};
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -43,17 +43,20 @@ fn penalty(_: usize, penalty: &L1) -> PenaltyRecord {
 #[pyclass(frozen, name = "_Lasso", module = "shrinkage._shrinkage")]
 pub(crate) struct PyLasso {
     model: Lasso,
+    n_threads: Option<NonZeroUsize>,
 }
 
 #[pymethods]
 impl PyLasso {
     #[new]
+    #[pyo3(signature = (lambda_, fit_intercept, normalization, stopping, max_iterations, *, n_threads = None))]
     fn new(
         lambda_: f64,
         fit_intercept: bool,
         normalization: &str,
         stopping: Option<(String, f64, f64)>,
         max_iterations: isize,
+        n_threads: Option<isize>,
     ) -> PyResult<Self> {
         let normalization = normalization_name(normalization)?;
         let max_iterations = positive("max_iterations", max_iterations)?;
@@ -64,7 +67,10 @@ impl PyLasso {
         if let Some(stopping) = stopping {
             model = model.terminate_on(parse_stopping(stopping)?);
         }
-        Ok(Self { model })
+        Ok(Self {
+            model,
+            n_threads: common::thread_budget(n_threads)?,
+        })
     }
 
     #[pyo3(signature = (x, y, *, copy = true))]
@@ -78,12 +84,13 @@ impl PyLasso {
         let data = Inputs::from_python(x, y, copy)?;
         // All buffer exports have ended, and the closure reads only Rust-owned data.
         let fit = py.detach(|| {
-            data.design.with_execution(None, |execution| {
-                with_matrix!(&data.design, |matrix| self
-                    .model
-                    .fit(&execution.matrix(matrix), &data.response)
-                    .map_err(DetachedError::from))
-            })
+            data.design
+                .with_execution(self.n_threads, None, |execution| {
+                    with_matrix!(&data.design, |matrix| self
+                        .model
+                        .fit(&execution.matrix(matrix), &data.response)
+                        .map_err(DetachedError::from))
+                })
         });
         fit.map(|fit| PyLassoFit { fit: Arc::new(fit) })
             .map_err(DetachedError::into_python)
@@ -106,29 +113,30 @@ impl PyLasso {
             data.design.validate_dense_values()?;
         }
         py.detach(|| {
-            data.design.with_execution(None, |execution| {
-                with_matrix!(&data.design, |matrix| {
-                    let matrix = &execution.matrix(matrix);
-                    let path = match &request {
-                        Request::Explicit(lambdas) => {
-                            self.model.fit_path(matrix, &data.response, lambdas)
+            data.design
+                .with_execution(self.n_threads, None, |execution| {
+                    with_matrix!(&data.design, |matrix| {
+                        let matrix = &execution.matrix(matrix);
+                        let path = match &request {
+                            Request::Explicit(lambdas) => {
+                                self.model.fit_path(matrix, &data.response, lambdas)
+                            }
+                            Request::Automatic(options) => {
+                                self.model
+                                    .fit_regularization_path(matrix, &data.response, options)
+                            }
                         }
-                        Request::Automatic(options) => {
-                            self.model
-                                .fit_regularization_path(matrix, &data.response, options)
-                        }
-                    }
-                    .map_err(DetachedError::from)?;
-                    Ok(path::collect(
-                        path,
-                        Family::Gaussian,
-                        "coordinate_descent",
-                        matrix.ncols(),
-                        point,
-                        penalty,
-                    ))
+                        .map_err(DetachedError::from)?;
+                        Ok(path::collect(
+                            path,
+                            Family::Gaussian,
+                            "coordinate_descent",
+                            matrix.ncols(),
+                            point,
+                            penalty,
+                        ))
+                    })
                 })
-            })
         })
         .map_err(DetachedError::into_python)
     }
@@ -151,7 +159,7 @@ impl PyLasso {
         py.detach(|| {
             let cv = cv.build(&data.response)?;
             data.design
-                .with_execution(Some(cv.folds().nfolds()), |execution| {
+                .with_execution(self.n_threads, Some(cv.folds().nfolds()), |execution| {
                     execution.install(|| {
                         with_matrix!(&data.design, |matrix| {
                             let matrix = &execution.matrix(matrix);

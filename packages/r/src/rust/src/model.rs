@@ -181,7 +181,7 @@ impl Request {
         })
     }
 
-    pub(crate) fn fit<M>(&self, x: &M, y: &[f64]) -> Result<List>
+    pub(crate) fn fit<M>(&self, x: &M, y: &[f64], stored_values: usize) -> Result<List>
     where
         M: RowSubset
             + MatVecInto<Col<f64>>
@@ -194,7 +194,7 @@ impl Request {
     {
         Execution::with_pool(
             Some(self.n_threads),
-            x.nrows(),
+            stored_values,
             x.ncols(),
             self.cv.as_ref().map(|cv| cv.folds().nfolds()),
             |execution| self.fit_with_execution(&execution.matrix(x), y, execution),

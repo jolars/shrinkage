@@ -61,7 +61,8 @@ class PenalizedRegressor:
     Fitted attributes include ``coef_``, ``intercept_``, ``n_features_in_``,
     ``n_iter_``, ``objective_``, and ``termination_``. Check ``termination_``
     before treating a fit as converged. The estimator can be cloned and tuned
-    by scikit-learn, which is only needed when using its tools.
+    by scikit-learn, which is only needed when using its tools. A positive
+    ``n_threads`` budget overrides the configured solver's thread budget.
     """
 
     def __init__(
@@ -71,11 +72,13 @@ class PenalizedRegressor:
         solver: _Solver | None = None,
         fit_intercept: bool = True,
         normalization: Normalization = "auto",
+        n_threads: int | None = None,
     ) -> None:
         self.penalty = penalty
         self.solver = solver
         self.fit_intercept = fit_intercept
         self.normalization = normalization
+        self.n_threads = n_threads
 
     def __sklearn_tags__(self) -> object:
         """Report regressor tags when called by scikit-learn."""
@@ -95,6 +98,7 @@ class PenalizedRegressor:
             "solver": self.solver,
             "fit_intercept": self.fit_intercept,
             "normalization": self.normalization,
+            "n_threads": self.n_threads,
         }
         if deep:
             for name in _COMPONENTS:
@@ -144,6 +148,8 @@ class PenalizedRegressor:
                 f"0 feature(s) (shape={x.shape}) while a minimum of 1 is required."
             )
         solver = HybridCoordinateDescent() if self.solver is None else self.solver
+        if self.n_threads is not None:
+            solver = replace(solver, n_threads=self.n_threads)
         problem = Problem(
             x,
             Gaussian(target, fit_intercept=self.fit_intercept),

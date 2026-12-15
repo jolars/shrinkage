@@ -30,6 +30,8 @@ class _Lasso:
         normalization: str,
         stopping: tuple[str, float, float] | None,
         max_iterations: int,
+        *,
+        n_threads: int | None = None,
     ) -> None: ...
     def fit(self, x: object, y: object, *, copy: bool = True) -> _LassoFit: ...
     def path(
@@ -104,6 +106,8 @@ class _Solver:
         screening: bool,
         working_set_policy: _PolicySpec,
         step_policy: _StepSpec,
+        *,
+        n_threads: int | None = None,
     ) -> _Solver: ...
     @staticmethod
     def proximal_gradient(
@@ -113,6 +117,8 @@ class _Solver:
         max_backtracks: int,
         screening: bool,
         working_set_policy: _PolicySpec,
+        *,
+        n_threads: int | None = None,
     ) -> _Solver: ...
     def fit(
         self,

@@ -97,10 +97,13 @@ class HybridCoordinateDescent:
     weighted inner solves. Logistic fits check the original-loss mapping
     after outer updates.
     Screening and working sets are enabled independently by default.
+    Set ``n_threads`` to override ``SHRINKAGE_NUM_THREADS``. Use ``1`` for
+    serial fitting.
     """
 
     stopping: StoppingCriterion | None = field(default=None, kw_only=True)
     max_iterations: int = field(default=10_000, kw_only=True)
+    n_threads: int | None = field(default=None, kw_only=True)
     max_outer_iterations: int = field(default=100, kw_only=True)
     max_inner_iterations: int = field(default=1_000, kw_only=True)
     max_outer_backtracks: int = field(default=100, kw_only=True)
@@ -127,6 +130,7 @@ class HybridCoordinateDescent:
             self.screening,
             (policy.kind, policy.initial_size, policy.prune),
             (step.kind, step.initial_curvature, step.max_backtracks),
+            n_threads=self.n_threads,
         )
 
 
@@ -142,10 +146,13 @@ class ProximalGradient:
     complete original objective. Screening is enabled by default. Configure
     working sets independently with ``working_set_policy``. Restrictions
     require a penalty and design that support updates on selected features.
+    Set ``n_threads`` to override ``SHRINKAGE_NUM_THREADS``. Use ``1`` for
+    serial fitting.
     """
 
     stopping: StoppingCriterion | None = field(default=None, kw_only=True)
     max_iterations: int = field(default=10_000, kw_only=True)
+    n_threads: int | None = field(default=None, kw_only=True)
     initial_step: float = field(default=1.0, kw_only=True)
     max_backtracks: int = field(default=100, kw_only=True)
     screening: bool = field(default=True, kw_only=True)
@@ -162,4 +169,5 @@ class ProximalGradient:
             self.max_backtracks,
             self.screening,
             (policy.kind, policy.initial_size, policy.prune),
+            n_threads=self.n_threads,
         )

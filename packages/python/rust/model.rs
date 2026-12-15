@@ -6,7 +6,7 @@ pub(crate) mod path;
 pub(crate) use cross_validation::PyModelCrossValidation;
 pub(crate) use path::PyModelPath;
 
-use std::sync::Arc;
+use std::{num::NonZeroUsize, sync::Arc};
 
 use faer::Col;
 use pyo3::exceptions::PyValueError;
@@ -355,12 +355,14 @@ impl Method {
 #[pyclass(frozen, name = "_Solver", module = "shrinkage._shrinkage")]
 pub(crate) struct PySolver {
     method: Method,
+    n_threads: Option<NonZeroUsize>,
 }
 
 #[pymethods]
 impl PySolver {
     #[staticmethod]
     #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (stopping, max_iterations, max_outer_iterations, max_inner_iterations, max_outer_backtracks, cluster_sweeps, check_every, screening, working_set_policy, step_policy, *, n_threads = None))]
     fn hybrid(
         stopping: Option<(String, f64, f64)>,
         max_iterations: isize,
@@ -372,6 +374,7 @@ impl PySolver {
         screening: bool,
         working_set_policy: PolicyInput,
         step_policy: StepInput,
+        n_threads: Option<isize>,
     ) -> PyResult<Self> {
         let mut solver = HybridCoordinateDescent::new()
             .max_iterations(positive("max_iterations", max_iterations)?)
@@ -388,10 +391,12 @@ impl PySolver {
         }
         Ok(Self {
             method: Method::Hybrid(solver),
+            n_threads: crate::common::thread_budget(n_threads)?,
         })
     }
 
     #[staticmethod]
+    #[pyo3(signature = (stopping, max_iterations, initial_step, max_backtracks, screening, working_set_policy, *, n_threads = None))]
     fn proximal_gradient(
         stopping: Option<(String, f64, f64)>,
         max_iterations: isize,
@@ -399,6 +404,7 @@ impl PySolver {
         max_backtracks: isize,
         screening: bool,
         working_set_policy: PolicyInput,
+        n_threads: Option<isize>,
     ) -> PyResult<Self> {
         Ok(Self {
             method: Method::Proximal(ProximalSettings {
@@ -409,6 +415,7 @@ impl PySolver {
                 working_set_policy: policy(working_set_policy)?,
                 stopping: stopping.map(parse_stopping).transpose()?,
             }),
+            n_threads: crate::common::thread_budget(n_threads)?,
         })
     }
 
@@ -434,16 +441,17 @@ impl PySolver {
         // their mutable scratch nor borrowed Python storage crosses this boundary.
         let fit = py
             .detach(move || {
-                data.design.with_execution(None, |execution| {
-                    with_matrix!(&data.design, |matrix| method.solve(
-                        &execution.matrix(matrix),
-                        &data.response,
-                        family,
-                        fit_intercept,
-                        normalization,
-                        penalty
-                    ))
-                })
+                data.design
+                    .with_execution(self.n_threads, None, |execution| {
+                        with_matrix!(&data.design, |matrix| method.solve(
+                            &execution.matrix(matrix),
+                            &data.response,
+                            family,
+                            fit_intercept,
+                            normalization,
+                            penalty
+                        ))
+                    })
             })
             .map_err(DetachedError::into_python)?;
         Ok(PyModelFit {
@@ -478,18 +486,19 @@ impl PySolver {
             data.design.validate_dense_values()?;
         }
         py.detach(move || {
-            data.design.with_execution(None, |execution| {
-                with_matrix!(&data.design, |matrix| path::solve(
-                    method,
-                    &execution.matrix(matrix),
-                    &data.response,
-                    family,
-                    fit_intercept,
-                    normalization,
-                    penalty,
-                    request,
-                ))
-            })
+            data.design
+                .with_execution(self.n_threads, None, |execution| {
+                    with_matrix!(&data.design, |matrix| path::solve(
+                        method,
+                        &execution.matrix(matrix),
+                        &data.response,
+                        family,
+                        fit_intercept,
+                        normalization,
+                        penalty,
+                        request,
+                    ))
+                })
         })
         .map_err(DetachedError::into_python)
     }
@@ -520,7 +529,7 @@ impl PySolver {
         py.detach(move || {
             let cv = cv.build(&data.response)?;
             data.design
-                .with_execution(Some(cv.folds().nfolds()), |execution| {
+                .with_execution(self.n_threads, Some(cv.folds().nfolds()), |execution| {
                     execution.install(|| {
                         with_matrix!(&data.design, |matrix| cross_validation::solve(
                             method,

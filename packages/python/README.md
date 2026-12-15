@@ -51,9 +51,10 @@ scale. Check `fit.termination` to see whether the solver converged or reached
 its iteration limit.
 
 Cross-validation fits folds concurrently, and large designs use parallel feature
-normalization. By default, Shrinkage uses up to eight available CPUs. Set
-`SHRINKAGE_NUM_THREADS` to a positive integer to set the thread budget, or to
-`1` for serial fitting.
+normalization. Set `n_threads` on `Lasso`, `PenalizedRegressor`, or a solver
+configuration to set the budget. For example, `Lasso(0.1, n_threads=1)` fits
+serially. With `n_threads=None`, Shrinkage reads `SHRINKAGE_NUM_THREADS` if set
+and otherwise uses up to eight available CPUs.
 
 ## Composable regression
 

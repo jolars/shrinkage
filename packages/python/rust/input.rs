@@ -3,6 +3,8 @@
 mod sparse;
 mod storage;
 
+use std::num::NonZeroUsize;
+
 use faer::{Col, MatRef};
 use pyo3::buffer::{Element, PyBuffer};
 use pyo3::exceptions::{PyTypeError, PyValueError};
@@ -56,22 +58,32 @@ impl Design {
 
     pub(crate) fn with_execution<T>(
         &self,
+        requested: Option<NonZeroUsize>,
         folds: Option<usize>,
         fit: impl FnOnce(&shrinkage::parallel::Execution<'_>) -> Result<T, crate::common::DetachedError>,
     ) -> Result<T, crate::common::DetachedError> {
         use crate::common::DetachedError;
-        use shrinkage::{lazymatrix::MatrixShape, parallel::Execution};
-        use std::{env, num::NonZeroUsize};
+        use shrinkage::parallel::Execution;
+        use std::env;
 
-        let invalid = || DetachedError::value("SHRINKAGE_NUM_THREADS must be a positive integer");
-        let requested = match env::var("SHRINKAGE_NUM_THREADS") {
-            Ok(value) => Some(value.parse::<NonZeroUsize>().map_err(|_| invalid())?),
-            Err(env::VarError::NotPresent) => None,
-            Err(env::VarError::NotUnicode(_)) => return Err(invalid()),
+        let requested = match requested {
+            Some(threads) => Some(threads),
+            None => {
+                let invalid =
+                    || DetachedError::value("SHRINKAGE_NUM_THREADS must be a positive integer");
+                match env::var("SHRINKAGE_NUM_THREADS") {
+                    Ok(value) => Some(value.parse::<NonZeroUsize>().map_err(|_| invalid())?),
+                    Err(env::VarError::NotPresent) => None,
+                    Err(env::VarError::NotUnicode(_)) => return Err(invalid()),
+                }
+            }
         };
-        // Match the shape before moving the callback into the pool's scope.
-        let (rows, cols) = with_matrix!(self, |matrix| (matrix.nrows(), matrix.ncols()));
-        Execution::with_pool(requested, rows, cols, folds, fit).map_err(DetachedError::runtime)?
+        let (stored_values, columns) = match self {
+            Self::Dense(dense) => (dense.columns.as_slice().len(), dense.shape.1),
+            Self::Csc(sparse) => (sparse.val().len(), sparse.ncols()),
+        };
+        Execution::with_pool(requested, stored_values, columns, folds, fit)
+            .map_err(DetachedError::runtime)?
     }
 
     fn nrows(&self) -> usize {

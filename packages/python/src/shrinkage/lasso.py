@@ -56,7 +56,8 @@ class Lasso:
     choice. ``max_iterations`` limits complete sweeps over the current working
     set and must be positive. Full convergence checks run at initialization,
     every ten sweeps, and at the iteration limit. Options are validated when
-    fitting.
+    fitting. Set ``n_threads=1`` for serial fitting. A positive thread budget
+    overrides ``SHRINKAGE_NUM_THREADS``.
     """
 
     lambda_: float
@@ -64,6 +65,7 @@ class Lasso:
     normalization: Normalization = field(default="auto", kw_only=True)
     stopping: StoppingCriterion | None = field(default=None, kw_only=True)
     max_iterations: int = field(default=10_000, kw_only=True)
+    n_threads: int | None = field(default=None, kw_only=True)
 
     def fit(self, x: object, y: object, *, copy: bool = True) -> LassoFit:
         """Fit a dense or sparse design and a one-dimensional NumPy response.
@@ -89,6 +91,7 @@ class Lasso:
             self.normalization,
             stopping_spec(self.stopping),
             self.max_iterations,
+            n_threads=self.n_threads,
         )
 
     def fit_path(

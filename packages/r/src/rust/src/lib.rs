@@ -49,7 +49,7 @@ fn shrinkage_fit_native(
             return Err(error("invalid dense matrix dimensions"));
         }
         let x = MatRef::from_column_major_slice(values, rows, cols).as_dyn();
-        return request.fit(&x, y);
+        return request.fit(&x, y, values.len());
     }
 
     let indices = field(&design, "indices")?;
@@ -80,7 +80,7 @@ fn shrinkage_fit_native(
 
     let symbolic = SymbolicSparseColMatRef::new_checked(rows, cols, &offsets, None, &indices);
     let x = SparseColMatRef::new(symbolic, values);
-    request.fit(&x, y)
+    request.fit(&x, y, values.len())
 }
 
 extendr_module! {

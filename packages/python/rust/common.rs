@@ -90,6 +90,17 @@ pub(crate) fn positive(name: &str, value: isize) -> PyResult<usize> {
     Ok(value as usize)
 }
 
+pub(crate) fn thread_budget(threads: Option<isize>) -> PyResult<Option<std::num::NonZeroUsize>> {
+    threads
+        .map(|threads| {
+            usize::try_from(threads)
+                .ok()
+                .and_then(std::num::NonZeroUsize::new)
+                .ok_or_else(|| PyValueError::new_err("n_threads must be strictly positive"))
+        })
+        .transpose()
+}
+
 pub(crate) fn nonnegative(name: &str, value: isize) -> PyResult<usize> {
     usize::try_from(value).map_err(|_| PyValueError::new_err(format!("{name} must be nonnegative")))
 }

@@ -18,14 +18,15 @@ impl Execution<'_> {
     /// Set up a pool for the design and operation. A single worker runs inline.
     ///
     /// The automatic budget uses up to eight available CPUs. CV limits the
-    /// worker count to the number of folds. For a fit or path, small designs
-    /// run inline and larger ones use at most one worker per feature.
+    /// worker count to the number of folds. For a fit or path, count every
+    /// value in dense storage and only stored values in sparse storage.
+    /// Small designs run inline and larger ones use at most one worker per feature.
     ///
     /// # Errors
     /// Returns an error if Rayon cannot start the requested workers.
     pub fn with_pool<T>(
         requested: Option<NonZeroUsize>,
-        rows: usize,
+        stored_values: usize,
         columns: usize,
         folds: Option<usize>,
         fit: impl FnOnce(&Execution<'_>) -> T,
@@ -39,7 +40,7 @@ impl Execution<'_> {
             NonZeroUsize::get,
         );
         let tasks = folds.unwrap_or_else(|| {
-            if rows.saturating_mul(columns) < 256 * 1024 {
+            if stored_values < 256 * 1024 {
                 1
             } else {
                 columns

@@ -59,6 +59,29 @@ eight-worker Rayon pool. Timings include preprocessing, fitting, and, for
 cross-validation, scoring and the full-data refit. The harness independently
 checks the objective and KKT violation of the complete paths before timing.
 
+### Binding thread cutoffs
+
+A Python 3.14 release build of `2a4b05b` and the stored-value cutoff ran on
+eight distinct cores of an AMD Ryzen 9 7900. The probe timed calls on
+preconstructed NumPy and SciPy CSC inputs, including the binding's input
+conversion and pool startup. It interleaved worker counts and reports medians
+and interquartile ranges for nine runs after warmup. The fitted coefficients
+agreed within `1e-10`. The fitted point or full-data refit converged and had
+independently checked KKT violation below `2e-4`.
+
+  | Workload                                | Workers | Logical-size cutoff (ms) | Stored-value cutoff (ms) |
+  | --------------------------------------- | ------: | -----------------------: | -----------------------: |
+  | 2,048 × 128 CSC, 5% density, single fit |       1 |     0.191 [0.190, 0.199] |     0.178 [0.177, 0.178] |
+  | 2,048 × 128 CSC, 5% density, single fit |       8 |     0.305 [0.288, 0.344] |     0.177 [0.177, 0.178] |
+
+The CSC fit stores about 13,000 values. Counting stored values keeps it below
+the normalization cutoff of 262,144 values. In an isolated dense normalization
+probe at 131,072 values, the serial, scoped four-worker, and scoped eight-worker
+medians were 231, 150, and 247 microseconds respectively. Fresh process probes
+for 8,192 × 512 dense CV with eight folds and three strengths peaked at 136,
+221, and 333 MiB RSS with one, four, and eight workers. Benchmark worker counts
+and concurrent fold copies when refining the CV policy.
+
 ## Clustered lasso on CSC input
 
 ```sh
