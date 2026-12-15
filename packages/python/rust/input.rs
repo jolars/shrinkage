@@ -1,4 +1,4 @@
-//! Validated, owned input for the Python numerical boundary.
+//! Owned input for the Python numerical boundary.
 
 mod sparse;
 mod storage;
@@ -32,13 +32,26 @@ macro_rules! with_matrix {
 pub(crate) use with_matrix;
 
 impl Design {
-    pub(crate) fn from_python(x: &Bound<'_, PyAny>, copy: bool) -> PyResult<Self> {
+    fn from_python(x: &Bound<'_, PyAny>, copy: bool) -> PyResult<Self> {
         require_copy(copy)?;
         if x.hasattr("format")? && x.hasattr("toarray")? {
             sparse::from_python(x).map(Self::Csc)
         } else {
             DenseDesign::from_python(x).map(Self::Dense)
         }
+    }
+
+    pub(crate) fn for_prediction(x: &Bound<'_, PyAny>, copy: bool) -> PyResult<Self> {
+        let design = Self::from_python(x, copy)?;
+        design.validate_dense_values()?;
+        Ok(design)
+    }
+
+    pub(crate) fn validate_dense_values(&self) -> PyResult<()> {
+        if let Self::Dense(dense) = self {
+            validate_finite("X", dense.columns.as_slice())?;
+        }
+        Ok(())
     }
 
     fn nrows(&self) -> usize {
@@ -58,6 +71,7 @@ impl Inputs {
         y: &Bound<'_, PyAny>,
         copy: bool,
     ) -> PyResult<Self> {
+        // The Rust training entry points validate the owned dense values.
         let design = Design::from_python(x, copy)?;
         let response = read_response(y, design.nrows())?;
         Ok(Self { design, response })
@@ -82,7 +96,6 @@ impl DenseDesign {
     fn from_buffer(buffer: &PyBuffer<f64>, py: Python<'_>) -> PyResult<Self> {
         let shape = (buffer.shape()[0], buffer.shape()[1]);
         let columns = DenseStorage::copy_from(buffer, py)?;
-        validate_finite("X", columns.as_slice())?;
         if shape.0.checked_mul(shape.1) != Some(columns.as_slice().len()) {
             return Err(PyValueError::new_err("invalid dense matrix dimensions"));
         }
@@ -109,6 +122,7 @@ impl DenseInputs {
     ) -> PyResult<Self> {
         require_copy(copy)?;
         let design = DenseDesign::from_python(x)?;
+        validate_finite("X", design.columns.as_slice())?;
         let response = read_response(y, design.shape.0)?;
         Ok(Self { design, response })
     }

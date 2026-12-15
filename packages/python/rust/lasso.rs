@@ -98,6 +98,10 @@ impl PyLasso {
     ) -> PyResult<PyModelPath> {
         let request = Request::parse(lambdas, options)?;
         let data = Inputs::from_python(x, y, copy)?;
+        if matches!(&request, Request::Explicit(lambdas) if lambdas.is_empty()) {
+            // An empty path returns before Rust validates the matrix values.
+            data.design.validate_dense_values()?;
+        }
         py.detach(|| {
             with_matrix!(&data.design, |matrix| {
                 let path = match &request {
@@ -247,7 +251,7 @@ impl PyLassoFit {
 
     #[pyo3(signature = (x, *, copy = true))]
     fn predict(&self, py: Python<'_>, x: &Bound<'_, PyAny>, copy: bool) -> PyResult<Vec<f64>> {
-        let data = Design::from_python(x, copy)?;
+        let data = Design::for_prediction(x, copy)?;
         py.detach(|| with_matrix!(&data, |matrix| self.fit.predict(matrix)))
             .map_err(fit_error)
     }

@@ -347,7 +347,7 @@ impl PyModelPath {
     }
     #[pyo3(signature = (x, *, copy = true))]
     fn predict(&self, py: Python<'_>, x: &Bound<'_, PyAny>, copy: bool) -> PyResult<Predictions> {
-        let data = Design::from_python(x, copy)?;
+        let data = Design::for_prediction(x, copy)?;
         py.detach(|| {
             with_matrix!(&data, |matrix| {
                 if matrix.ncols() != self.nfeatures {

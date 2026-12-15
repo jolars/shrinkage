@@ -471,6 +471,10 @@ impl PySolver {
         let request = path::Request::parse(penalties, options, family)?;
         let method = self.method.clone();
         let data = Inputs::from_python(x, y, copy)?;
+        if matches!(&request, path::Request::Explicit(penalties) if penalties.is_empty()) {
+            // An empty path returns before Rust validates the matrix values.
+            data.design.validate_dense_values()?;
+        }
         py.detach(move || {
             with_matrix!(&data.design, |matrix| path::solve(
                 method,
@@ -714,7 +718,7 @@ impl PyModelFit {
 
     #[pyo3(signature = (x, *, copy = true))]
     fn predict(&self, py: Python<'_>, x: &Bound<'_, PyAny>, copy: bool) -> PyResult<Vec<f64>> {
-        let data = Design::from_python(x, copy)?;
+        let data = Design::for_prediction(x, copy)?;
         py.detach(|| {
             with_matrix!(&data, |matrix| match self.fit.as_ref() {
                 NativeFit::Hybrid(fit) => fit.predict(matrix),

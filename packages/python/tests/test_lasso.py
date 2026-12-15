@@ -356,7 +356,7 @@ class LassoTests(unittest.TestCase):
         for bad in (np.nan, np.inf, -np.inf):
             x, y = self.x.copy(), self.y.copy()
             x[0, 0] = y[0] = bad
-            with self.assertRaisesRegex(ValueError, "X.*finite"):
+            with self.assertRaisesRegex(ValueError, "row 0, column 0.*finite"):
                 model.fit(x, self.y)
             with self.assertRaisesRegex(ValueError, "y.*finite"):
                 model.fit(self.x, y)
@@ -366,6 +366,15 @@ class LassoTests(unittest.TestCase):
             model.fit(self.x, self.y, copy=False)
         with self.assertRaisesRegex(ValueError, "copy=False.*Rust-owned"):
             fit.predict(self.x, copy=False)
+
+    def test_explicit_paths_validate_dense_values(self) -> None:
+        x = self.x.copy()
+        x[2, 1] = np.nan
+        model = Lasso(0.1)
+        with self.assertRaisesRegex(ValueError, "row 2, column 1.*finite"):
+            model.fit_path(x, self.y, [0.1])
+        with self.assertRaisesRegex(ValueError, "X.*finite"):
+            model.fit_path(x, self.y, [])
 
     def test_finite_overflow_is_a_floating_point_error(self) -> None:
         with self.assertRaisesRegex(

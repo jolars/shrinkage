@@ -700,6 +700,12 @@ class ModelTests(unittest.TestCase):
                         Problem(self.x, datafit_type(bad_y), penalties()[0]).fit_with(
                             solver
                         )
+                nonfinite_x = self.x.copy()
+                nonfinite_x[2, 1] = np.inf
+                with self.assertRaisesRegex(ValueError, "row 2, column 1.*finite"):
+                    Problem(nonfinite_x, datafit_type(y), penalties()[0]).fit_with(
+                        solver
+                    )
                 with self.assertRaisesRegex(ValueError, "copy=False"):
                     Problem(self.x, datafit_type(y), penalties()[0]).fit_with(
                         solver, copy=False
