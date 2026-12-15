@@ -45,9 +45,50 @@ def censored_repetitions(snapshot, settings):
     }
 
 
-def collect_observations(snapshot):
-    if not snapshot["completeness"]["complete"]:
+def validate_completion(snapshot):
+    completeness = snapshot["completeness"]
+    if completeness["complete"]:
+        return
+    profiles = snapshot.get("profiles", [])
+    censored = [
+        profile
+        for profile in profiles
+        if profile["status"] == "censored" and profile["reason"] == "active_time_limit"
+    ]
+    censored_runs = {profile["resolved_specification_id"] for profile in censored}
+    censored_slots = {
+        slot["id"]
+        for slot in snapshot.get("slots", [])
+        if slot["state"] == "censored"
+        and slot["resolved_specification_id"] in censored_runs
+    }
+    for settings in snapshot["candidates"]:
+        repetitions = [
+            profile["measurement_index"]
+            for profile in profiles
+            if profile["candidate_id"] == settings.get("id")
+            and (profile["status"] == "accepted" or profile in censored)
+        ]
+        if sorted(repetitions) != list(range(settings["measurement_repetitions"])):
+            raise ValueError("The Metewand comparison is incomplete.")
+    if not censored or any(
+        not (
+            (issue["code"] == "unsatisfied_slot" and issue["slot_id"] in censored_slots)
+            or (
+                issue["code"] == "unfinished_profile"
+                and any(
+                    profile["candidate_id"] == issue["candidate_id"]
+                    for profile in censored
+                )
+            )
+        )
+        for issue in completeness["issues"]
+    ):
         raise ValueError("The Metewand comparison is incomplete.")
+
+
+def collect_observations(snapshot):
+    validate_completion(snapshot)
     rows = [
         row
         for row in snapshot["observations"]
@@ -112,7 +153,6 @@ def run_comparison(executable: str):
             str(directory / "analysis"),
             "--format",
             "json",
-            "--require-complete",
         ],
     )
     for command in commands:

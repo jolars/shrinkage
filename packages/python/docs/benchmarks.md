@@ -59,9 +59,11 @@ imports, coefficient serialization, and accuracy checks occur outside the fit
 timer. All methods use one thread. Worker reuse and a discarded warm-up place
 skglm's Numba compilation outside the measured fits.
 
-New runs censor profiles after 11 times the fastest verified pilot on the same
-dataset, up to one minute. Metewand applies that limit to cumulative executor
-wall time across fits in each repetition. The plot shows each fit's time.
+Metewand censors profiles after 11 times the fastest verified pilot on the same
+dataset, up to one minute. The limit applies to cumulative executor wall time
+across fits in each repetition. The plot shows each fit's time. All five
+scikit-learn profiles on BRCA1 reached the time limit. The other 75 profiles
+reached the gap target.
 
 The [retained Metewand export](figures/lasso.json) records individual timings
 and accuracy metrics, effective settings, dataset hashes, and software versions.

@@ -152,3 +152,40 @@ def test_fully_censored_method_can_have_no_observations():
     ]
     del result["observations"][-9:]
     assert convergence_points(result, "rhee2006", "celer") == []
+
+
+def test_export_accepts_only_terminal_profiles_and_censored_slots():
+    result = snapshot()
+    result["profiles"] = []
+    for index, entry in enumerate(result["candidates"]):
+        entry["id"] = f"candidate-{index}"
+        for rep in range(3):
+            result["profiles"].append(
+                {
+                    "candidate_id": entry["id"],
+                    "measurement_index": rep,
+                    "resolved_specification_id": entry["id"],
+                    "reason": "target_reached",
+                    "status": "accepted",
+                }
+            )
+    censored = result["profiles"][-1]
+    censored.update(status="censored", reason="active_time_limit")
+    result["slots"] = [
+        {
+            "id": "cutoff",
+            "state": "censored",
+            "resolved_specification_id": censored["resolved_specification_id"],
+        }
+    ]
+    result["completeness"] = {
+        "complete": False,
+        "issues": [
+            {"code": "unfinished_profile", "candidate_id": censored["candidate_id"]},
+            {"code": "unsatisfied_slot", "slot_id": "cutoff"},
+        ],
+    }
+    assert collect_observations(result)
+    result["slots"][0]["state"] = "pending"
+    with pytest.raises(ValueError, match="incomplete"):
+        collect_observations(result)
