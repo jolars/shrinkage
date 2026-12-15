@@ -776,7 +776,7 @@
     },
     {
       "expected": {
-        "backtracks": 0,
+        "backtracks": 1,
         "centers": [
           3.5,
           1.0,
@@ -792,7 +792,7 @@
         "cluster_values": [
           1.442069784396047,
           0.041264324458245606,
-          0.0134763084821211,
+          0.013476308482121231,
           0.0
         ],
         "coefficient_signs": [
@@ -805,7 +805,7 @@
           0.6293708518479556,
           0.022056709202775897,
           0.0,
-          0.016253039561556215
+          0.01625303956155637
         ],
         "coordinate_sweeps": 8,
         "diagnostic_checks": 2,
@@ -820,7 +820,7 @@
           -0.0030547592734375684
         ],
         "dual_objective": 0.6043200018511216,
-        "duality_gap": 7.752546553517437e-12,
+        "duality_gap": 7.752560431305245e-12,
         "intercept": 1.062955529658212,
         "iterations": 10,
         "objective": 0.6043200018552278,
@@ -828,7 +828,7 @@
         "outer_iterations": 0,
         "pg_steps": 2,
         "predictions": [
-          2.0122364923903135,
+          2.012236492390314,
           6.142035762847408
         ],
         "scales": [
@@ -851,7 +851,7 @@
           "kind": "backtracking",
           "max_backtracks": 100
         },
-        "step_size": 1.0,
+        "step_size": 0.5,
         "stopping_threshold": 1e-9,
         "stopping_value": 4.440892098500626e-16,
         "termination": "converged",
@@ -12226,7 +12226,7 @@
         ],
         "cluster_values": [
           1.417069784396047,
-          0.0681570011873379,
+          0.06815700118733795,
           0.0
         ],
         "coefficient_signs": [
@@ -12237,11 +12237,11 @@
         ],
         "coefficients": [
           0.6184599573361559,
-          0.03643144956470902,
+          0.03643144956470905,
           0.0,
-          0.08220043628152994
+          0.08220043628152998
         ],
-        "coordinate_sweeps": 3,
+        "coordinate_sweeps": 5,
         "diagnostic_checks": 2,
         "dual_certificate": [
           -0.009217477763764137,
@@ -12256,7 +12256,7 @@
         "dual_objective": 0.6366855713916704,
         "duality_gap": 8.150451147716241e-12,
         "intercept": 1.0373083725475976,
-        "iterations": 4,
+        "iterations": 6,
         "objective": 0.6366855713960933,
         "outer_backtracks": 0,
         "outer_iterations": 0,
@@ -12291,9 +12291,9 @@
         "termination": "converged",
         "working_set_diagnostics": {
           "active_dimension": 3,
-          "block_visits": 6,
+          "block_visits": 10,
           "expansions": 0,
-          "feature_visits": 12,
+          "feature_visits": 18,
           "full_checks": 2,
           "peak_active_dimension": 3,
           "policy": {

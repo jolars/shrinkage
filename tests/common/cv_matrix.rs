@@ -26,6 +26,7 @@ impl shrinkage::RowSubset for Matrix {
                 })
                 .collect(),
             visits: Cell::new(0),
+            transposes: Cell::new(0),
         })
     }
 }

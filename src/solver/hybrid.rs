@@ -469,6 +469,8 @@ struct Workspace<P: ReducedCoordinatePenalty = ClusteredLasso> {
     residual: Vec<f64>,
     derivative: Vec<f64>,
     gradient: Vec<f64>,
+    // A full Gaussian gradient, residual, predictor, and loss at this iterate.
+    full_intercept_gradient: Option<f64>,
     input: Vec<f64>,
     candidate: Vec<f64>,
     direction: Vec<f64>,
@@ -491,6 +493,7 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
             residual: vec![0.0; n],
             derivative: vec![0.0; n],
             gradient: vec![0.0; p],
+            full_intercept_gradient: None,
             input: vec![0.0; p],
             candidate: vec![0.0; p],
             direction: vec![0.0; p],
@@ -512,27 +515,24 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
         datafit: impl Into<Model<'a>>,
         iteration: usize,
     ) -> Result<f64, FitError<O::Error>> {
-        self.prepare_selected(design, datafit, iteration, Selection::Working)
-    }
-
-    #[cfg(test)]
-    fn prepare_with_selection<'a, O: ProximalDesign>(
-        &mut self,
-        design: &mut O,
-        datafit: impl Into<Model<'a>>,
-        iteration: usize,
-        full: bool,
-    ) -> Result<f64, FitError<O::Error>> {
-        self.prepare_selected(
-            design,
-            datafit,
-            iteration,
-            if full {
-                Selection::Full
+        let datafit = datafit.into();
+        if let (Model::Gaussian(_), Some(intercept_gradient)) =
+            (datafit, self.full_intercept_gradient.take())
+        {
+            let zeroed = if self.working.initialized {
+                &self.working.zeroed
             } else {
-                Selection::Screened
-            },
-        )
+                &self.screening.zeroed
+            };
+            // Match a selected transpose while consuming the full gradient.
+            for (g, &zero) in self.gradient.iter_mut().zip(zeroed) {
+                if zero {
+                    *g = 0.0;
+                }
+            }
+            return Ok(intercept_gradient);
+        }
+        self.prepare_selected(design, datafit, iteration, Selection::Working)
     }
 
     fn prepare_selected<'a, O: ProximalDesign>(
@@ -542,6 +542,7 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
         iteration: usize,
         selection: Selection,
     ) -> Result<f64, FitError<O::Error>> {
+        self.full_intercept_gradient = None;
         // The initialized working set contains the support. A narrow set can
         // also save work on the forward product used by a full check.
         let use_working_columns = match selection {
@@ -563,7 +564,9 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
                 .forward(design, &self.coefficients, &mut self.residual)?;
         }
         let datafit = datafit.into();
-        if matches!(selection, Selection::Full) && matches!(datafit, Model::Gaussian(_)) {
+        let full_gaussian =
+            matches!(selection, Selection::Full) && matches!(datafit, Model::Gaussian(_));
+        if full_gaussian {
             for (eta, &prediction) in self.product.iter_mut().zip(&self.residual) {
                 *eta = finite(
                     prediction + self.intercept,
@@ -596,15 +599,19 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
         for &g in &self.gradient {
             finite(g, "computing the full hybrid gradient", iteration)?;
         }
-        if datafit.fits_intercept() {
-            Ok(finite(
+        let intercept_gradient = if datafit.fits_intercept() {
+            finite(
                 self.derivative.iter().sum(),
                 "computing the hybrid intercept gradient",
                 iteration,
-            )?)
+            )?
         } else {
-            Ok(0.0)
+            0.0
+        };
+        if full_gaussian {
+            self.full_intercept_gradient = Some(intercept_gradient);
         }
+        Ok(intercept_gradient)
     }
 
     fn trial_selected<E>(
@@ -770,7 +777,11 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
         selection: Selection,
     ) -> Result<f64, FitError<O::Error>> {
         let curvature = self.reference_curvature.unwrap_or(curvature);
-        let intercept_gradient = self.prepare_selected(design, datafit, iteration, selection)?;
+        let datafit = datafit.into();
+        let intercept_gradient = match (selection, datafit, self.full_intercept_gradient) {
+            (Selection::Full, Model::Gaussian(_), Some(gradient)) => gradient,
+            _ => self.prepare_selected(design, datafit, iteration, selection)?,
+        };
         self.trial_selected::<O::Error>(
             penalty,
             curvature,
@@ -1269,6 +1280,7 @@ where
                 StepKind::ProximalGradient,
             );
         } else {
+            work.full_intercept_gradient = None;
             work.state
                 .prepare_sweep(design.matrix(), &work.coefficients, penalty, iteration)?;
             work.state.sweep_observed(
@@ -1405,6 +1417,9 @@ where
     P: ReducedCoordinatePenalty,
 {
     let penalty = path_point.penalty;
+    if !path_point.on_path {
+        work.full_intercept_gradient = None;
+    }
     work.working.begin(
         options.working_set_policy,
         path_point.on_path,

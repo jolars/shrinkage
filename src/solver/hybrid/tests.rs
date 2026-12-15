@@ -14,6 +14,35 @@ fn close(actual: f64, expected: f64) {
     );
 }
 
+#[test]
+fn gaussian_path_reuses_the_full_gradient_at_the_next_penalty() {
+    let x = Matrix::from_rows(&[&[1.0, 0.0], &[0.0, 1.0]]);
+    let problem = PenalizedProblem::new(
+        &x,
+        Gaussian::new(&[2.0, 0.25]).fit_intercept(false),
+        ClusteredLasso::new(2.0, 0.1),
+    )
+    .normalize(crate::Normalization::None);
+    // Isolate primal products by using mapping stopping without screening.
+    let solver = HybridCoordinateDescent::<Vec<f64>>::new()
+        .screening(false)
+        .step_policy(HybridStep::FixedBound)
+        .max_iterations(1);
+    let path = problem
+        .fit_path_with(
+            &solver,
+            vec![
+                ClusteredLasso::new(2.0, 0.1),
+                ClusteredLasso::new(0.25, 0.1),
+            ],
+        )
+        .unwrap();
+    assert_eq!(path.fits()[0].iterations(), 0);
+    close(path.fits()[1].coefficients()[0], 0.65);
+    assert_eq!(path.fits()[1].coefficients()[1], 0.0);
+    assert_eq!(x.transposes.get(), 2);
+}
+
 fn residual(x: &[Vec<f64>], y: &[f64], beta: &[f64]) -> Vec<f64> {
     x.iter()
         .zip(y)

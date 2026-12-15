@@ -11,6 +11,7 @@ pub struct Matrix {
     nrows: usize,
     columns: Vec<Vec<(usize, f64)>>,
     pub visits: Cell<usize>,
+    pub transposes: Cell<usize>,
 }
 
 impl Matrix {
@@ -27,6 +28,7 @@ impl Matrix {
                 })
                 .collect(),
             visits: Cell::new(0),
+            transposes: Cell::new(0),
         }
     }
 
@@ -35,6 +37,7 @@ impl Matrix {
             nrows,
             columns: vec![Vec::new(); ncols],
             visits: Cell::new(0),
+            transposes: Cell::new(0),
         }
     }
 }
@@ -115,6 +118,7 @@ impl MatTransposeVecInto<Vec<f64>> for Matrix {
     ) -> Result<(), Infallible> {
         assert_eq!(input.len(), self.nrows());
         assert_eq!(output.len(), self.ncols());
+        self.transposes.set(self.transposes.get() + 1);
         output.fill(0.0);
         for (j, value) in output.iter_mut().enumerate() {
             self.raw_column(j)

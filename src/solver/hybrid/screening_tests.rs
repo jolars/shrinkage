@@ -237,6 +237,7 @@ fn full_hybrid_check_uses_narrow_working_set_for_predictor_and_scores_every_feat
     assert_eq!(work.working.active, [0]);
 
     work.gradient.fill(0.0);
+    work.full_intercept_gradient = None;
     x.visits.set(0);
     let selected = work
         .diagnostics(&mut design, datafit, problem.penalty(), 1.0, 1)
@@ -277,11 +278,8 @@ fn screened_hybrid_products_and_aggregates_skip_matrix_entries() {
     assert_eq!(work.screening.active, [0]);
     x.visits.set(0);
     work.prepare(&mut design, datafit, 0).unwrap();
-    let selected = x.visits.get();
-    x.visits.set(0);
-    work.prepare_with_selection(&mut design, datafit, 0, true)
-        .unwrap();
-    assert!(selected < x.visits.get());
+    assert_eq!(x.visits.get(), 0);
+    assert_eq!(&work.gradient[1..], &[0.0; 3]);
     work.state.set_screened(&work.screening.zeroed);
     x.visits.set(0);
     work.state
