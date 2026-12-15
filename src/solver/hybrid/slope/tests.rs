@@ -2,7 +2,7 @@ use super::*;
 use crate::solver::hybrid::tests::matrix::Matrix;
 use crate::solver::hybrid::{HybridCoordinateDescent, HybridStep, Workspace, iterate};
 use crate::solver::proximal::NativeDesign;
-use crate::{Gaussian, Normalization, Problem, Termination};
+use crate::{Gaussian, Normalization, PenalizedProblem, Termination};
 
 fn close(actual: f64, expected: f64) {
     assert!(
@@ -587,7 +587,7 @@ fn sparse_magnitude_blocks_bound_capacity_and_refresh_residuals() {
 #[test]
 fn full_pg_splits_magnitude_clusters_and_reactivates_the_zero_block() {
     let x = Matrix::from_rows(&[&[1.0, 0.0, 0.0], &[0.0, 2.0, 0.0], &[0.0, 0.0, 1.0]]);
-    let problem = Problem::new(
+    let problem = PenalizedProblem::new(
         &x,
         Gaussian::new(&[4.0, -1.0, 3.0]).fit_intercept(false),
         Slope::new(vec![0.2, 0.1, 0.0]),
@@ -621,7 +621,7 @@ fn full_pg_splits_magnitude_clusters_and_reactivates_the_zero_block() {
 #[test]
 fn unchanged_sweeps_wait_for_pg_to_reactivate_a_zero_coordinate() {
     let x = Matrix::from_rows(&[&[1.0, 1.0], &[0.0, 1.0]]);
-    let problem = Problem::new(
+    let problem = PenalizedProblem::new(
         &x,
         Gaussian::new(&[2.0, -1.0]).fit_intercept(false),
         Slope::new(vec![0.1, 0.0]),

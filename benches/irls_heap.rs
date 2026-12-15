@@ -1,6 +1,6 @@
 //! Fit-only IRLS workspace and allocation measurements.
 
-use shrinkage::{Binomial, ElasticNet, Irls, IrlsFit, Problem, Termination};
+use shrinkage::{Binomial, ElasticNet, Irls, IrlsFit, PenalizedProblem, Termination};
 use std::hint::black_box;
 
 #[path = "common/binomial.rs"]
@@ -47,7 +47,7 @@ fn main() {
         let (dense, sparse, latent) = fixture::dataset(n, p);
         let y = binomial::responses(&latent);
         let penalty = ElasticNet::new(0.03, 0.1);
-        let model = Problem::new(&dense, Binomial::new(&y), penalty);
+        let model = PenalizedProblem::new(&dense, Binomial::new(&y), penalty);
         let first = measure("dense_one_step", n, p, false, || {
             model.fit_with(&Irls::new().max_iterations(1)).unwrap()
         });
@@ -58,7 +58,7 @@ fn main() {
             first, complete,
             "outer iterations must reuse their workspaces"
         );
-        let model = Problem::new(&sparse, Binomial::new(&y), penalty);
+        let model = PenalizedProblem::new(&sparse, Binomial::new(&y), penalty);
         let first = measure("csc_one_step", n, p, false, || {
             model.fit_with(&Irls::new().max_iterations(1)).unwrap()
         });
@@ -67,7 +67,7 @@ fn main() {
             first, complete,
             "coordinate sweeps must reuse their workspaces"
         );
-        let model = Problem::new(
+        let model = PenalizedProblem::new(
             &dense,
             Binomial::new(&y).with_link(shrinkage::Probit),
             penalty,
@@ -82,7 +82,7 @@ fn main() {
             first, complete,
             "probit outer steps must reuse their workspaces"
         );
-        let model = Problem::new(
+        let model = PenalizedProblem::new(
             &sparse,
             Binomial::new(&y).with_link(shrinkage::Probit),
             penalty,

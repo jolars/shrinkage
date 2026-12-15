@@ -165,7 +165,8 @@ where
             let base = $base;
             macro_rules! validate {
                 ($datafit:expr, $solver:expr, $wrap:expr) => {{
-                    let problem = Problem::new(matrix, $datafit, base).normalize(normalization);
+                    let problem =
+                        PenalizedProblem::new(matrix, $datafit, base).normalize(normalization);
                     let result = match $request {
                         Request::Explicit(points) => {
                             problem.cross_validate_path_with(&$solver, points, cv)

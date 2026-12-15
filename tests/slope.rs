@@ -5,8 +5,8 @@ mod matrix;
 
 use shrinkage::{
     AxisPenalty, CoefficientLayout, Datafit, FitError, Gaussian, L1, MatrixDesign, Normalization,
-    Penalty, PenaltyAxis, Problem, ProximalGradient, ProximalPenalty, RuntimeProblem, Slope,
-    Termination,
+    PenalizedProblem, Penalty, PenaltyAxis, ProximalGradient, ProximalPenalty, RuntimeProblem,
+    Slope, Termination,
 };
 
 fn close(actual: f64, expected: f64) {
@@ -266,7 +266,7 @@ fn gaussian_typed_and_runtime_fits_match_an_orthogonal_solution() {
     let datafit = Gaussian::new(&y);
     let weights = vec![3.0, 0.5, 0.0];
     let solver = ProximalGradient::<Vec<f64>>::new().tolerance(1e-10);
-    let typed = Problem::new(&x, datafit, Slope::new(weights.clone()))
+    let typed = PenalizedProblem::new(&x, datafit, Slope::new(weights.clone()))
         .normalize(Normalization::None)
         .fit_with(&solver)
         .unwrap();
@@ -299,7 +299,7 @@ fn gaussian_typed_and_runtime_fits_match_an_orthogonal_solution() {
 fn empty_feature_fits_and_weight_dimension_errors_are_explicit() {
     let x = matrix::Matrix::empty(3, 0);
     let solver = ProximalGradient::<Vec<f64>>::new();
-    let fit = Problem::new(&x, Gaussian::new(&[1.0, 2.0, 3.0]), Slope::new(vec![]))
+    let fit = PenalizedProblem::new(&x, Gaussian::new(&[1.0, 2.0, 3.0]), Slope::new(vec![]))
         .fit_with(&solver)
         .unwrap();
     assert_eq!(fit.termination(), Termination::Converged);
@@ -308,7 +308,7 @@ fn empty_feature_fits_and_weight_dimension_errors_are_explicit() {
     let x = matrix::Matrix::from_rows(&[&[0.0], &[1.0], &[2.0]]);
     for weights in [vec![], vec![1.0; 2], vec![-1.0]] {
         assert!(matches!(
-            Problem::new(&x, Gaussian::new(&[1.0, 2.0, 3.0]), Slope::new(weights))
+            PenalizedProblem::new(&x, Gaussian::new(&[1.0, 2.0, 3.0]), Slope::new(weights))
                 .fit_with(&solver),
             Err(FitError::InvalidInput { .. })
         ));
@@ -340,12 +340,12 @@ fn normalization_orders_optimization_coefficients_and_preserves_predictions() {
     let datafit = Gaussian::new(&y);
     let solver = ProximalGradient::<Vec<f64>>::new().tolerance(1e-10);
     let penalty = Slope::new(vec![0.15, 0.05]);
-    let lazy = Problem::new(&x, datafit, penalty.clone())
+    let lazy = PenalizedProblem::new(&x, datafit, penalty.clone())
         .with_centers(vec![3.0, 1.25])
         .with_scales(vec![2.0, 0.5])
         .fit_with(&solver)
         .unwrap();
-    let explicit = Problem::new(&normalized, datafit, penalty.clone())
+    let explicit = PenalizedProblem::new(&normalized, datafit, penalty.clone())
         .normalize(Normalization::None)
         .fit_with(&solver)
         .unwrap();

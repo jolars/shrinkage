@@ -181,12 +181,14 @@ pub(super) fn solve<M: ModelMatrix>(
                     let datafit = $datafit.fit_intercept(fit_intercept);
                     match method {
                         Method::Hybrid(solver) => {
-                            fit!(Problem::new(matrix, datafit, base), solver, |fit| {
-                                PointFit::model(NativeFit::Hybrid(Box::new(fit)), family)
-                            })
+                            fit!(
+                                PenalizedProblem::new(matrix, datafit, base),
+                                solver,
+                                |fit| { PointFit::model(NativeFit::Hybrid(Box::new(fit)), family) }
+                            )
                         }
                         Method::Proximal(settings) => fit!(
-                            Problem::new(
+                            PenalizedProblem::new(
                                 Box::new(MatrixDesign::<_, Col<f64>>::new(matrix))
                                     as Box<dyn RuntimeDesign>,
                                 datafit,

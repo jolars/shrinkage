@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use ndarray::{Array1, Array2};
 use shrinkage::{
-    Gaussian, GroupLinf, HybridCoordinateDescent, HybridStep, Normalization, Problem,
+    Gaussian, GroupLinf, HybridCoordinateDescent, HybridStep, Normalization, PenalizedProblem,
     ProximalGradient, ProximalPenalty, Termination,
 };
 
@@ -111,7 +111,7 @@ fn main() {
     // Warm up both fits, then alternate measurement order with fresh workspaces.
     for repetition in 0..=REPETITIONS {
         for use_hybrid in [repetition % 2 != 0, repetition % 2 == 0] {
-            let problem = Problem::new(
+            let problem = PenalizedProblem::new(
                 &x,
                 Gaussian::new(y.as_slice().unwrap()).fit_intercept(false),
                 penalty.clone(),

@@ -106,8 +106,9 @@ where
 /// use shrinkage::{Gaussian, Problem, ProximalGradient, Ridge};
 /// let x = Mat::from_fn(3, 1, |i, _| i as f64);
 /// let y = [1.0, 3.0, 5.0];
-/// let fit = Problem::new(&x, Gaussian::new(&y), Ridge::new(0.1))
-///     .fit_with(&ProximalGradient::<Col<f64>>::new())?;
+/// let fit = Problem::new(&x, Gaussian::new(&y))
+///     .with_solver(&ProximalGradient::<Col<f64>>::new())
+///     .fit(&Ridge::new(0.1))?;
 /// let predictions = fit.predict(&x)?;
 /// # }
 /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -202,9 +203,9 @@ impl<V> ProximalGradient<V> {
     /// Returns validation, component, line-search, or backend errors without
     /// returning a partial path. Iteration-limit results remain in the path and
     /// provide the next warm start.
-    pub fn solve_path<M, D, P, Q>(
+    pub fn solve_path<M, D, Q>(
         &self,
-        problem: &Problem<&M, D, P>,
+        problem: &Problem<&M, D>,
         penalties: &[Q],
     ) -> Result<Vec<ProximalFit>, FitError<M::Error>>
     where
@@ -305,7 +306,7 @@ pub(crate) struct Solution {
     pub working_set: WorkingSetDiagnostics,
 }
 
-impl<M, D, P, V> Solver<Problem<&M, D, P>> for ProximalGradient<V>
+impl<M, D, P, V> Solver<Problem<&M, D>, P> for ProximalGradient<V>
 where
     M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<V> + MatTransposeVecInto<V> + ?Sized,
     D: SmoothDatafit,
@@ -315,9 +316,9 @@ where
     type Fit = ProximalFit;
     type Error = FitError<M::Error>;
 
-    fn solve(&self, problem: &Problem<&M, D, P>) -> Result<Self::Fit, Self::Error> {
+    fn solve(&self, problem: &Problem<&M, D>, penalty: &P) -> Result<Self::Fit, Self::Error> {
         let threshold = self.stopping_threshold(problem.datafit())?;
-        self.validate_gap_penalty(problem.penalty())?;
+        self.validate_gap_penalty(penalty)?;
         if problem.datafit().n_obs() != problem.design().nrows() {
             return Err(invalid(
                 "datafit observation count must match training rows",
@@ -325,18 +326,12 @@ where
         }
         let prepared = problem.prepare(problem.datafit().fits_intercept())?;
         let mut design = NativeDesign::<_, V>::new_screenable(prepared);
-        let solution = iterate(
-            &mut design,
-            problem.datafit(),
-            problem.penalty(),
-            self,
-            threshold,
-        )?;
+        let solution = iterate(&mut design, problem.datafit(), penalty, self, threshold)?;
         ProximalFit::from_solution(solution, design.into_preprocessing())
     }
 }
 
-impl<M, D, P, V> ObservedSolver<Problem<&M, D, P>> for ProximalGradient<V>
+impl<M, D, P, V> ObservedSolver<Problem<&M, D>, P> for ProximalGradient<V>
 where
     M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<V> + MatTransposeVecInto<V> + ?Sized,
     D: SmoothDatafit,
@@ -345,12 +340,13 @@ where
 {
     fn solve_from_with_observer<O: SolverObserver + ?Sized>(
         &self,
-        problem: &Problem<&M, D, P>,
+        problem: &Problem<&M, D>,
+        penalty: &P,
         initial: Option<crate::InitialPoint<'_>>,
         observer: &mut O,
     ) -> Result<Self::Fit, Self::Error> {
         let threshold = self.stopping_threshold(problem.datafit())?;
-        self.validate_gap_penalty(problem.penalty())?;
+        self.validate_gap_penalty(penalty)?;
         if problem.datafit().n_obs() != problem.design().nrows() {
             return Err(invalid(
                 "datafit observation count must match training rows",
@@ -369,7 +365,7 @@ where
         let solution = iterate_with_workspace_observed(
             &mut design,
             problem.datafit(),
-            PathPoint::single(problem.penalty()),
+            PathPoint::single(penalty),
             self,
             threshold,
             &mut work,

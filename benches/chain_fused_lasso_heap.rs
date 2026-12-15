@@ -4,7 +4,7 @@ use std::hint::black_box;
 
 use faer::Col;
 use shrinkage::{
-    ChainFusedLasso, Gaussian, HybridCoordinateDescent, Normalization, Penalty, Problem,
+    ChainFusedLasso, Gaussian, HybridCoordinateDescent, Normalization, PenalizedProblem, Penalty,
     ProximalPenalty, Termination,
 };
 
@@ -42,8 +42,9 @@ fn main() {
         let (x, y) = fixture::dataset(n, p);
         for (label, fusion, budget) in [("fused", 1_000.0, 10_000), ("distinct", 0.0, 7)] {
             let penalty = ChainFusedLasso::new(0.0, fusion);
-            let problem = Problem::new(&x, Gaussian::new(&y).fit_intercept(false), penalty.clone())
-                .normalize(Normalization::None);
+            let problem =
+                PenalizedProblem::new(&x, Gaussian::new(&y).fit_intercept(false), penalty.clone())
+                    .normalize(Normalization::None);
             let profiler = dhat::Profiler::builder().testing().build();
             let fit = problem
                 .fit_with(&HybridCoordinateDescent::<Col<f64>>::new().max_iterations(budget))

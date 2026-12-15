@@ -9,14 +9,14 @@ use matrix::Matrix;
 use shrinkage::{
     Binomial, CoordinateDescent, CoordinatePenalty, Datafit, DiagonalHessianDatafit,
     DifferentiableDatafit, ElasticNet, FitError, Gaussian, Irls, IrlsFit, L1, Normalization,
-    PathOptions, Penalty, PenaltyMaximum, Problem, ProximalGradient, Ridge, SmoothDatafit,
+    PathOptions, PenalizedProblem, Penalty, PenaltyMaximum, ProximalGradient, Ridge, SmoothDatafit,
     StoppingCriterion, Termination,
 };
 
 #[test]
 fn binomial_lasso_solves_scalar_optimality_equation() {
     let x = Matrix::from_rows(&[&[-1.0], &[1.0]]);
-    let fit = Problem::new(
+    let fit = PenalizedProblem::new(
         &x,
         Binomial::new(&[0.0, 1.0]).fit_intercept(false),
         L1::new(0.2),
@@ -32,7 +32,7 @@ fn binomial_lasso_solves_scalar_optimality_equation() {
 #[test]
 fn intercept_recovers_empirical_log_odds() {
     let x = Matrix::empty(4, 0);
-    let fit = Problem::new(&x, Binomial::new(&[0.0, 1.0, 1.0, 1.0]), Ridge::new(0.5))
+    let fit = PenalizedProblem::new(&x, Binomial::new(&[0.0, 1.0, 1.0, 1.0]), Ridge::new(0.5))
         .fit_with(&Irls::new().tolerance(1e-11))
         .unwrap();
     assert_eq!(fit.termination(), Termination::Converged);
@@ -145,7 +145,7 @@ fn gaussian_agrees_with_existing_coordinate_descent() {
             Normalization::Standardize,
         ] {
             let problem =
-                Problem::new(&x, Gaussian::new(&y).fit_intercept(intercept), L1::new(0.1))
+                PenalizedProblem::new(&x, Gaussian::new(&y).fit_intercept(intercept), L1::new(0.1))
                     .normalize(normalization);
             let expected = problem
                 .fit_with(&CoordinateDescent::new().tolerance(1e-10))
@@ -178,7 +178,7 @@ fn paths_restore_features_and_match_full_sweeps_and_independent_fits() {
     let x = Matrix::from_rows(rows);
     let y = [0.1, 0.2, 0.9, 0.8, 0.3, 0.9];
     let solver = Irls::new().tolerance(1e-10).max_inner_iterations(10_000);
-    let problem = Problem::new(&x, Binomial::new(&y), L1::new(1.0));
+    let problem = PenalizedProblem::new(&x, Binomial::new(&y), L1::new(1.0));
     let lambdas = [1.0, 0.01, 0.1, 0.0, 0.01, 2.0, 0.1];
     let penalties = || lambdas.into_iter().map(L1::new).collect();
     let path = problem.fit_path_with(&solver, penalties()).unwrap();
@@ -191,7 +191,7 @@ fn paths_restore_features_and_match_full_sweeps_and_independent_fits() {
         .zip(full.fits())
         .zip(lambdas.map(L1::new))
     {
-        let independent = Problem::new(&x, Binomial::new(&y), penalty)
+        let independent = PenalizedProblem::new(&x, Binomial::new(&y), penalty)
             .fit_with(&solver)
             .unwrap();
         assert_eq!(fit.termination(), Termination::Converged);
@@ -222,7 +222,8 @@ fn automatic_paths_reuse_existing_threshold_and_anchor_conventions() {
     let x = Matrix::from_rows(&[&[-2.0], &[0.0], &[1.0], &[3.0]]);
     let y = [0.0, 0.0, 1.0, 0.0];
     let solver = Irls::new().tolerance(1e-10);
-    let problem = Problem::new(&x, Binomial::new(&y), L1::new(1.0)).normalize(Normalization::None);
+    let problem =
+        PenalizedProblem::new(&x, Binomial::new(&y), L1::new(1.0)).normalize(Normalization::None);
     assert_eq!(
         problem.maximum_penalty_with(&solver).unwrap(),
         PenaltyMaximum::Finite(0.125)
@@ -233,12 +234,12 @@ fn automatic_paths_reuse_existing_threshold_and_anchor_conventions() {
     assert_eq!(path.fits()[0].iterations(), 0);
     close(path.fits()[0].intercept(), (1.0_f64 / 3.0).ln());
     assert!(
-        Problem::new(&x, Binomial::new(&[1.0; 4]), L1::new(0.1))
+        PenalizedProblem::new(&x, Binomial::new(&[1.0; 4]), L1::new(0.1))
             .maximum_penalty_with(&solver)
             .is_err()
     );
     assert!(
-        Problem::new(
+        PenalizedProblem::new(
             &x,
             Binomial::new(&[1.0; 4]).fit_intercept(false),
             L1::new(0.1)
@@ -246,7 +247,7 @@ fn automatic_paths_reuse_existing_threshold_and_anchor_conventions() {
         .maximum_penalty_with(&solver)
         .is_ok()
     );
-    let ridge = Problem::new(&x, Binomial::new(&y), Ridge::new(1.0));
+    let ridge = PenalizedProblem::new(&x, Binomial::new(&y), Ridge::new(1.0));
     assert_eq!(
         ridge.maximum_penalty_with(&solver).unwrap(),
         PenaltyMaximum::Unbounded
@@ -256,7 +257,7 @@ fn automatic_paths_reuse_existing_threshold_and_anchor_conventions() {
             .fit_regularization_path_with(&solver, &PathOptions::new().nlambda(2))
             .is_ok()
     );
-    let elastic = Problem::new(&x, Binomial::new(&y), ElasticNet::from_alpha(0.0, 0.5));
+    let elastic = PenalizedProblem::new(&x, Binomial::new(&y), ElasticNet::from_alpha(0.0, 0.5));
     let path = elastic
         .fit_regularization_path_with(&solver, &PathOptions::new().nlambda(3))
         .unwrap();
@@ -284,12 +285,12 @@ fn normalization_back_transforms_predictions_and_penalty_scale() {
     for intercept in [false, true] {
         let solver = Irls::new().tolerance(1e-10);
         let penalty = ElasticNet::new(0.05, 0.1);
-        let fit = Problem::new(&x, Binomial::new(&y).fit_intercept(intercept), penalty)
+        let fit = PenalizedProblem::new(&x, Binomial::new(&y).fit_intercept(intercept), penalty)
             .with_centers(centers.to_vec())
             .with_scales(scales.to_vec())
             .fit_with(&solver)
             .unwrap();
-        let other = Problem::new(
+        let other = PenalizedProblem::new(
             &explicit,
             Binomial::new(&y).fit_intercept(intercept),
             penalty,
@@ -316,7 +317,7 @@ fn validates_inputs_and_stopping_rules_and_returns_fresh_limit_diagnostics() {
     let rows: &[&[f64]] = &[&[-2.0], &[1.0], &[3.0]];
     let x = Matrix::from_rows(rows);
     let y = [0.0, 0.2, 1.0];
-    let problem = Problem::new(&x, Binomial::new(&y), L1::new(0.001));
+    let problem = PenalizedProblem::new(&x, Binomial::new(&y), L1::new(0.001));
     for solver in [
         Irls::new().tolerance(0.0),
         Irls::new().tolerance(f64::NAN),
@@ -357,18 +358,18 @@ fn validates_inputs_and_stopping_rules_and_returns_fresh_limit_diagnostics() {
         vec![1.1; 3],
     ] {
         assert!(
-            Problem::new(&x, Binomial::new(&y), L1::new(0.1))
+            PenalizedProblem::new(&x, Binomial::new(&y), L1::new(0.1))
                 .fit_with(&Irls::new())
                 .is_err()
         );
     }
     assert!(
-        Problem::new(&Matrix::empty(0, 1), Binomial::new(&[]), L1::new(0.1))
+        PenalizedProblem::new(&Matrix::empty(0, 1), Binomial::new(&[]), L1::new(0.1))
             .fit_with(&Irls::new())
             .is_err()
     );
     assert!(
-        Problem::new(&x, Binomial::new(&y), L1::new(-1.0))
+        PenalizedProblem::new(&x, Binomial::new(&y), L1::new(-1.0))
             .fit_with(&Irls::new())
             .is_err()
     );
@@ -378,7 +379,7 @@ fn validates_inputs_and_stopping_rules_and_returns_fresh_limit_diagnostics() {
 fn separated_and_constant_boundary_models_remain_finite() {
     for y in [[0.0, 1.0], [0.0, 0.0], [1.0, 1.0]] {
         let x = Matrix::from_rows(&[&[-1.0], &[1.0]]);
-        let fit = Problem::new(&x, Binomial::new(&y), L1::new(0.0))
+        let fit = PenalizedProblem::new(&x, Binomial::new(&y), L1::new(0.0))
             .fit_with(&Irls::new().tolerance(1e-10))
             .unwrap();
         assert_eq!(fit.termination(), Termination::Converged);
@@ -393,7 +394,7 @@ fn ridge_and_elastic_net_match_proximal_gradient() {
     let x = Matrix::from_rows(&[&[-2.0, 1.0], &[-1.0, 0.0], &[1.0, 1.0], &[2.0, -1.0]]);
     let y = [0.0, 0.1, 0.7, 1.0];
     for (l1, l2) in [(0.0, 0.1), (0.05, 0.1)] {
-        let problem = Problem::new(&x, Binomial::new(&y), ElasticNet::new(l1, l2));
+        let problem = PenalizedProblem::new(&x, Binomial::new(&y), ElasticNet::new(l1, l2));
         let fit = problem.fit_with(&Irls::new().tolerance(1e-10)).unwrap();
         let other = problem
             .fit_with(&ProximalGradient::<Vec<f64>>::new().tolerance(1e-10))
@@ -445,7 +446,7 @@ impl DiagonalHessianDatafit for Exponential {
 #[test]
 fn external_datafit_backtracks_against_the_original_loss() {
     let x = Matrix::empty(1, 0);
-    let problem = Problem::new(&x, Exponential, Ridge::new(0.0));
+    let problem = PenalizedProblem::new(&x, Exponential, Ridge::new(0.0));
     assert!(matches!(
         problem.fit_with(&Irls::new().max_backtracks(0)),
         Err(FitError::LineSearchFailure { iteration: 1, .. })
@@ -480,7 +481,7 @@ impl CoordinatePenalty for IndexedL1 {
 #[test]
 fn external_coordinate_penalty_needs_no_proximal_map() {
     let x = Matrix::from_rows(&[&[1.0, 0.0], &[0.0, 1.0]]);
-    let fit = Problem::new(
+    let fit = PenalizedProblem::new(
         &x,
         Gaussian::new(&[3.0, 3.0]).fit_intercept(false),
         IndexedL1([0.5, 1.0]),
@@ -511,7 +512,7 @@ impl CoordinatePenalty for ShiftedRidge {
 #[test]
 fn zero_design_columns_still_minimize_external_penalties() {
     let x = Matrix::empty(2, 1);
-    let fit = Problem::new(
+    let fit = PenalizedProblem::new(
         &x,
         Gaussian::new(&[0.0; 2]).fit_intercept(false),
         ShiftedRidge,
@@ -525,7 +526,7 @@ fn zero_design_columns_still_minimize_external_penalties() {
 #[test]
 fn unpenalized_constant_columns_work_with_full_sweeps() {
     let x = Matrix::from_rows(&[&[3.0], &[3.0], &[3.0], &[3.0], &[3.0]]);
-    let fit = Problem::new(&x, Gaussian::new(&[1.0, 2.0, 4.0, 0.1, -3.2]), L1::new(0.0))
+    let fit = PenalizedProblem::new(&x, Gaussian::new(&[1.0, 2.0, 4.0, 0.1, -3.2]), L1::new(0.0))
         .fit_with(&Irls::new().working_sets(false))
         .unwrap();
     assert_eq!(fit.termination(), Termination::Converged);
@@ -565,7 +566,7 @@ fn invalid_external_hessians_are_rejected_before_stabilization() {
     let x = Matrix::from_rows(&[&[1.0], &[2.0]]);
     for h in [-1.0, f64::NAN, f64::INFINITY] {
         assert!(matches!(
-            Problem::new(&x, InvalidHessian(h), L1::new(0.0)).fit_with(&Irls::new()),
+            PenalizedProblem::new(&x, InvalidHessian(h), L1::new(0.0)).fit_with(&Irls::new()),
             Err(FitError::InvalidInput { .. })
         ));
     }
@@ -575,7 +576,7 @@ fn invalid_external_hessians_are_rejected_before_stabilization() {
 fn paths_retain_iteration_limit_results_and_warm_start_repeated_penalties() {
     let x = Matrix::from_rows(&[&[-2.0], &[-1.0], &[1.0], &[2.0]]);
     let y = [0.0, 0.1, 0.7, 1.0];
-    let problem = Problem::new(&x, Binomial::new(&y), L1::new(0.01));
+    let problem = PenalizedProblem::new(&x, Binomial::new(&y), L1::new(0.01));
     let path = problem
         .fit_path_with(
             &Irls::new().max_iterations(1).tolerance(1e-12),

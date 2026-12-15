@@ -7,7 +7,7 @@ use matrix::Matrix;
 use shrinkage::{
     AxisPenalty, Binomial, CoefficientLayout, CoordinateDescent, ElasticNet, FitError, Gaussian,
     GraphFusedLasso, GroupLinf, HypergraphTotalVariation, L1, Lasso, MultivariateGaussian,
-    Normalization, PathOptions, PathPenalty, PenaltyAxis, PenaltyMaximum, Problem,
+    Normalization, PathOptions, PathPenalty, PenalizedProblem, PenaltyAxis, PenaltyMaximum,
     ProximalGradient, Ridge, Slope, Termination,
 };
 
@@ -90,7 +90,7 @@ fn default_lasso_path_resolves_zero_penalty_criterion_per_point() {
 fn automatic_lasso_uses_normalized_null_gradient_and_keeps_metadata() {
     let x = Matrix::from_rows(&[&[8.0], &[10.0], &[12.0]]);
     let y = [1.0, 3.0, 5.0];
-    let problem = Problem::new(&x, Gaussian::new(&y), L1::new(99.0));
+    let problem = PenalizedProblem::new(&x, Gaussian::new(&y), L1::new(99.0));
     let solver = CoordinateDescent::new().tolerance(1e-10);
     let maximum = problem.maximum_penalty_with(&solver).unwrap();
     let expected = (8.0_f64 / 3.0).sqrt();
@@ -114,7 +114,7 @@ fn automatic_lasso_uses_normalized_null_gradient_and_keeps_metadata() {
 fn proximal_paths_preserve_independent_strengths_and_iteration_limits() {
     let x = Matrix::from_rows(&[&[-1.0], &[1.0]]);
     let y = [-3.0, 3.0];
-    let problem = Problem::new(&x, Gaussian::new(&y), L1::new(99.0));
+    let problem = PenalizedProblem::new(&x, Gaussian::new(&y), L1::new(99.0));
     let solver = ProximalGradient::new().tolerance(1e-10);
     let path = problem
         .fit_path_with(
@@ -178,7 +178,8 @@ fn mixing_and_ridge_anchors_are_explicit() {
 fn binomial_threshold_uses_optimized_intercept_and_rejects_undefined_null_model() {
     let x = Matrix::from_rows(&[&[-2.0], &[0.0], &[1.0], &[3.0]]);
     let y = [0.0, 0.0, 1.0, 0.0];
-    let problem = Problem::new(&x, Binomial::new(&y), L1::new(1.0)).normalize(Normalization::None);
+    let problem =
+        PenalizedProblem::new(&x, Binomial::new(&y), L1::new(1.0)).normalize(Normalization::None);
     let solver = ProximalGradient::new().tolerance(1e-10);
     assert_eq!(
         problem.maximum_penalty_with(&solver).unwrap(),
@@ -189,12 +190,12 @@ fn binomial_threshold_uses_optimized_intercept_and_rejects_undefined_null_model(
         .unwrap();
     assert_eq!(path.fits()[0].iterations(), 0);
     close(path.fits()[0].intercept(), (1.0_f64 / 3.0).ln());
-    let constant = Problem::new(&x, Binomial::new(&[1.0; 4]), L1::new(1.0));
+    let constant = PenalizedProblem::new(&x, Binomial::new(&[1.0; 4]), L1::new(1.0));
     assert!(matches!(
         constant.maximum_penalty_with(&solver),
         Err(FitError::InvalidInput { .. })
     ));
-    let fixed = Problem::new(
+    let fixed = PenalizedProblem::new(
         &x,
         Binomial::new(&[1.0; 4]).fit_intercept(false),
         L1::new(1.0),
@@ -239,7 +240,7 @@ fn multivariate_path_retains_response_intercepts_and_layout() {
     let y = [-1.0, 5.0, 4.0, 0.0];
     let layout = CoefficientLayout::new(1, 2).unwrap();
     let term = |lambda| AxisPenalty::new(layout, PenaltyAxis::Features, L1::new(lambda));
-    let problem = Problem::new(&x, MultivariateGaussian::new(&y, 2, 2), term(99.0));
+    let problem = PenalizedProblem::new(&x, MultivariateGaussian::new(&y, 2, 2), term(99.0));
     let solver = ProximalGradient::new().tolerance(1e-10);
     let path = problem
         .fit_path_with(&solver, vec![term(3.0), term(1.0), term(0.0)])
@@ -298,7 +299,7 @@ fn sequence_options_validate_and_handle_zero_start() {
 fn automatic_slope_path_has_independent_orthogonal_solution() {
     let x = Matrix::from_rows(&[&[-1.0, -1.0], &[-1.0, 1.0], &[1.0, -1.0], &[1.0, 1.0]]);
     let y = [-1.0, -7.0, 9.0, 3.0];
-    let problem = Problem::new(&x, Gaussian::new(&y), Slope::new(vec![2.0, 1.0]));
+    let problem = PenalizedProblem::new(&x, Gaussian::new(&y), Slope::new(vec![2.0, 1.0]));
     let path = problem
         .fit_regularization_path_with(
             &ProximalGradient::new().tolerance(1e-10),
@@ -318,7 +319,8 @@ fn automatic_mixing_paths_and_ridge_overrides_fit_the_actual_penalty() {
     let y = [-3.0, 3.0];
     let solver = ProximalGradient::new().tolerance(1e-10);
     for alpha in [0.0, 0.25, 1.0] {
-        let problem = Problem::new(&x, Gaussian::new(&y), ElasticNet::from_alpha(0.0, alpha));
+        let problem =
+            PenalizedProblem::new(&x, Gaussian::new(&y), ElasticNet::from_alpha(0.0, alpha));
         let path = problem
             .fit_regularization_path_with(&solver, &PathOptions::new().nlambda(3))
             .unwrap();
@@ -334,7 +336,7 @@ fn automatic_mixing_paths_and_ridge_overrides_fit_the_actual_penalty() {
             close(path.lambda_start().unwrap(), 3000.0);
         }
     }
-    let ridge = Problem::new(&x, Gaussian::new(&y), Ridge::new(99.0));
+    let ridge = PenalizedProblem::new(&x, Gaussian::new(&y), Ridge::new(99.0));
     let path = ridge
         .fit_regularization_path_with(&solver, &PathOptions::new().nlambda(1).lambda_start(2.0))
         .unwrap();
@@ -354,7 +356,7 @@ fn correlated_paths_reintroduce_features_and_pass_full_kkt_checks() {
         &[6.0, 6.0, 3.0, 0.0],
     ]);
     let y = [3.0, -1.0, 2.0, 5.0, 1.0, 4.0];
-    let problem = Problem::new(&x, Gaussian::new(&y), L1::new(1.0));
+    let problem = PenalizedProblem::new(&x, Gaussian::new(&y), L1::new(1.0));
     let lambdas = [3.0, 0.1, 1.0, 0.01, 2.0, 0.1, 0.0];
     let penalties = || lambdas.iter().map(|&v| L1::new(v)).collect();
     let solver = CoordinateDescent::new()
@@ -427,7 +429,7 @@ fn zero_feature_response_axis_slope_paths_keep_null_intercepts() {
     let y = [1.0, 3.0, -2.0, 4.0];
     let layout = CoefficientLayout::new(0, 2).unwrap();
     let penalty = AxisPenalty::new(layout, PenaltyAxis::Responses, Slope::new(vec![1.0, 0.5]));
-    let problem = Problem::new(&x, MultivariateGaussian::new(&y, 2, 2), penalty);
+    let problem = PenalizedProblem::new(&x, MultivariateGaussian::new(&y, 2, 2), penalty);
     let path = problem
         .fit_regularization_path_with(&ProximalGradient::new(), &PathOptions::new().nlambda(2))
         .unwrap();

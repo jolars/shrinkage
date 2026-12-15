@@ -5,8 +5,8 @@ use std::{hint::black_box, time::Duration};
 use criterion::{Criterion, criterion_group, criterion_main};
 use faer::Col;
 use shrinkage::{
-    Gaussian, HybridCoordinateDescent, HybridStep, Normalization, Problem, ProximalGradient,
-    Termination,
+    Gaussian, HybridCoordinateDescent, HybridStep, Normalization, PenalizedProblem,
+    ProximalGradient, Termination,
 };
 
 #[path = "common/slope.rs"]
@@ -16,8 +16,9 @@ fn solves(c: &mut Criterion) {
     for (n, p) in [(256, 64), (512, 128)] {
         for (name, block_size) in [("distinct", 1), ("tied", 4), ("clustered", p)] {
             let (x, y, penalty) = fixture::dataset(n, p, block_size, 0.8);
-            let problem = Problem::new(&x, Gaussian::new(&y).fit_intercept(false), penalty.clone())
-                .normalize(Normalization::None);
+            let problem =
+                PenalizedProblem::new(&x, Gaussian::new(&y).fit_intercept(false), penalty.clone())
+                    .normalize(Normalization::None);
             let pg = ProximalGradient::<Col<f64>>::new()
                 .tolerance(1e-8)
                 .max_iterations(100_000);

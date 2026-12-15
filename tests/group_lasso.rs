@@ -5,8 +5,8 @@ mod matrix;
 
 use shrinkage::{
     Datafit, DisjointGroups, FitError, Gaussian, GroupLasso, L1, MatrixDesign, Normalization,
-    Penalty, Problem, ProximalGradient, ProximalPenalty, RuntimeProblem, Scaled, Termination,
-    UncoveredPolicy,
+    PenalizedProblem, Penalty, ProximalGradient, ProximalPenalty, RuntimeProblem, Scaled,
+    Termination, UncoveredPolicy,
 };
 
 fn close(actual: f64, expected: f64, tolerance: f64) {
@@ -280,7 +280,7 @@ fn correlated_gaussian_fits_match_a_constructed_kkt_reference() {
         let solver = ProximalGradient::<Vec<f64>>::new()
             .tolerance(1e-10)
             .initial_step(8.0);
-        let typed = Problem::new(&x, datafit, penalty.clone())
+        let typed = PenalizedProblem::new(&x, datafit, penalty.clone())
             .normalize(Normalization::None)
             .fit_with(&solver)
             .unwrap();
@@ -335,12 +335,12 @@ fn normalization_preserves_predictions_and_penalizes_optimization_coefficients()
     let solver = ProximalGradient::<Vec<f64>>::new().tolerance(1e-10);
     for fit_intercept in [false, true] {
         let datafit = Gaussian::new(&y).fit_intercept(fit_intercept);
-        let lazy = Problem::new(&x, datafit, penalty.clone())
+        let lazy = PenalizedProblem::new(&x, datafit, penalty.clone())
             .with_centers(vec![3.0, 1.25])
             .with_scales(vec![2.0, 0.5])
             .fit_with(&solver)
             .unwrap();
-        let explicit = Problem::new(&normalized, datafit, penalty.clone())
+        let explicit = PenalizedProblem::new(&normalized, datafit, penalty.clone())
             .normalize(Normalization::None)
             .fit_with(&solver)
             .unwrap();
@@ -389,7 +389,7 @@ fn zero_design_and_empty_features_fit_the_free_intercept() {
             UncoveredPolicy::Reject,
         )
         .unwrap();
-        let fit = Problem::new(
+        let fit = PenalizedProblem::new(
             &x,
             Gaussian::new(&[1.0, 2.0, 3.0]),
             GroupLasso::new(0.5, groups),
@@ -402,7 +402,7 @@ fn zero_design_and_empty_features_fit_the_free_intercept() {
     }
     let x = matrix::Matrix::empty(3, 2);
     assert!(matches!(
-        Problem::new(&x, Gaussian::new(&[1.0, 2.0, 3.0]), penalty(0.0))
+        PenalizedProblem::new(&x, Gaussian::new(&[1.0, 2.0, 3.0]), penalty(0.0))
             .fit_with(&ProximalGradient::<Vec<f64>>::new()),
         Err(FitError::InvalidInput { .. })
     ));

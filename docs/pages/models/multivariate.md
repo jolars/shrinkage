@@ -28,8 +28,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let y = [1.0, 5.0, 4.0, 2.0, -6.0, 2.0, -3.0, -1.0];
     let layout = CoefficientLayout::new(2, 2)?;
     let penalty = AxisPenalty::new(layout, PenaltyAxis::Features, Ridge::new(0.5));
-    let fit = Problem::new(&x, MultivariateGaussian::new(&y, 4, 2), penalty)
-        .fit_with(&ProximalGradient::<Col<f64>>::new())?;
+    let fit = Problem::new(&x, MultivariateGaussian::new(&y, 4, 2))
+        .with_solver(&ProximalGradient::<Col<f64>>::new())
+        .fit(&penalty)?;
     assert_eq!(fit.termination(), Termination::Converged);
     println!("First response: {:?}", fit.coefficients_for_response(0));
     println!("Intercepts: {:?}", fit.intercepts());

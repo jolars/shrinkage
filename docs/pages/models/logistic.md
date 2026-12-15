@@ -25,7 +25,9 @@ use shrinkage::{Binomial, Irls, Problem, Ridge, Termination};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let x = Mat::from_fn(6, 2, |i, j| if j == 0 { i as f64 } else { (i % 2) as f64 });
     let y = [0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
-    let fit = Problem::new(&x, Binomial::new(&y), Ridge::new(0.2)).fit_with(&Irls::new())?;
+    let fit = Problem::new(&x, Binomial::new(&y))
+        .with_solver(&Irls::new())
+        .fit(&Ridge::new(0.2))?;
     assert_eq!(fit.termination(), Termination::Converged);
     let probabilities: Vec<_> = fit
         .predict(&x)?

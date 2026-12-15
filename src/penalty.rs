@@ -151,13 +151,13 @@ impl Penalty for L1 {
 /// ```compile_fail
 /// use shrinkage::{FitError, Gaussian, Penalty, Problem, ProximalGradient};
 /// use shrinkage::lazymatrix::{ColumnStats, MatVecInto, MatTransposeVecInto, RawColumns};
-/// fn fit<M, P>(problem: &Problem<&M, Gaussian<'_>, P>)
+/// fn fit<M, P>(problem: &Problem<&M, Gaussian<'_>>, penalty: &P)
 /// where
 ///     M: RawColumns<f64> + ColumnStats<f64>
 ///         + MatVecInto<Vec<f64>> + MatTransposeVecInto<Vec<f64>>,
 ///     P: Penalty<Error = FitError>,
 /// {
-///     let _ = problem.fit_with(&ProximalGradient::<Vec<f64>>::new());
+///     let _ = problem.with_solver(&ProximalGradient::<Vec<f64>>::new()).fit(penalty);
 /// }
 /// ```
 pub trait ProximalPenalty: Penalty<Error = FitError> {

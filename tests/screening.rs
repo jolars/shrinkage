@@ -5,9 +5,9 @@ mod matrix;
 
 use matrix::Matrix;
 use shrinkage::{
-    Binomial, ChainFusedLasso, ClusteredLasso, Gaussian, L1, MatrixDesign, Normalization, Problem,
-    ProximalFit, ProximalGradient, ProximalPenalty, RuntimeProblem, Slope, StoppingCriterion,
-    Termination,
+    Binomial, ChainFusedLasso, ClusteredLasso, Gaussian, L1, MatrixDesign, Normalization,
+    PenalizedProblem, ProximalFit, ProximalGradient, ProximalPenalty, RuntimeProblem, Slope,
+    StoppingCriterion, Termination,
 };
 
 struct BorrowedPenalty<'a>(&'a dyn ProximalPenalty);
@@ -136,7 +136,7 @@ fn proximal_gap_stopping_uses_a_fixed_null_loss_with_or_without_screening() {
         let null_loss =
             y.iter().map(|y| (y - null_intercept).powi(2)).sum::<f64>() / (2.0 * y.len() as f64);
         for screening in [false, true] {
-            let fit = Problem::new(
+            let fit = PenalizedProblem::new(
                 &matrix,
                 Gaussian::new(&y).fit_intercept(intercept),
                 penalty.clone(),
@@ -167,7 +167,7 @@ fn a_loose_certificate_cannot_converge_even_with_a_zero_mapping() {
     let matrix = Matrix::from_rows(&[&[0.0, 0.0], &[0.0, 0.0]]);
     let penalty = ChainFusedLasso::new(0.0, 0.2);
     let datafit = Gaussian::new(&[-1.0, 1.0]);
-    let problem = Problem::new(&matrix, datafit, penalty);
+    let problem = PenalizedProblem::new(&matrix, datafit, penalty);
     let solver = ProximalGradient::new().max_iterations(3).screening(false);
     assert_eq!(problem.fit_with(&solver).unwrap().stopping_value(), 0.0);
 
@@ -184,7 +184,7 @@ fn a_loose_certificate_cannot_converge_even_with_a_zero_mapping() {
 #[test]
 fn a_zero_null_loss_uses_the_absolute_component() {
     let matrix = Matrix::from_rows(&[&[1.0], &[2.0]]);
-    let problem = Problem::new(&matrix, Gaussian::new(&[0.0, 0.0]), Slope::new(vec![0.1]));
+    let problem = PenalizedProblem::new(&matrix, Gaussian::new(&[0.0, 0.0]), Slope::new(vec![0.1]));
     for absolute in [0.0, 1e-10] {
         let criterion = StoppingCriterion::DualityGap {
             absolute,
@@ -219,7 +219,7 @@ fn proximal_screening_matches_unscreened_gaussian_and_binomial() {
             for penalty in &penalties {
                 let on = ProximalGradient::new().tolerance(1e-8);
                 let off = on.clone().screening(false);
-                let problem = Problem::new(
+                let problem = PenalizedProblem::new(
                     &matrix,
                     Gaussian::new(&y).fit_intercept(intercept),
                     BorrowedPenalty(&**penalty),
@@ -233,7 +233,7 @@ fn proximal_screening_matches_unscreened_gaussian_and_binomial() {
                 assert!(disabled.dual_certificate().is_none());
                 check_certificate(&enabled, &rows, &y, &**penalty, false, intercept);
 
-                let problem = Problem::new(
+                let problem = PenalizedProblem::new(
                     &matrix,
                     Binomial::new(&binary).fit_intercept(intercept),
                     BorrowedPenalty(&**penalty),
@@ -254,7 +254,7 @@ fn proximal_screening_matches_unscreened_gaussian_and_binomial() {
 fn paths_reset_certified_zeros_and_allow_features_to_reactivate() {
     let x = Matrix::from_rows(&[&[-2.0, 0.0], &[-1.0, 0.0], &[1.0, 0.0], &[2.0, 0.0]]);
     let y = [-6.0, -3.0, 3.0, 6.0];
-    let problem = Problem::new(&x, Gaussian::new(&y), Slope::new(vec![1.0, 1.0]))
+    let problem = PenalizedProblem::new(&x, Gaussian::new(&y), Slope::new(vec![1.0, 1.0]))
         .normalize(Normalization::None);
     let solver = ProximalGradient::new().tolerance(1e-9);
     let penalties = vec![
@@ -266,7 +266,7 @@ fn paths_reset_certified_zeros_and_allow_features_to_reactivate() {
     assert_eq!(path.fits()[0].screening_diagnostics().active_dimension, 0);
     assert!(path.fits()[1].coefficients()[0] > 2.0);
     for (penalty, fit) in path.iter() {
-        let cold = Problem::new(&x, Gaussian::new(&y), penalty.clone())
+        let cold = PenalizedProblem::new(&x, Gaussian::new(&y), penalty.clone())
             .normalize(Normalization::None)
             .fit_with(&solver.clone().screening(false))
             .unwrap();
@@ -288,7 +288,7 @@ fn boxed_runtime_retains_capabilities_and_unsupported_penalties_keep_fitting() {
     let fit = runtime.fit_with(&ProximalGradient::new()).unwrap();
     assert!(fit.dual_certificate().is_some());
     assert_eq!(fit.screening_diagnostics().screened_features, 1);
-    let ridge = Problem::new(&x, Gaussian::new(&y), shrinkage::Ridge::new(0.1))
+    let ridge = PenalizedProblem::new(&x, Gaussian::new(&y), shrinkage::Ridge::new(0.1))
         .fit_with(&ProximalGradient::new())
         .unwrap();
     assert!(ridge.dual_certificate().is_none());
@@ -306,7 +306,7 @@ fn degenerate_strengths_use_valid_zero_certificates_without_restrictions() {
         Box::new(Slope::new(vec![0.0; 2])),
     ];
     for penalty in penalties {
-        let fit = Problem::new(&x, Binomial::new(&y), penalty)
+        let fit = PenalizedProblem::new(&x, Binomial::new(&y), penalty)
             .fit_with(&ProximalGradient::new())
             .unwrap();
         assert_eq!(fit.dual_certificate().unwrap(), &[0.0; 3]);
@@ -339,7 +339,7 @@ fn binomial_candidate_projection_preserves_domain_at_extreme_logits() {
 #[test]
 fn empty_feature_problems_keep_original_intercept_and_finite_diagnostics() {
     let x = Matrix::empty(3, 0);
-    let fit = Problem::new(&x, Gaussian::new(&[1.0, 2.0, 3.0]), Slope::new(vec![]))
+    let fit = PenalizedProblem::new(&x, Gaussian::new(&[1.0, 2.0, 3.0]), Slope::new(vec![]))
         .fit_with(&ProximalGradient::new())
         .unwrap();
     assert_eq!(fit.termination(), Termination::Converged);

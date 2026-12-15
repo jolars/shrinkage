@@ -22,8 +22,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map(|i| 2.0 + x[(i, 0)] - x[(i, 1)] + 0.5 * x[(i, 3)] - 0.5 * x[(i, 4)])
         .collect();
     let penalty = Slope::new(vec![0.5, 0.4, 0.3, 0.2, 0.1]);
-    let fit = Problem::new(&x, Gaussian::new(&y), penalty)
-        .fit_with(&HybridCoordinateDescent::<Col<f64>>::new())?;
+    let fit = Problem::new(&x, Gaussian::new(&y))
+        .with_solver(&HybridCoordinateDescent::<Col<f64>>::new())
+        .fit(&penalty)?;
     assert_eq!(fit.termination(), Termination::Converged);
     println!("Coefficients: {:?}", fit.coefficients());
     println!("Magnitude labels: {:?}", fit.cluster_labels());

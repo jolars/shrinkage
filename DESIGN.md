@@ -118,13 +118,14 @@ The module layout separates `problem`, `datafit`, `penalty`, `fit`, `model`,
 `error`, and `solver`. Named convenience wrappers live in `model/`, individual
 datafits in `datafit/`, and fitted result types in `fit/`. Their module roots
 define shared capabilities and utilities and re-export the concrete types.
-`Lasso` builds a typed `Problem`; `CoordinateDescent` implements
-`Solver<Problem<&M, Gaussian, L1>>` and owns the iteration machinery.
-`Problem::fit_with` accepts external solvers with their own result and error
-types. Component accessors expose the design, datafit, penalty, and
-normalization settings to those solvers. Unsupported typed compositions have no
-`Solver` implementation for coordinate descent. Selecting coordinate descent for
-runtime proximal oracles returns a compatibility error.
+`Lasso` builds a typed problem. `CoordinateDescent` implements
+`Solver<Problem<&M, Gaussian>, L1>` and owns the iteration machinery.
+`Problem::with_solver` accepts external solvers with their own result and error
+types. Component accessors expose the design, datafit, and normalization
+settings. The solver receives the penalty as a separate argument. Unsupported
+typed compositions have no `Solver` implementation for coordinate descent.
+Selecting coordinate descent for runtime proximal oracles returns a
+compatibility error.
 
 `Datafit` and `Penalty` provide fallible value evaluation. Gaussian residual
 loss and L1 coordinate minimization are shared with the specialized solver,
@@ -1302,24 +1303,29 @@ family/penalty-specific. For multiple penalties, allow independent strengths and
 meaningful mixing parameterizations without assuming every tuning problem is
 one-dimensional.
 
-`PathSolver` provides owned explicit penalty paths through
-`Problem::fit_path_with`. `RegularizationPathSolver` adds maximum-penalty
-queries and `fit_regularization_path_with`, generating the sequence within one
-prepared fit. `Lasso` supplies corresponding convenience methods. `PathFit`
-retains ordered fitted models, complete penalty settings, and automatic sequence
-metadata. Existing proximal path methods retain their vector return types.
-Explicit points preserve caller order, including repeated, increasing, and mixed
+`Problem` holds the design, loss, and training normalization. `fit` takes one
+penalty. `fit_path` accepts either an `Explicit` request with owned candidates
+or an `Automatic` request with a penalty template and sequence options.
+`with_solver` selects the solver for either operation. Default solver selection
+uses the datafit and complete penalty type, including the generated penalty type
+for automatic requests. Gaussian L1 defaults to coordinate descent. IRLS handles
+Gaussian ridge and elastic net and the three separable penalties for binomial
+loss. `maximum_penalty` queries the threshold using a template. `PathFit`
+retains ordered fitted models, complete penalties, and automatic sequence
+metadata. Serial solvers share the path traversal, stopping, and result
+construction while retaining their prepared design and point solver. Explicit
+points preserve caller order, including repeated, increasing, and mixed
 penalties. Every explicit point is fitted, iteration-limit points warm the next
 fit, and errors return no partial path. Results own independent original-scale
 parameters and preprocessing.
 
 `NullModelDatafit` and `PathPenalty` are opt-in capabilities for exact null
-intercepts, penalty thresholds, and strength construction. `PathDatafit`
-combines the null-model and smooth-loss capabilities for runtime erasure.
-`RuntimePathProblem` and `ErasedPathPenalty` retain automatic capabilities
-before boxing, while ordinary runtime explicit paths continue to accept
-arbitrary smooth datafits and complete proximal terms. Dispatch stays outside
-scalar loops.
+intercepts, penalty thresholds, and strength construction. Each solver defines
+which complete penalties it can fit. `PathDatafit` combines the null-model and
+smooth-loss capabilities for runtime erasure. `RuntimePathProblem` and
+`ErasedPathPenalty` retain automatic capabilities before boxing, while ordinary
+runtime explicit paths continue to accept arbitrary smooth datafits and complete
+proximal terms. Dispatch stays outside scalar loops.
 
 Automatic sequences use 100 log-spaced points by default. Their endpoint ratio
 is `0.01` when observations are fewer than features, or `0.0001` otherwise.
@@ -1367,16 +1373,15 @@ Gaussian sums over responses, and binomial includes fractional-response entropy.
 a `PathTermination` separate from model convergence.
 
 HybridCoordinateDescent paths return `PathFit<HybridFit, P>` for Gaussian and
-binomial datafits with the supported hybrid penalties. Graph fused lasso and
-hypergraph total variation use explicit sequences. Each path prepares the design
-once, retains optimization-scale coefficients and intercepts, and reuses native
-products, partition buffers, and logistic IRLS buffers. Budgets and diagnostic
-counters reset per point. Screening restrictions reset, partitions rebuild for
-the new penalty, and weighted summaries refresh for each quadratic model.
-Automatic working sets resolve to `EverActive` and retain activation history.
-Full original-loss checks certify every returned point. `task bench:paths`
-compares complete warm paths and cold fits at identical strengths and
-tolerances, including allocations and peak live storage.
+binomial datafits with the supported hybrid penalties. Each path prepares the
+design once, retains optimization-scale coefficients and intercepts, and reuses
+native products, partition buffers, and logistic IRLS buffers. Budgets and
+diagnostic counters reset per point. Screening restrictions reset, partitions
+rebuild for the new penalty, and weighted summaries refresh for each quadratic
+model. Automatic working sets resolve to `EverActive` and retain activation
+history. Full original-loss checks certify every returned point.
+`task bench:paths` compares complete warm paths and cold fits at identical
+strengths and tolerances, including allocations and peak live storage.
 
 Coordinate paths cache column summaries, residual offsets, correlations, dual
 certificate storage, and working-set masks across points. Gap Safe screening
@@ -1398,9 +1403,8 @@ binary-stratified constructors use a fixed SplitMix64 Fisher-Yates shuffle with
 unbiased bounded sampling. Stratification balances each class and total fold
 size. Fractional binomial responses use supplied or ordinary shuffled folds.
 
-`Problem::cross_validate_path_with` and
-`cross_validate_regularization_path_with` compose existing `PathSolver` and
-`RegularizationPathSolver` implementations. `Lasso` exposes equivalent
+`Problem::cross_validate_path` accepts the same explicit and automatic requests
+as `fit_path` and uses the same solver selection. `Lasso` exposes equivalent
 convenience methods. `CrossValidationDatafit` rebuilds Gaussian and binomial
 families on training responses, preserving the intercept setting. `RowSubset`
 gathers raw observations into owned dense or CSC backend storage, using
@@ -2045,22 +2049,23 @@ must not get ahead of implemented and verified combinations.
 ## Solver observations for documentation
 
 Single typed fits may implement `ObservedSolver` in addition to `Solver`.
-`Problem::fit_with_observer` exposes borrowed optimization-scale coefficients,
-the intercept, the iteration count, and the accepted step kind. Observers cannot
-change numerical state, acceptance, or stopping. Ordinary fits use the same
-kernels with a statically dispatched no-op observer, without trace storage.
-Coordinate descent reports coordinate and intercept updates. Proximal gradient
-reports accepted full updates. IRLS reports accepted outer updates. Gaussian
-hybrid reports proximal transitions and complete cluster sweeps; binomial hybrid
-reports accepted outer updates on the original objective and retains its
-cumulative inner iteration count. Observers may also implement `observe_inner`
-to receive IRLS coordinate updates, hybrid block updates, and binomial hybrid
-quadratic steps. These callbacks include the parent outer iteration and the
-inner iteration count. Surrogate states need not descend the original objective
-or become accepted outer states. Closure observers ignore them by default, and
-rejected line-search trials remain omitted. Initialization and successful final
-states are always observed, including initially optimal and iteration-limited
-fits. Paths and erased runtime fits retain their existing interfaces.
+`ConfiguredProblem::fit_observed` exposes borrowed optimization-scale
+coefficients, the intercept, the iteration count, and the accepted step kind.
+Observers cannot change numerical state, acceptance, or stopping. Ordinary fits
+use the same kernels with a statically dispatched no-op observer, without trace
+storage. Coordinate descent reports coordinate and intercept updates. Proximal
+gradient reports accepted full updates. IRLS reports accepted outer updates.
+Gaussian hybrid reports proximal transitions and complete cluster sweeps;
+binomial hybrid reports accepted outer updates on the original objective and
+retains its cumulative inner iteration count. Observers may also implement
+`observe_inner` to receive IRLS coordinate updates, hybrid block updates, and
+binomial hybrid quadratic steps. These callbacks include the parent outer
+iteration and the inner iteration count. Surrogate states need not descend the
+original objective or become accepted outer states. Closure observers ignore
+them by default, and rejected line-search trials remain omitted. Initialization
+and successful final states are always observed, including initially optimal and
+iteration-limited fits. Paths and erased runtime fits retain their existing
+interfaces.
 
 The documentation explorer lives in a separate Cargo workspace and compiles
 these library implementations to WebAssembly. It fixes the intercept at zero and

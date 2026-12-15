@@ -20,8 +20,9 @@ use shrinkage::{Gaussian, Problem, ProximalGradient, Ridge, Termination};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let x = Mat::from_fn(3, 1, |i, _| i as f64);
-    let fit = Problem::new(&x, Gaussian::new(&[1.0, 3.0, 5.0]), Ridge::new(0.1))
-        .fit_with(&ProximalGradient::<Col<f64>>::new())?;
+    let fit = Problem::new(&x, Gaussian::new(&[1.0, 3.0, 5.0]))
+        .with_solver(&ProximalGradient::<Col<f64>>::new())
+        .fit(&Ridge::new(0.1))?;
     assert_eq!(fit.termination(), Termination::Converged);
     println!("Coefficients: {:?}", fit.coefficients());
     Ok(())

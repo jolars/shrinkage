@@ -6,7 +6,7 @@ mod matrix;
 use matrix::Matrix;
 use shrinkage::{
     AxisPenalty, CoefficientLayout, Datafit, ElasticNet, FitError, Gaussian, Masked, MatrixDesign,
-    MultivariateGaussian, Normalization, Penalty, PenaltyAxis, Problem, ProximalGradient,
+    MultivariateGaussian, Normalization, PenalizedProblem, Penalty, PenaltyAxis, ProximalGradient,
     ProximalPenalty, RestrictedProximalPenalty, RuntimeMultivariateProblem, Scaled, Termination,
 };
 
@@ -164,7 +164,7 @@ fn row_compositions_match_analytic_fits_and_keep_intercepts_unpenalized() {
                     axis,
                     Scaled::new(scale, Masked::new(mask.clone(), ElasticNet::new(0.2, 0.4))),
                 );
-                let typed = Problem::new(&x, datafit, penalty.clone())
+                let typed = PenalizedProblem::new(&x, datafit, penalty.clone())
                     .normalize(Normalization::None)
                     .fit_with(&solver)
                     .unwrap();
@@ -237,7 +237,7 @@ fn feature_row_masks_match_independent_normalized_response_fits() {
                 0.5,
                 Masked::new(vec![true, false], ElasticNet::new(0.2, 0.4)),
             );
-            let fit = Problem::new(
+            let fit = PenalizedProblem::new(
                 &x,
                 MultivariateGaussian::new(&y, 4, 3).fit_intercept(intercept),
                 AxisPenalty::new(layout, PenaltyAxis::Features, inner.clone()),
@@ -249,7 +249,7 @@ fn feature_row_masks_match_independent_normalized_response_fits() {
             let predictions = fit.predict(&x).unwrap();
             let mut objective = 0.0;
             for (response, targets) in y.chunks_exact(4).enumerate() {
-                let independent = Problem::new(
+                let independent = PenalizedProblem::new(
                     &x,
                     Gaussian::new(targets).fit_intercept(intercept),
                     inner.clone(),
@@ -284,7 +284,7 @@ fn feature_row_masks_match_independent_normalized_response_fits() {
 fn empty_rows_and_zero_scales_still_validate_masks_and_parameters() {
     let x = Matrix::empty(3, 0);
     let y = [1.0, 2.0, 3.0, -3.0, 1.0, -1.0];
-    let fit = Problem::new(
+    let fit = PenalizedProblem::new(
         &x,
         MultivariateGaussian::new(&y, 3, 2),
         AxisPenalty::new(

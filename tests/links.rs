@@ -7,7 +7,7 @@ use matrix::Matrix;
 use shrinkage::{
     Binomial, ConvexLink, Datafit, DiagonalHessianDatafit, DifferentiableDatafit, ElasticNet,
     FitError, Gaussian, Identity, Irls, L1, Link, Logit, Normalization, NullModelDatafit,
-    PathOptions, Probit, Problem, QuadraticModelDatafit, Ridge, Termination,
+    PathOptions, PenalizedProblem, Probit, QuadraticModelDatafit, Ridge, Termination,
     TwiceDifferentiableLink,
 };
 
@@ -84,7 +84,7 @@ fn observed_hessian_can_be_negative_while_fisher_curvature_is_positive() {
     assert_eq!(observed, [-1.0]);
     assert_eq!(fisher, [1.0]);
     let x = Matrix::empty(1, 0);
-    let fit = Problem::new(&x, datafit, Ridge::new(0.0))
+    let fit = PenalizedProblem::new(&x, datafit, Ridge::new(0.0))
         .fit_from_with_observer(
             &Irls::new().tolerance(1e-11),
             shrinkage::InitialPoint {
@@ -104,7 +104,7 @@ fn probit_intercept_and_automatic_path_use_the_selected_link() {
     let datafit = Binomial::new(&[0.0, 1.0, 1.0, 1.0]).with_link(Probit);
     let expected = Probit.link(0.75).unwrap();
     close(datafit.null_intercepts().unwrap()[0], expected, 1e-14);
-    let problem = Problem::new(&x, datafit, Ridge::new(0.1));
+    let problem = PenalizedProblem::new(&x, datafit, Ridge::new(0.1));
     let fit = problem.fit_with(&Irls::new().tolerance(1e-11)).unwrap();
     assert_eq!(fit.termination(), Termination::Converged);
     close(fit.intercept(), expected, 1e-9);
@@ -117,7 +117,7 @@ fn probit_intercept_and_automatic_path_use_the_selected_link() {
         1e-9,
     );
     let x = Matrix::from_rows(&[&[-2.0], &[-1.0], &[1.0], &[2.0]]);
-    let problem = Problem::new(&x, datafit, L1::new(1.0));
+    let problem = PenalizedProblem::new(&x, datafit, L1::new(1.0));
     let path = problem
         .fit_regularization_path_with(
             &Irls::new().tolerance(1e-10),
@@ -164,7 +164,7 @@ fn probit_matches_independent_high_precision_fixtures() {
                 }
             }
         } else {
-            let problem = Problem::new(
+            let problem = PenalizedProblem::new(
                 &x,
                 Binomial::new(&y).with_link(Probit),
                 ElasticNet::new(values[0], values[1]),
@@ -211,12 +211,12 @@ fn a_custom_link_needs_no_second_derivative_or_copy_for_paths() {
         .fit_intercept(false)
         .with_link(ScaledLogit(2.0));
     assert!(!datafit.fits_intercept());
-    let problem = Problem::new(&x, datafit, L1::new(1.0)).normalize(Normalization::None);
+    let problem = PenalizedProblem::new(&x, datafit, L1::new(1.0)).normalize(Normalization::None);
     let solver = Irls::new().tolerance(1e-10);
     let penalties = vec![L1::new(0.1), L1::new(0.01), L1::new(0.1)];
     let path = problem.fit_path_with(&solver, penalties).unwrap();
     for (fit, penalty) in path.fits().iter().zip(path.penalties()) {
-        let independent = Problem::new(
+        let independent = PenalizedProblem::new(
             &x,
             Binomial::new(&y)
                 .with_link(ScaledLogit(2.0))
@@ -239,7 +239,7 @@ fn a_custom_link_needs_no_second_derivative_or_copy_for_paths() {
     assert_eq!(automatic.len(), 3);
     assert!(automatic.fits()[0].coefficients().iter().all(|&b| b == 0.0));
     assert!(
-        Problem::new(
+        PenalizedProblem::new(
             &x,
             Binomial::new(&y).with_link(ScaledLogit(0.0)),
             L1::new(0.1)
@@ -286,7 +286,7 @@ impl Link for RestrictedLink {
 #[test]
 fn restricted_domains_backtrack_and_supplied_initial_points_take_precedence() {
     let x = Matrix::empty(1, 0);
-    let problem = Problem::new(
+    let problem = PenalizedProblem::new(
         &x,
         Gaussian::new(&[-4.0]).with_link(RestrictedLink { rejected: 0.into() }),
         Ridge::new(0.0),
@@ -313,7 +313,7 @@ fn restricted_domains_backtrack_and_supplied_initial_points_take_precedence() {
     assert!(problem.datafit().link_function().rejected.get() > 0);
 
     let x = Matrix::from_rows(&[&[2.0]]);
-    let problem = Problem::new(
+    let problem = PenalizedProblem::new(
         &x,
         Gaussian::new(&[0.0])
             .with_link(RestrictedLink { rejected: 0.into() })
@@ -414,7 +414,7 @@ fn linked_derivatives_match_differences_and_validate_inputs() {
     let x = Matrix::empty(4, 0);
     let datafit: Box<dyn QuadraticModelDatafit> =
         Box::new(Binomial::new(&[0.0, 1.0, 1.0, 1.0]).with_link(Probit));
-    let fit = Problem::new(&x, datafit, Ridge::new(0.0))
+    let fit = PenalizedProblem::new(&x, datafit, Ridge::new(0.0))
         .fit_with(&Irls::new())
         .unwrap();
     close(fit.intercept(), Probit.link(0.75).unwrap(), 1e-6);
@@ -452,8 +452,9 @@ fn gaussian_identity_automatic_paths_match_the_default_family() {
     let x = Matrix::from_rows(&[&[-1.0], &[0.0], &[1.0], &[2.0]]);
     let y = [1.0, 2.0, 3.0, 4.0];
     let solver = Irls::new().tolerance(1e-10);
-    let original = Problem::new(&x, Gaussian::new(&y), L1::new(1.0)).normalize(Normalization::None);
-    let linked = Problem::new(&x, Gaussian::new(&y).with_link(Identity), L1::new(1.0))
+    let original =
+        PenalizedProblem::new(&x, Gaussian::new(&y), L1::new(1.0)).normalize(Normalization::None);
+    let linked = PenalizedProblem::new(&x, Gaussian::new(&y).with_link(Identity), L1::new(1.0))
         .normalize(Normalization::None);
     assert_eq!(
         linked.maximum_penalty_with(&solver).unwrap(),

@@ -3,8 +3,8 @@
 use faer::Col;
 use shrinkage::lazymatrix::{LazyMatrix, MatTransposeVecInto, MatVecInto};
 use shrinkage::{
-    DisjointGroups, ElasticNet, Gaussian, GroupLasso, Masked, Penalty, Problem, ProximalGradient,
-    ProximalPenalty, Scaled, Slope, Termination, UncoveredPolicy,
+    DisjointGroups, ElasticNet, Gaussian, GroupLasso, Masked, PenalizedProblem, Penalty,
+    ProximalGradient, ProximalPenalty, Scaled, Slope, Termination, UncoveredPolicy,
 };
 use std::hint::black_box;
 
@@ -255,7 +255,7 @@ fn main() {
         );
     }
     let solver = ProximalGradient::<Col<f64>>::new();
-    let problem = Problem::new(&dense, Gaussian::new(&y), penalty);
+    let problem = PenalizedProblem::new(&dense, Gaussian::new(&y), penalty);
     let penalties = [
         ElasticNet::new(0.1, 0.1),
         penalty,
@@ -280,7 +280,7 @@ fn main() {
         || {
             for penalty in penalties {
                 let _ = black_box(
-                    Problem::new(&dense, Gaussian::new(&y), penalty)
+                    PenalizedProblem::new(&dense, Gaussian::new(&y), penalty)
                         .fit_with(&solver)
                         .unwrap(),
                 );
@@ -288,7 +288,7 @@ fn main() {
         },
         None,
     );
-    let sparse_problem = Problem::new(&sparse, Gaussian::new(&y), penalty);
+    let sparse_problem = PenalizedProblem::new(&sparse, Gaussian::new(&y), penalty);
     measure(
         "csc_path",
         1,
@@ -310,7 +310,7 @@ fn main() {
         || {
             for penalty in penalties {
                 let _ = black_box(
-                    Problem::new(&sparse, Gaussian::new(&y), penalty)
+                    PenalizedProblem::new(&sparse, Gaussian::new(&y), penalty)
                         .fit_with(&solver)
                         .unwrap(),
                 );

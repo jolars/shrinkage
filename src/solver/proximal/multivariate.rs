@@ -5,7 +5,7 @@ use lazymatrix::{ColumnStats, MatTransposeVecInto, MatVecInto, RawColumns};
 use super::{NativeDesign, Workspace, iterate, iterate_with_workspace};
 use crate::datafit::StackedGaussian;
 use crate::error::invalid;
-use crate::path::{PathPoint, fit_explicit};
+use crate::path::{PathPlan, PathPoint};
 use crate::{
     AxisPenalty, BackendError, CoefficientLayout, FitError, MultivariateFit, MultivariateGaussian,
     Penalty, Preprocessing, Problem, ProximalDesign, ProximalGradient, ProximalPenalty,
@@ -202,7 +202,7 @@ where
     )
 }
 
-impl<M, P, V> Solver<Problem<&M, MultivariateGaussian<'_>, AxisPenalty<P>>> for ProximalGradient<V>
+impl<M, P, V> Solver<Problem<&M, MultivariateGaussian<'_>>, AxisPenalty<P>> for ProximalGradient<V>
 where
     M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<V> + MatTransposeVecInto<V> + ?Sized,
     P: ProximalPenalty,
@@ -213,15 +213,16 @@ where
 
     fn solve(
         &self,
-        problem: &Problem<&M, MultivariateGaussian<'_>, AxisPenalty<P>>,
+        problem: &Problem<&M, MultivariateGaussian<'_>>,
+        penalty: &AxisPenalty<P>,
     ) -> Result<Self::Fit, Self::Error> {
         let threshold = self.validate()?;
         let datafit = problem.datafit();
         datafit.validate(problem.design().nrows())?;
-        let layout = validate_layout(problem.design().ncols(), datafit, problem.penalty())?;
+        let layout = validate_layout(problem.design().ncols(), datafit, penalty)?;
         let prepared = problem.prepare(datafit.fits_intercept())?;
         let mut design = NativeDesign::<_, V>::new(prepared);
-        let solution = solve_joint(&mut design, datafit, problem.penalty(), self, threshold)?;
+        let solution = solve_joint(&mut design, datafit, penalty, self, threshold)?;
         MultivariateFit::from_solution(
             solution,
             design.into_preprocessing(),
@@ -232,7 +233,7 @@ where
 }
 
 impl<P: ProximalPenalty>
-    Solver<Problem<Box<dyn RuntimeDesign + '_>, MultivariateGaussian<'_>, AxisPenalty<P>>>
+    Solver<Problem<Box<dyn RuntimeDesign + '_>, MultivariateGaussian<'_>>, AxisPenalty<P>>
     for ProximalGradient<Vec<f64>>
 {
     type Fit = MultivariateFit;
@@ -240,19 +241,20 @@ impl<P: ProximalPenalty>
 
     fn solve(
         &self,
-        problem: &Problem<Box<dyn RuntimeDesign + '_>, MultivariateGaussian<'_>, AxisPenalty<P>>,
+        problem: &Problem<Box<dyn RuntimeDesign + '_>, MultivariateGaussian<'_>>,
+        penalty: &AxisPenalty<P>,
     ) -> Result<Self::Fit, Self::Error> {
         let threshold = self.validate()?;
         let datafit = problem.datafit();
         datafit.validate(problem.design().nrows())?;
-        let layout = validate_layout(problem.design().ncols(), datafit, problem.penalty())?;
+        let layout = validate_layout(problem.design().ncols(), datafit, penalty)?;
         let mut design = problem.design().prepare(
             problem.normalization(),
             problem.centers(),
             problem.scales(),
             datafit.fits_intercept(),
         )?;
-        let solution = solve_joint(design.as_mut(), datafit, problem.penalty(), self, threshold)?;
+        let solution = solve_joint(design.as_mut(), datafit, penalty, self, threshold)?;
         MultivariateFit::from_solution(
             solution,
             design.into_preprocessing(),
@@ -265,28 +267,26 @@ impl<P: ProximalPenalty>
 fn joint_path<O, P, V>(
     design: &mut O,
     datafit: &MultivariateGaussian<'_>,
-    penalties: &[AxisPenalty<P>],
+    plan: PathPlan<AxisPenalty<P>>,
     options: &ProximalGradient<V>,
     threshold: f64,
     initial_intercepts: &[f64],
-) -> Result<Vec<super::Solution>, FitError<O::Error>>
+) -> Result<PathFit<super::Solution, AxisPenalty<P>>, FitError<O::Error>>
 where
     O: ProximalDesign + ?Sized,
     P: ProximalPenalty,
 {
-    for penalty in penalties {
+    for penalty in plan.penalties() {
         validate_layout(design.ncols(), datafit, penalty)?;
     }
-    let Some(first) = penalties.first() else {
-        return Ok(Vec::new());
-    };
-    let layout = first.layout();
+    let layout = CoefficientLayout::new(design.ncols(), datafit.nresponses())
+        .map_err(|e| FitError::from_component(e, 0))?;
     let mut stacked = StackedDesign::new(design, layout, datafit.fits_intercept())?;
     let mut work = Workspace::new(stacked.nrows(), stacked.ncols());
     if datafit.fits_intercept() && !initial_intercepts.is_empty() {
         work.coefficients[layout.len()..].copy_from_slice(initial_intercepts);
     }
-    fit_explicit(penalties, |point| {
+    plan.fit(|point, measure_deviance| {
         let term = WithIntercepts {
             penalty: point.penalty,
             nintercepts: if datafit.fits_intercept() {
@@ -307,8 +307,15 @@ where
             threshold,
             &mut work,
         )?;
+        let deviance = if measure_deviance {
+            datafit
+                .deviance(&work.eta)
+                .map_err(|e| FitError::from_component(e, 0))?
+        } else {
+            None
+        };
         let termination = solution.termination;
-        Ok((solution, termination))
+        Ok((solution, deviance, termination))
     })
 }
 
@@ -349,7 +356,7 @@ fn joint_null<O: ProximalDesign + ?Sized>(
     })
 }
 
-type JointSequence<P> = (Vec<super::Solution>, crate::path::Sequence<AxisPenalty<P>>);
+type JointPath<P> = PathFit<super::Solution, AxisPenalty<P>>;
 
 fn joint_automatic<O, P, V>(
     design: &mut O,
@@ -358,74 +365,41 @@ fn joint_automatic<O, P, V>(
     solver: &ProximalGradient<V>,
     options: &PathOptions,
     threshold: f64,
-) -> Result<JointSequence<P::AtStrength>, FitError<O::Error>>
+) -> Result<JointPath<P::AtStrength>, FitError<O::Error>>
 where
     O: ProximalDesign + ?Sized,
     P: PathPenalty,
+    P::AtStrength: ProximalPenalty,
 {
     validate_layout(design.ncols(), datafit, penalty)?;
     let JointNull {
         intercepts,
         gradient,
     } = joint_null(design, datafit)?;
-    let mut sequence = options
+    let sequence = options
         .sequence(penalty, &gradient, design.nrows(), design.ncols())
         .map_err(|e| FitError::from_component(e, 0))?;
-    let layout = penalty.layout();
-    for point in &sequence.penalties {
-        validate_layout(design.ncols(), datafit, point)?;
-    }
-    let null = crate::path::null_deviance(datafit, design.nrows())?;
-    let mut stacked = StackedDesign::new(design, layout, datafit.fits_intercept())?;
-    let mut work = Workspace::new(stacked.nrows(), stacked.ncols());
-    if datafit.fits_intercept() {
-        work.coefficients[layout.len()..].copy_from_slice(&intercepts);
-    }
-    let solutions = sequence.fit(options, null, |point| {
-        let term = WithIntercepts {
-            penalty: point.penalty,
-            nintercepts: if datafit.fits_intercept() {
-                layout.nresponses()
-            } else {
-                0
-            },
-        };
-        let solution = iterate_with_workspace(
-            &mut stacked,
-            &StackedGaussian(datafit),
-            PathPoint {
-                penalty: &term,
-                previous: None,
-                on_path: true,
-            },
-            solver,
-            threshold,
-            &mut work,
-        )?;
-        let deviance = datafit
-            .deviance(&work.eta)
-            .map_err(|e| FitError::from_component(e, 0))?;
-        let termination = solution.termination;
-        Ok((solution, deviance, termination))
-    })?;
-    Ok((solutions, sequence))
+    let null_deviance = crate::path::null_deviance(datafit, design.nrows())?;
+    let plan = PathPlan::Automatic {
+        sequence,
+        options: *options,
+        null_deviance,
+    };
+    joint_path(design, datafit, plan, solver, threshold, &intercepts)
 }
 
-fn joint_fits<E>(
-    solutions: Vec<super::Solution>,
+fn joint_fits<P, E>(
+    path: JointPath<P>,
     preprocessing: Preprocessing,
     layout: CoefficientLayout,
     fit_intercept: bool,
-) -> Result<Vec<MultivariateFit>, FitError<E>> {
-    solutions
-        .into_iter()
-        .map(|solution| {
-            MultivariateFit::from_solution(solution, preprocessing.clone(), layout, fit_intercept)
-        })
-        .collect()
+) -> Result<PathFit<MultivariateFit, AxisPenalty<P>>, FitError<E>> {
+    path.try_map_fits(|solution| {
+        MultivariateFit::from_solution(solution, preprocessing.clone(), layout, fit_intercept)
+    })
 }
 
-impl<M, P, Q, V> PathSolver<Problem<&M, MultivariateGaussian<'_>, AxisPenalty<P>>, AxisPenalty<Q>>
+impl<M, Q, V> PathSolver<Problem<&M, MultivariateGaussian<'_>>, AxisPenalty<Q>>
     for ProximalGradient<V>
 where
     M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<V> + MatTransposeVecInto<V> + ?Sized,
@@ -436,34 +410,42 @@ where
     type Error = FitError<M::Error>;
     fn solve_path(
         &self,
-        problem: &Problem<&M, MultivariateGaussian<'_>, AxisPenalty<P>>,
+        problem: &Problem<&M, MultivariateGaussian<'_>>,
         penalties: Vec<AxisPenalty<Q>>,
     ) -> Result<PathFit<MultivariateFit, AxisPenalty<Q>>, Self::Error> {
         let threshold = self.validate()?;
         let datafit = problem.datafit();
         datafit.validate(problem.design().nrows())?;
-        let layout = validate_layout(problem.design().ncols(), datafit, problem.penalty())?;
+        let layout = CoefficientLayout::new(problem.design().ncols(), datafit.nresponses())
+            .map_err(|e| FitError::from_component(e, 0))?;
         if penalties.is_empty() {
             return Ok(PathFit::explicit(Vec::new(), penalties));
         }
         let prepared = problem.prepare(datafit.fits_intercept())?;
         let mut design = NativeDesign::<_, V>::new(prepared);
-        let solutions = joint_path(&mut design, datafit, &penalties, self, threshold, &[])?;
-        let fits = joint_fits(
-            solutions,
+        let path = joint_path(
+            &mut design,
+            datafit,
+            PathPlan::Explicit(penalties),
+            self,
+            threshold,
+            &[],
+        )?;
+        joint_fits(
+            path,
             design.into_preprocessing(),
             layout,
             datafit.fits_intercept(),
-        )?;
-        Ok(PathFit::explicit(fits, penalties))
+        )
     }
 }
 
-impl<M, P, V> RegularizationPathSolver<Problem<&M, MultivariateGaussian<'_>, AxisPenalty<P>>>
+impl<M, P, V> RegularizationPathSolver<Problem<&M, MultivariateGaussian<'_>>, AxisPenalty<P>>
     for ProximalGradient<V>
 where
     M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<V> + MatTransposeVecInto<V> + ?Sized,
     P: PathPenalty,
+    P::AtStrength: ProximalPenalty,
     V: ProximalVector,
 {
     type Fit = MultivariateFit;
@@ -471,67 +453,59 @@ where
     type Error = FitError<M::Error>;
     fn maximum_penalty(
         &self,
-        problem: &Problem<&M, MultivariateGaussian<'_>, AxisPenalty<P>>,
+        problem: &Problem<&M, MultivariateGaussian<'_>>,
+        penalty: &AxisPenalty<P>,
     ) -> Result<PenaltyMaximum, Self::Error> {
         self.validate()?;
         let datafit = problem.datafit();
         datafit.validate(problem.design().nrows())?;
-        validate_layout(problem.design().ncols(), datafit, problem.penalty())?;
+        validate_layout(problem.design().ncols(), datafit, penalty)?;
         let prepared = problem.prepare(datafit.fits_intercept())?;
         let mut design = NativeDesign::<_, V>::new(prepared);
         let JointNull { gradient, .. } = joint_null(&mut design, datafit)?;
-        problem
-            .penalty()
+        penalty
             .maximum_penalty(&gradient)
             .map_err(|e| FitError::from_component(e, 0))
     }
     fn solve_regularization_path(
         &self,
-        problem: &Problem<&M, MultivariateGaussian<'_>, AxisPenalty<P>>,
+        problem: &Problem<&M, MultivariateGaussian<'_>>,
+        penalty: &AxisPenalty<P>,
         options: &PathOptions,
     ) -> Result<PathFit<MultivariateFit, Self::Penalty>, Self::Error> {
         options.validate()?;
         let threshold = self.validate()?;
         let datafit = problem.datafit();
         datafit.validate(problem.design().nrows())?;
-        let layout = validate_layout(problem.design().ncols(), datafit, problem.penalty())?;
+        let layout = validate_layout(problem.design().ncols(), datafit, penalty)?;
         let prepared = problem.prepare(datafit.fits_intercept())?;
         let mut design = NativeDesign::<_, V>::new(prepared);
-        let (solutions, sequence) = joint_automatic(
-            &mut design,
-            datafit,
-            problem.penalty(),
-            self,
-            options,
-            threshold,
-        )?;
-        let fits = joint_fits(
-            solutions,
+        let path = joint_automatic(&mut design, datafit, penalty, self, options, threshold)?;
+        joint_fits(
+            path,
             design.into_preprocessing(),
             layout,
             datafit.fits_intercept(),
-        )?;
-        Ok(PathFit::automatic(fits, sequence))
+        )
     }
 }
 
-impl<P, Q: ProximalPenalty>
-    PathSolver<
-        Problem<Box<dyn RuntimeDesign + '_>, MultivariateGaussian<'_>, AxisPenalty<P>>,
-        AxisPenalty<Q>,
-    > for ProximalGradient<Vec<f64>>
+impl<Q: ProximalPenalty>
+    PathSolver<Problem<Box<dyn RuntimeDesign + '_>, MultivariateGaussian<'_>>, AxisPenalty<Q>>
+    for ProximalGradient<Vec<f64>>
 {
     type Fit = MultivariateFit;
     type Error = FitError<BackendError>;
     fn solve_path(
         &self,
-        problem: &Problem<Box<dyn RuntimeDesign + '_>, MultivariateGaussian<'_>, AxisPenalty<P>>,
+        problem: &Problem<Box<dyn RuntimeDesign + '_>, MultivariateGaussian<'_>>,
         penalties: Vec<AxisPenalty<Q>>,
     ) -> Result<PathFit<MultivariateFit, AxisPenalty<Q>>, Self::Error> {
         let threshold = self.validate()?;
         let datafit = problem.datafit();
         datafit.validate(problem.design().nrows())?;
-        let layout = validate_layout(problem.design().ncols(), datafit, problem.penalty())?;
+        let layout = CoefficientLayout::new(problem.design().ncols(), datafit.nresponses())
+            .map_err(|e| FitError::from_component(e, 0))?;
         if penalties.is_empty() {
             return Ok(PathFit::explicit(Vec::new(), penalties));
         }
@@ -541,33 +515,43 @@ impl<P, Q: ProximalPenalty>
             problem.scales(),
             datafit.fits_intercept(),
         )?;
-        let solutions = joint_path(design.as_mut(), datafit, &penalties, self, threshold, &[])?;
-        let fits = joint_fits(
-            solutions,
+        let path = joint_path(
+            design.as_mut(),
+            datafit,
+            PathPlan::Explicit(penalties),
+            self,
+            threshold,
+            &[],
+        )?;
+        joint_fits(
+            path,
             design.into_preprocessing(),
             layout,
             datafit.fits_intercept(),
-        )?;
-        Ok(PathFit::explicit(fits, penalties))
+        )
     }
 }
 
 impl<P: PathPenalty>
     RegularizationPathSolver<
-        Problem<Box<dyn RuntimeDesign + '_>, MultivariateGaussian<'_>, AxisPenalty<P>>,
+        Problem<Box<dyn RuntimeDesign + '_>, MultivariateGaussian<'_>>,
+        AxisPenalty<P>,
     > for ProximalGradient<Vec<f64>>
+where
+    P::AtStrength: ProximalPenalty,
 {
     type Fit = MultivariateFit;
     type Penalty = AxisPenalty<P::AtStrength>;
     type Error = FitError<BackendError>;
     fn maximum_penalty(
         &self,
-        problem: &Problem<Box<dyn RuntimeDesign + '_>, MultivariateGaussian<'_>, AxisPenalty<P>>,
+        problem: &Problem<Box<dyn RuntimeDesign + '_>, MultivariateGaussian<'_>>,
+        penalty: &AxisPenalty<P>,
     ) -> Result<PenaltyMaximum, Self::Error> {
         self.validate()?;
         let datafit = problem.datafit();
         datafit.validate(problem.design().nrows())?;
-        validate_layout(problem.design().ncols(), datafit, problem.penalty())?;
+        validate_layout(problem.design().ncols(), datafit, penalty)?;
         let mut design = problem.design().prepare(
             problem.normalization(),
             problem.centers(),
@@ -575,41 +559,33 @@ impl<P: PathPenalty>
             datafit.fits_intercept(),
         )?;
         let JointNull { gradient, .. } = joint_null(design.as_mut(), datafit)?;
-        problem
-            .penalty()
+        penalty
             .maximum_penalty(&gradient)
             .map_err(|e| FitError::from_component(e, 0))
     }
     fn solve_regularization_path(
         &self,
-        problem: &Problem<Box<dyn RuntimeDesign + '_>, MultivariateGaussian<'_>, AxisPenalty<P>>,
+        problem: &Problem<Box<dyn RuntimeDesign + '_>, MultivariateGaussian<'_>>,
+        penalty: &AxisPenalty<P>,
         options: &PathOptions,
     ) -> Result<PathFit<MultivariateFit, Self::Penalty>, Self::Error> {
         options.validate()?;
         let threshold = self.validate()?;
         let datafit = problem.datafit();
         datafit.validate(problem.design().nrows())?;
-        let layout = validate_layout(problem.design().ncols(), datafit, problem.penalty())?;
+        let layout = validate_layout(problem.design().ncols(), datafit, penalty)?;
         let mut design = problem.design().prepare(
             problem.normalization(),
             problem.centers(),
             problem.scales(),
             datafit.fits_intercept(),
         )?;
-        let (solutions, sequence) = joint_automatic(
-            design.as_mut(),
-            datafit,
-            problem.penalty(),
-            self,
-            options,
-            threshold,
-        )?;
-        let fits = joint_fits(
-            solutions,
+        let path = joint_automatic(design.as_mut(), datafit, penalty, self, options, threshold)?;
+        joint_fits(
+            path,
             design.into_preprocessing(),
             layout,
             datafit.fits_intercept(),
-        )?;
-        Ok(PathFit::automatic(fits, sequence))
+        )
     }
 }

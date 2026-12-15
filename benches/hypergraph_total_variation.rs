@@ -5,7 +5,7 @@ use std::hint::black_box;
 use criterion::{Criterion, criterion_group, criterion_main};
 use ndarray::{Array1, Array2};
 use shrinkage::{
-    Gaussian, HybridCoordinateDescent, HypergraphTotalVariation, Normalization, Problem,
+    Gaussian, HybridCoordinateDescent, HypergraphTotalVariation, Normalization, PenalizedProblem,
     ProximalGradient, ProximalPenalty, Termination,
 };
 
@@ -74,7 +74,7 @@ fn overlapping_grid(c: &mut Criterion) {
         });
     });
 
-    let problem = Problem::new(&x, Gaussian::new(&y).fit_intercept(false), penalty)
+    let problem = PenalizedProblem::new(&x, Gaussian::new(&y).fit_intercept(false), penalty)
         .normalize(Normalization::None);
     let pg = ProximalGradient::<Array1<f64>>::new().tolerance(1e-8);
     let hybrid = HybridCoordinateDescent::<Array1<f64>>::new().tolerance(1e-8);

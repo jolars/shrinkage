@@ -5,7 +5,8 @@ use std::{hint::black_box, time::Instant};
 use faer::{Col, Mat};
 use shrinkage::{
     Binomial, ChainFusedLasso, ClusteredLasso, Gaussian, HybridCoordinateDescent, HybridFit,
-    Normalization, PathPenalty, Problem, ProximalPenalty, Slope, SmoothDatafit, Termination,
+    Normalization, PathPenalty, PenalizedProblem, ProximalPenalty, Slope, SmoothDatafit,
+    Termination,
 };
 
 #[path = "common/hybrid_irls.rs"]
@@ -101,7 +102,7 @@ fn main() {
                 .iter()
                 .map(|&lambda| base.at_strength(lambda).unwrap())
                 .collect();
-            let problem = Problem::new(&x, datafit, base).normalize(Normalization::None);
+            let problem = PenalizedProblem::new(&x, datafit, base).normalize(Normalization::None);
             for repeat in 0..repeats {
                 let mut objectives = Vec::with_capacity(points.len());
                 profile(
@@ -110,7 +111,7 @@ fn main() {
                         points
                             .iter()
                             .map(|penalty| {
-                                Problem::new(&x, datafit, penalty.clone())
+                                PenalizedProblem::new(&x, datafit, penalty.clone())
                                     .normalize(Normalization::None)
                                     .fit_with(&solver)
                                     .unwrap()

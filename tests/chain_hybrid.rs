@@ -7,7 +7,7 @@ use matrix::Matrix;
 use serde_json::Value;
 use shrinkage::{
     ChainFusedLasso, FitError, Gaussian, HybridCoordinateDescent, HybridStep, MatrixDesign,
-    Normalization, Penalty, Problem, ProximalGradient, ProximalPenalty, RuntimeProblem,
+    Normalization, PenalizedProblem, Penalty, ProximalGradient, ProximalPenalty, RuntimeProblem,
     StoppingCriterion, Termination,
 };
 
@@ -85,7 +85,8 @@ fn gaussian_pg_and_hybrid_match_independent_qp_fixtures() {
         let free_intercept = case["fit_intercept"].as_bool().unwrap();
         let penalty = ChainFusedLasso::new(l1, fusion).with_weights(weights.clone());
         let datafit = Gaussian::new(&y).fit_intercept(free_intercept);
-        let problem = Problem::new(&x, datafit, penalty.clone()).normalize(Normalization::None);
+        let problem =
+            PenalizedProblem::new(&x, datafit, penalty.clone()).normalize(Normalization::None);
         let solver = ProximalGradient::<Vec<f64>>::new()
             .tolerance(1e-9)
             .max_iterations(100_000);
@@ -250,7 +251,7 @@ fn gaussian_pg_and_hybrid_match_independent_qp_fixtures() {
 #[test]
 fn empty_and_single_feature_fits_and_separated_equal_values() {
     let x = Matrix::empty(3, 0);
-    let fit = Problem::new(
+    let fit = PenalizedProblem::new(
         &x,
         Gaussian::new(&[1.0, 2.0, 3.0]),
         ChainFusedLasso::new(0.1, 0.2).with_weights(vec![]),
@@ -262,7 +263,7 @@ fn empty_and_single_feature_fits_and_separated_equal_values() {
     assert!(fit.cluster_labels().is_empty());
     assert!(fit.cluster_values().is_empty());
     let x = Matrix::from_rows(&[&[-1.0], &[0.0], &[2.0]]);
-    let problem = Problem::new(
+    let problem = PenalizedProblem::new(
         &x,
         Gaussian::new(&[-1.0, 1.0, 5.0]),
         ChainFusedLasso::new(0.1, 100.0).with_weights(vec![]),
@@ -279,7 +280,7 @@ fn empty_and_single_feature_fits_and_separated_equal_values() {
         ([2.0, -2.0, 2.0], vec![1.0, 1.0], vec![0, 1, 2]),
         ([2.0, 2.0, 2.0], vec![0.0, 1.0], vec![0, 1, 1]),
     ] {
-        let fit = Problem::new(
+        let fit = PenalizedProblem::new(
             &x,
             Gaussian::new(&response).fit_intercept(false),
             ChainFusedLasso::new(0.1, 0.0).with_weights(weights),
@@ -314,7 +315,7 @@ fn lazy_normalization_and_supplied_metadata_preserve_predictions() {
             Normalization::Standardize,
         ] {
             for supplied in [false, true] {
-                let mut problem = Problem::new(
+                let mut problem = PenalizedProblem::new(
                     &x,
                     Gaussian::new(&y).fit_intercept(free_intercept),
                     penalty.clone(),
@@ -348,7 +349,7 @@ fn lazy_normalization_and_supplied_metadata_preserve_predictions() {
                     .collect();
                 let explicit =
                     Matrix::from_rows(&normalized.iter().map(Vec::as_slice).collect::<Vec<_>>());
-                let reference_problem = Problem::new(
+                let reference_problem = PenalizedProblem::new(
                     &explicit,
                     Gaussian::new(&y).fit_intercept(free_intercept),
                     penalty.clone(),
@@ -388,7 +389,7 @@ fn lazy_normalization_and_supplied_metadata_preserve_predictions() {
 fn invalid_dimensions_fail_before_preparation_and_runtime_hybrid_remains_unsupported() {
     let x = Matrix::from_rows(&[&[1.0, 2.0], &[2.0, 1.0]]);
     for weights in [vec![], vec![f64::NAN], vec![-1.0], vec![1.0, 2.0]] {
-        let result = Problem::new(
+        let result = PenalizedProblem::new(
             &x,
             Gaussian::new(&[1.0, 2.0]),
             ChainFusedLasso::new(0.0, 0.0).with_weights(weights),
@@ -397,7 +398,7 @@ fn invalid_dimensions_fail_before_preparation_and_runtime_hybrid_remains_unsuppo
         assert!(matches!(result, Err(FitError::InvalidInput { .. })));
         assert_eq!(x.visits.get(), 0);
     }
-    let problem = Problem::new(
+    let problem = PenalizedProblem::new(
         &x,
         Gaussian::new(&[1.0, 2.0]),
         ChainFusedLasso::new(0.1, 0.2),

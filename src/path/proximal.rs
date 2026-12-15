@@ -1,14 +1,15 @@
 use lazymatrix::{ColumnStats, MatTransposeVecInto, MatVecInto, RawColumns};
 
+use super::PathPlan;
 use crate::error::{finite, invalid};
-use crate::solver::proximal::{NativeDesign, Workspace, iterate_path, iterate_with_workspace};
+use crate::solver::proximal::{NativeDesign, Solution, Workspace, iterate_with_workspace};
 use crate::{
     BackendError, FitError, NullModelDatafit, PathFit, PathOptions, PathPenalty, PathSolver,
     PenaltyMaximum, Problem, ProximalDesign, ProximalFit, ProximalGradient, ProximalPenalty,
     ProximalVector, RegularizationPathSolver, RuntimeDesign, SmoothDatafit,
 };
 
-impl<M, D, P, Q, V> PathSolver<Problem<&M, D, P>, Q> for ProximalGradient<V>
+impl<M, D, Q, V> PathSolver<Problem<&M, D>, Q> for ProximalGradient<V>
 where
     M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<V> + MatTransposeVecInto<V> + ?Sized,
     D: SmoothDatafit,
@@ -19,58 +20,80 @@ where
     type Error = FitError<M::Error>;
     fn solve_path(
         &self,
-        problem: &Problem<&M, D, P>,
+        problem: &Problem<&M, D>,
         penalties: Vec<Q>,
     ) -> Result<PathFit<ProximalFit, Q>, Self::Error> {
-        let fits = self.solve_path(problem, &penalties)?;
-        Ok(PathFit::explicit(fits, penalties))
+        let threshold = self.stopping_threshold(problem.datafit())?;
+        validate_rows(problem.design().nrows(), problem.datafit())?;
+        if penalties.is_empty() {
+            return Ok(PathFit::explicit(Vec::new(), penalties));
+        }
+        let prepared = problem.prepare(problem.datafit().fits_intercept())?;
+        let mut design = NativeDesign::<_, V>::new_screenable(prepared);
+        let path = fit_prepared(
+            &mut design,
+            problem.datafit(),
+            self,
+            threshold,
+            0.0,
+            PathPlan::Explicit(penalties),
+            |_| Ok(None),
+        )?;
+        let preprocessing = design.into_preprocessing();
+        path.try_map_fits(|solution| ProximalFit::from_solution(solution, preprocessing.clone()))
     }
 }
 
-impl<M, D, P, V> RegularizationPathSolver<Problem<&M, D, P>> for ProximalGradient<V>
+impl<M, D, P, V> RegularizationPathSolver<Problem<&M, D>, P> for ProximalGradient<V>
 where
     M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<V> + MatTransposeVecInto<V> + ?Sized,
     D: SmoothDatafit + NullModelDatafit,
     P: PathPenalty,
+    P::AtStrength: ProximalPenalty,
     V: ProximalVector,
 {
     type Fit = ProximalFit;
     type Penalty = P::AtStrength;
     type Error = FitError<M::Error>;
-    fn maximum_penalty(&self, problem: &Problem<&M, D, P>) -> Result<PenaltyMaximum, Self::Error> {
+    fn maximum_penalty(
+        &self,
+        problem: &Problem<&M, D>,
+        template: &P,
+    ) -> Result<PenaltyMaximum, Self::Error> {
         self.stopping_threshold(problem.datafit())?;
         validate_rows(problem.design().nrows(), problem.datafit())?;
         let prepared = problem.prepare(problem.datafit().fits_intercept())?;
         let mut design = NativeDesign::<_, V>::new_screenable(prepared);
         let (_, gradient) = null_state(&mut design, problem.datafit())?;
-        problem
-            .penalty()
+        template
             .maximum_penalty(&gradient)
             .map_err(|e| FitError::from_component(e, 0))
     }
     fn solve_regularization_path(
         &self,
-        problem: &Problem<&M, D, P>,
+        problem: &Problem<&M, D>,
+        template: &P,
         options: &PathOptions,
     ) -> Result<PathFit<ProximalFit, P::AtStrength>, Self::Error> {
         options.validate()?;
         let threshold = self.stopping_threshold(problem.datafit())?;
         validate_rows(problem.design().nrows(), problem.datafit())?;
         let prepared = problem.prepare(problem.datafit().fits_intercept())?;
-        let design = NativeDesign::<_, V>::new_screenable(prepared);
-        automatic(
-            design,
+        let mut design = NativeDesign::<_, V>::new_screenable(prepared);
+        let path = automatic(
+            &mut design,
             problem.datafit(),
-            problem.penalty(),
+            template,
             self,
             options,
             threshold,
-        )
+        )?;
+        let preprocessing = design.into_preprocessing();
+        path.try_map_fits(|solution| ProximalFit::from_solution(solution, preprocessing.clone()))
     }
 }
 
-impl<D, P, Q> PathSolver<Problem<Box<dyn RuntimeDesign + '_>, D, P>, Q>
-    for ProximalGradient<Vec<f64>>
+impl<D, Q> PathSolver<Problem<Box<dyn RuntimeDesign + '_>, D>, Q> for ProximalGradient<Vec<f64>>
 where
     D: SmoothDatafit,
     Q: ProximalPenalty,
@@ -79,7 +102,7 @@ where
     type Error = FitError<BackendError>;
     fn solve_path(
         &self,
-        problem: &Problem<Box<dyn RuntimeDesign + '_>, D, P>,
+        problem: &Problem<Box<dyn RuntimeDesign + '_>, D>,
         penalties: Vec<Q>,
     ) -> Result<PathFit<ProximalFit, Q>, Self::Error> {
         let threshold = self.stopping_threshold(problem.datafit())?;
@@ -93,34 +116,34 @@ where
             problem.scales(),
             problem.datafit().fits_intercept(),
         )?;
-        let solutions = iterate_path(
+        let path = fit_prepared(
             design.as_mut(),
             problem.datafit(),
-            &penalties,
             self,
             threshold,
+            0.0,
+            PathPlan::Explicit(penalties),
+            |_| Ok(None),
         )?;
         let preprocessing = design.into_preprocessing();
-        let fits = solutions
-            .into_iter()
-            .map(|solution| ProximalFit::from_solution(solution, preprocessing.clone()))
-            .collect::<Result<_, _>>()?;
-        Ok(PathFit::explicit(fits, penalties))
+        path.try_map_fits(|solution| ProximalFit::from_solution(solution, preprocessing.clone()))
     }
 }
 
-impl<D, P> RegularizationPathSolver<Problem<Box<dyn RuntimeDesign + '_>, D, P>>
+impl<D, P> RegularizationPathSolver<Problem<Box<dyn RuntimeDesign + '_>, D>, P>
     for ProximalGradient<Vec<f64>>
 where
     D: SmoothDatafit + NullModelDatafit,
     P: PathPenalty,
+    P::AtStrength: ProximalPenalty,
 {
     type Fit = ProximalFit;
     type Penalty = P::AtStrength;
     type Error = FitError<BackendError>;
     fn maximum_penalty(
         &self,
-        problem: &Problem<Box<dyn RuntimeDesign + '_>, D, P>,
+        problem: &Problem<Box<dyn RuntimeDesign + '_>, D>,
+        template: &P,
     ) -> Result<PenaltyMaximum, Self::Error> {
         self.stopping_threshold(problem.datafit())?;
         validate_rows(problem.design().nrows(), problem.datafit())?;
@@ -131,14 +154,14 @@ where
             problem.datafit().fits_intercept(),
         )?;
         let (_, gradient) = null_state(design.as_mut(), problem.datafit())?;
-        problem
-            .penalty()
+        template
             .maximum_penalty(&gradient)
             .map_err(|e| FitError::from_component(e, 0))
     }
     fn solve_regularization_path(
         &self,
-        problem: &Problem<Box<dyn RuntimeDesign + '_>, D, P>,
+        problem: &Problem<Box<dyn RuntimeDesign + '_>, D>,
+        template: &P,
         options: &PathOptions,
     ) -> Result<PathFit<ProximalFit, P::AtStrength>, Self::Error> {
         options.validate()?;
@@ -150,35 +173,16 @@ where
             problem.scales(),
             problem.datafit().fits_intercept(),
         )?;
-        let (intercept, gradient) = null_state(design.as_mut(), problem.datafit())?;
-        let mut sequence = options
-            .sequence(problem.penalty(), &gradient, design.nrows(), design.ncols())
-            .map_err(|e| FitError::from_component(e, 0))?;
-        let mut work = Workspace::new(design.nrows(), design.ncols());
-        work.intercept = intercept;
-        let null = super::null_deviance(problem.datafit(), design.nrows())?;
-        let solutions = sequence.fit(options, null, |point| {
-            let solution = iterate_with_workspace(
-                design.as_mut(),
-                problem.datafit(),
-                point,
-                self,
-                threshold,
-                &mut work,
-            )?;
-            let deviance = problem
-                .datafit()
-                .deviance(&work.eta)
-                .map_err(|e| FitError::from_component(e, 0))?;
-            let termination = solution.termination;
-            Ok((solution, deviance, termination))
-        })?;
+        let path = automatic(
+            design.as_mut(),
+            problem.datafit(),
+            template,
+            self,
+            options,
+            threshold,
+        )?;
         let preprocessing = design.into_preprocessing();
-        let fits = solutions
-            .into_iter()
-            .map(|solution| ProximalFit::from_solution(solution, preprocessing.clone()))
-            .collect::<Result<_, _>>()?;
-        Ok(PathFit::automatic(fits, sequence))
+        path.try_map_fits(|solution| ProximalFit::from_solution(solution, preprocessing.clone()))
     }
 }
 
@@ -224,39 +228,61 @@ where
 }
 
 fn automatic<O, D, P, V>(
-    mut design: NativeDesign<O, V>,
+    design: &mut O,
     datafit: &D,
-    penalty: &P,
+    template: &P,
     solver: &ProximalGradient<V>,
     options: &PathOptions,
     threshold: f64,
-) -> Result<PathFit<ProximalFit, P::AtStrength>, FitError<O::Error>>
+) -> Result<PathFit<Solution, P::AtStrength>, FitError<O::Error>>
 where
-    O: MatVecInto<V> + MatTransposeVecInto<V>,
+    O: ProximalDesign + ?Sized,
     D: SmoothDatafit + NullModelDatafit,
     P: PathPenalty,
+    P::AtStrength: ProximalPenalty,
     V: ProximalVector,
 {
-    let (intercept, gradient) = null_state(&mut design, datafit)?;
-    let mut sequence = options
-        .sequence(penalty, &gradient, design.nrows(), design.ncols())
+    let (intercept, gradient) = null_state(design, datafit)?;
+    let sequence = options
+        .sequence(template, &gradient, design.nrows(), design.ncols())
         .map_err(|e| FitError::from_component(e, 0))?;
+    let null_deviance = super::null_deviance(datafit, design.nrows())?;
+    let plan = PathPlan::Automatic {
+        sequence,
+        options: *options,
+        null_deviance,
+    };
+    fit_prepared(design, datafit, solver, threshold, intercept, plan, |eta| {
+        datafit.deviance(eta)
+    })
+}
+
+fn fit_prepared<O, D, P, V>(
+    design: &mut O,
+    datafit: &D,
+    solver: &ProximalGradient<V>,
+    threshold: f64,
+    intercept: f64,
+    plan: PathPlan<P>,
+    deviance: impl Fn(&[f64]) -> Result<Option<f64>, FitError>,
+) -> Result<PathFit<Solution, P>, FitError<O::Error>>
+where
+    O: ProximalDesign + ?Sized,
+    D: SmoothDatafit,
+    P: ProximalPenalty,
+    V: ProximalVector,
+{
     let mut work = Workspace::new(design.nrows(), design.ncols());
     work.intercept = intercept;
-    let null = super::null_deviance(datafit, design.nrows())?;
-    let solutions = sequence.fit(options, null, |point| {
+    plan.fit(|point, measure_deviance| {
         let solution =
-            iterate_with_workspace(&mut design, datafit, point, solver, threshold, &mut work)?;
-        let deviance = datafit
-            .deviance(&work.eta)
-            .map_err(|e| FitError::from_component(e, 0))?;
+            iterate_with_workspace(design, datafit, point, solver, threshold, &mut work)?;
+        let deviance = if measure_deviance {
+            deviance(&work.eta).map_err(|e| FitError::from_component(e, 0))?
+        } else {
+            None
+        };
         let termination = solution.termination;
         Ok((solution, deviance, termination))
-    })?;
-    let preprocessing = design.into_preprocessing();
-    let fits = solutions
-        .into_iter()
-        .map(|solution| ProximalFit::from_solution(solution, preprocessing.clone()))
-        .collect::<Result<_, _>>()?;
-    Ok(PathFit::automatic(fits, sequence))
+    })
 }

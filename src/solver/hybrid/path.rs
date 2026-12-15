@@ -1,6 +1,7 @@
 //! Path orchestration over the same Gaussian and weighted logistic kernels.
 
 use super::*;
+use crate::path::PathPlan;
 use crate::{
     Binomial, NullModelDatafit, PathFit, PathOptions, PathPenalty, PathSolver, PenaltyMaximum,
     RegularizationPathSolver, RuntimeDesign,
@@ -131,7 +132,7 @@ fn validate<D: SmoothDatafit, E>(n: usize, datafit: &D) -> Result<(), FitError<E
     Ok(())
 }
 
-impl<M, D, P, Q, V> PathSolver<Problem<&M, D, P>, Q> for HybridCoordinateDescent<V>
+impl<M, D, Q, V> PathSolver<Problem<&M, D>, Q> for HybridCoordinateDescent<V>
 where
     M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<V> + MatTransposeVecInto<V> + ?Sized,
     D: HybridPathDatafit,
@@ -142,7 +143,7 @@ where
     type Error = FitError<M::Error>;
     fn solve_path(
         &self,
-        problem: &Problem<&M, D, P>,
+        problem: &Problem<&M, D>,
         penalties: Vec<Q>,
     ) -> Result<PathFit<HybridFit, Q>, Self::Error> {
         let datafit = problem.datafit();
@@ -161,33 +162,22 @@ where
             return Ok(PathFit::explicit(Vec::new(), penalties));
         }
         let prepared = problem.prepare(datafit.fits_intercept())?;
-        let mut design = NativeDesign::<_, V>::new_screenable(prepared);
-        let mut inner = Workspace::<Q>::new(n, p);
-        inner.intercept = datafit
+        let design = NativeDesign::<_, V>::new_screenable(prepared);
+        let intercept = datafit
             .initial_intercept()
             .map_err(|e| FitError::from_component(e, 0))?;
-        let mut outer = D::outer(n, p);
-        let solutions = crate::path::fit_explicit(&penalties, |point| {
-            let solution = datafit.fit(
-                &mut design,
-                point,
-                self,
-                threshold,
-                (&mut inner, &mut outer),
-            )?;
-            let termination = solution.proximal.termination;
-            Ok::<_, FitError<M::Error>>((solution, termination))
-        })?;
-        let preprocessing = design.into_preprocessing();
-        let fits = solutions
-            .into_iter()
-            .map(|s| HybridFit::from_solution(s, preprocessing.clone()))
-            .collect::<Result<_, _>>()?;
-        Ok(PathFit::explicit(fits, penalties))
+        fit_prepared(
+            self,
+            design,
+            datafit,
+            threshold,
+            intercept,
+            PathPlan::Explicit(penalties),
+        )
     }
 }
 
-impl<M, D, P, V> RegularizationPathSolver<Problem<&M, D, P>> for HybridCoordinateDescent<V>
+impl<M, D, P, V> RegularizationPathSolver<Problem<&M, D>, P> for HybridCoordinateDescent<V>
 where
     M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<V> + MatTransposeVecInto<V> + ?Sized,
     D: HybridPathDatafit,
@@ -198,7 +188,11 @@ where
     type Fit = HybridFit;
     type Penalty = P::AtStrength;
     type Error = FitError<M::Error>;
-    fn maximum_penalty(&self, problem: &Problem<&M, D, P>) -> Result<PenaltyMaximum, Self::Error> {
+    fn maximum_penalty(
+        &self,
+        problem: &Problem<&M, D>,
+        template: &P,
+    ) -> Result<PenaltyMaximum, Self::Error> {
         problem
             .datafit()
             .validate_solver(self)
@@ -207,14 +201,14 @@ where
         let prepared = problem.prepare(problem.datafit().fits_intercept())?;
         let mut design = NativeDesign::<_, V>::new_screenable(prepared);
         let (_, gradient) = crate::path::null_state(&mut design, problem.datafit())?;
-        problem
-            .penalty()
+        template
             .maximum_penalty(&gradient)
             .map_err(|e| FitError::from_component(e, 0))
     }
     fn solve_regularization_path(
         &self,
-        problem: &Problem<&M, D, P>,
+        problem: &Problem<&M, D>,
+        template: &P,
         options: &PathOptions,
     ) -> Result<PathFit<HybridFit, P::AtStrength>, Self::Error> {
         options.validate()?;
@@ -227,44 +221,67 @@ where
         let prepared = problem.prepare(datafit.fits_intercept())?;
         let mut design = NativeDesign::<_, V>::new_screenable(prepared);
         let (intercept, gradient) = crate::path::null_state(&mut design, datafit)?;
-        let mut sequence = options
-            .sequence(problem.penalty(), &gradient, n, p)
+        let sequence = options
+            .sequence(template, &gradient, n, p)
             .map_err(|e| FitError::from_component(e, 0))?;
-        let null = crate::path::null_deviance(datafit, n)?;
-        let mut inner = Workspace::<P::AtStrength>::new(n, p);
-        inner.intercept = intercept;
-        let mut outer = D::outer(n, p);
-        let solutions = sequence.fit(options, null, |point| {
-            let solution = datafit.fit(
-                &mut design,
-                point,
-                self,
-                threshold,
-                (&mut inner, &mut outer),
-            )?;
-            let deviance = datafit
-                .path_deviance(&inner, &outer)
-                .map_err(|e| FitError::from_component(e, 0))?;
-            let termination = solution.proximal.termination;
-            Ok((solution, deviance, termination))
-        })?;
-        let preprocessing = design.into_preprocessing();
-        let fits = solutions
-            .into_iter()
-            .map(|s| HybridFit::from_solution(s, preprocessing.clone()))
-            .collect::<Result<_, _>>()?;
-        Ok(PathFit::automatic(fits, sequence))
+        let null_deviance = crate::path::null_deviance(datafit, n)?;
+        let plan = PathPlan::Automatic {
+            sequence,
+            options: *options,
+            null_deviance,
+        };
+        fit_prepared(self, design, datafit, threshold, intercept, plan)
     }
 }
 
-impl<D: SmoothDatafit, P, Q: crate::ProximalPenalty, V>
-    PathSolver<Problem<Box<dyn RuntimeDesign + '_>, D, P>, Q> for HybridCoordinateDescent<V>
+fn fit_prepared<M, D, P, V>(
+    solver: &HybridCoordinateDescent<V>,
+    mut design: NativeDesign<&M, V>,
+    datafit: &D,
+    threshold: f64,
+    intercept: f64,
+    plan: PathPlan<P>,
+) -> Result<PathFit<HybridFit, P>, FitError<M::Error>>
+where
+    M: RawColumns<f64> + MatVecInto<V> + MatTransposeVecInto<V> + ?Sized,
+    D: HybridPathDatafit,
+    P: ReducedCoordinatePenalty,
+    V: ProximalVector,
+{
+    let (n, p) = (design.nrows(), design.ncols());
+    let mut inner = Workspace::<P>::new(n, p);
+    inner.intercept = intercept;
+    let mut outer = D::outer(n, p);
+    let path = plan.fit(|point, measure_deviance| {
+        let solution = datafit.fit(
+            &mut design,
+            point,
+            solver,
+            threshold,
+            (&mut inner, &mut outer),
+        )?;
+        let deviance = if measure_deviance {
+            datafit
+                .path_deviance(&inner, &outer)
+                .map_err(|e| FitError::from_component(e, 0))?
+        } else {
+            None
+        };
+        let termination = solution.proximal.termination;
+        Ok((solution, deviance, termination))
+    })?;
+    let preprocessing = design.into_preprocessing();
+    path.try_map_fits(|solution| HybridFit::from_solution(solution, preprocessing.clone()))
+}
+
+impl<D: SmoothDatafit, Q: crate::ProximalPenalty, V>
+    PathSolver<Problem<Box<dyn RuntimeDesign + '_>, D>, Q> for HybridCoordinateDescent<V>
 {
     type Fit = HybridFit;
     type Error = FitError<BackendError>;
     fn solve_path(
         &self,
-        _: &Problem<Box<dyn RuntimeDesign + '_>, D, P>,
+        _: &Problem<Box<dyn RuntimeDesign + '_>, D>,
         _: Vec<Q>,
     ) -> Result<PathFit<HybridFit, Q>, Self::Error> {
         Err(runtime_unsupported())
@@ -272,7 +289,7 @@ impl<D: SmoothDatafit, P, Q: crate::ProximalPenalty, V>
 }
 
 impl<D: crate::PathDatafit, P: PathPenalty, V>
-    RegularizationPathSolver<Problem<Box<dyn RuntimeDesign + '_>, D, P>>
+    RegularizationPathSolver<Problem<Box<dyn RuntimeDesign + '_>, D>, P>
     for HybridCoordinateDescent<V>
 {
     type Fit = HybridFit;
@@ -280,13 +297,15 @@ impl<D: crate::PathDatafit, P: PathPenalty, V>
     type Error = FitError<BackendError>;
     fn maximum_penalty(
         &self,
-        _: &Problem<Box<dyn RuntimeDesign + '_>, D, P>,
+        _: &Problem<Box<dyn RuntimeDesign + '_>, D>,
+        _: &P,
     ) -> Result<PenaltyMaximum, Self::Error> {
         Err(runtime_unsupported())
     }
     fn solve_regularization_path(
         &self,
-        _: &Problem<Box<dyn RuntimeDesign + '_>, D, P>,
+        _: &Problem<Box<dyn RuntimeDesign + '_>, D>,
+        _: &P,
         _: &PathOptions,
     ) -> Result<PathFit<HybridFit, Self::Penalty>, Self::Error> {
         Err(runtime_unsupported())

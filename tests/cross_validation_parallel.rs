@@ -6,8 +6,8 @@ use nalgebra::{DMatrix, DVector};
 use rayon::ThreadPoolBuilder;
 use shrinkage::{
     CrossValidation, CrossValidationError, CrossValidationFit, FoldAssignments, Gaussian,
-    HybridCoordinateDescent, L1, Lasso, ParallelPathOptions, PathOptions, Problem,
-    ProximalGradient, SelectionRule, Slope, ValidationFit,
+    HybridCoordinateDescent, L1, Lasso, ParallelPathOptions, PathOptions, PenalizedProblem,
+    Problem, ProximalGradient, SelectionRule, Slope, ValidationFit,
 };
 
 const Y: [f64; 8] = [-1.0, 0.0, 1.0, 3.0, 2.0, 4.0, 5.0, 1.0];
@@ -95,7 +95,7 @@ fn parallel_paths_clone_penalties_with_fold_local_scratch() {
     let x = design();
     let cv = CrossValidation::new(FoldAssignments::kfold(Y.len(), 3, 42).unwrap());
     let solver = HybridCoordinateDescent::<DVector<f64>>::new();
-    let problem = Problem::new(&x, Gaussian::new(&Y), Slope::new(vec![1.0, 0.7, 0.5]));
+    let problem = PenalizedProblem::new(&x, Gaussian::new(&Y), Slope::new(vec![1.0, 0.7, 0.5]));
     let candidates = vec![
         Slope::new(vec![1.0, 0.7, 0.5]),
         Slope::new(vec![0.4, 0.2, 0.1]),
@@ -126,7 +126,7 @@ fn parallel_paths_clone_penalties_with_fold_local_scratch() {
 fn parallel_nonconvergence_retains_fold_and_candidate() {
     let x = design();
     let cv = CrossValidation::new(FoldAssignments::new(vec![0, 1, 0, 1, 0, 1, 0, 1]).unwrap());
-    let problem = Problem::new(&x, Gaussian::new(&Y).fit_intercept(false), L1::new(1.0));
+    let problem = PenalizedProblem::new(&x, Gaussian::new(&Y).fit_intercept(false), L1::new(1.0));
     let solver = ProximalGradient::<DVector<f64>>::new()
         .max_iterations(1)
         .initial_step(0.001)
@@ -176,13 +176,13 @@ fn folds_overlap_and_report_the_first_fold_error() {
         both_started: Condvar,
     }
 
-    impl<P> PathSolver<Problem<&DMatrix<f64>, Gaussian<'_>, P>, L1> for FailingSolver {
+    impl PathSolver<Problem<&DMatrix<f64>, Gaussian<'_>>, L1> for FailingSolver {
         type Fit = LassoFit;
         type Error = FitError;
 
         fn solve_path(
             &self,
-            problem: &Problem<&DMatrix<f64>, Gaussian<'_>, P>,
+            problem: &Problem<&DMatrix<f64>, Gaussian<'_>>,
             _penalties: Vec<L1>,
         ) -> Result<PathFit<LassoFit, L1>, FitError> {
             let response = problem.datafit().response();
@@ -202,7 +202,7 @@ fn folds_overlap_and_report_the_first_fold_error() {
     }
 
     let x = design();
-    let problem = Problem::new(&x, Gaussian::new(&Y), L1::new(1.0));
+    let problem = PenalizedProblem::new(&x, Gaussian::new(&Y), L1::new(1.0));
     let cv = CrossValidation::new(FoldAssignments::new(vec![0, 1, 0, 1, 0, 1, 0, 1]).unwrap());
     let error = ThreadPoolBuilder::new()
         .num_threads(2)

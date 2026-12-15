@@ -7,7 +7,7 @@ use matrix::Matrix;
 use serde_json::Value;
 use shrinkage::{
     ChainFusedLasso, ClusteredLasso, FitError, Gaussian, HybridCoordinateDescent, HybridStep,
-    MatrixDesign, Normalization, Problem, ProximalGradient, RuntimeProblem, Slope,
+    MatrixDesign, Normalization, PenalizedProblem, ProximalGradient, RuntimeProblem, Slope,
     StoppingCriterion, Termination, WorkingSetPolicy,
 };
 
@@ -76,7 +76,7 @@ fn mapping(
 #[test]
 fn orthogonal_fit_retains_opposite_signs_in_one_magnitude_cluster() {
     let x = Matrix::from_rows(&[&[2.0, 0.0], &[0.0, 2.0]]);
-    let fit = Problem::new(
+    let fit = PenalizedProblem::new(
         &x,
         Gaussian::new(&[-3.0, 3.0]).fit_intercept(false),
         Slope::new(vec![3.0, 1.0]),
@@ -106,7 +106,7 @@ fn hybrid_and_pg_match_independent_qp_fixtures_and_certificates() {
         let weights = vector(&case["weights"]);
         let free_intercept = case["fit_intercept"].as_bool().unwrap();
         let penalty = Slope::new(weights.clone());
-        let problem = Problem::new(
+        let problem = PenalizedProblem::new(
             &x,
             Gaussian::new(&y).fit_intercept(free_intercept),
             penalty.clone(),
@@ -240,7 +240,7 @@ fn explicit_and_lazy_normalization_preserve_predictions_and_magnitude_clusters()
         ] {
             for supplied in [false, true] {
                 let penalty = Slope::new(vec![0.3, 0.1, 0.0]);
-                let mut problem = Problem::new(
+                let mut problem = PenalizedProblem::new(
                     &x,
                     Gaussian::new(&y).fit_intercept(free_intercept),
                     penalty.clone(),
@@ -274,7 +274,7 @@ fn explicit_and_lazy_normalization_preserve_predictions_and_magnitude_clusters()
                     .collect();
                 let explicit =
                     Matrix::from_rows(&normalized.iter().map(Vec::as_slice).collect::<Vec<_>>());
-                let reference_problem = Problem::new(
+                let reference_problem = PenalizedProblem::new(
                     &explicit,
                     Gaussian::new(&y).fit_intercept(free_intercept),
                     penalty,
@@ -325,7 +325,7 @@ fn explicit_and_lazy_normalization_preserve_predictions_and_magnitude_clusters()
 #[test]
 fn normalization_can_change_original_scale_magnitude_equalities() {
     let x = Matrix::from_rows(&[&[2.0, 0.0], &[0.0, 4.0]]);
-    let fit = Problem::new(
+    let fit = PenalizedProblem::new(
         &x,
         Gaussian::new(&[-3.0, 3.0]).fit_intercept(false),
         Slope::new(vec![3.0, 1.0]),
@@ -344,7 +344,7 @@ fn normalization_can_change_original_scale_magnitude_equalities() {
 fn empty_features_zero_design_and_single_feature_limits() {
     for free_intercept in [false, true] {
         let x = Matrix::empty(3, 0);
-        let fit = Problem::new(
+        let fit = PenalizedProblem::new(
             &x,
             Gaussian::new(&[1.0, 2.0, 3.0]).fit_intercept(free_intercept),
             Slope::new(vec![]),
@@ -356,7 +356,7 @@ fn empty_features_zero_design_and_single_feature_limits() {
         assert!(fit.coefficient_signs().is_empty());
         assert_eq!(fit.intercept(), if free_intercept { 2.0 } else { 0.0 });
         let zero = Matrix::empty(3, 2);
-        let fit = Problem::new(
+        let fit = PenalizedProblem::new(
             &zero,
             Gaussian::new(&[1.0, 2.0, 3.0]).fit_intercept(free_intercept),
             Slope::new(vec![0.1, 0.0]),
@@ -370,7 +370,7 @@ fn empty_features_zero_design_and_single_feature_limits() {
     }
     let x = Matrix::from_rows(&[&[1.0], &[-1.0]]);
     for weight in [0.0, 0.5, 3.0] {
-        let fit = Problem::new(
+        let fit = PenalizedProblem::new(
             &x,
             Gaussian::new(&[-2.0, 2.0]).fit_intercept(false),
             Slope::new(vec![weight]),
@@ -392,7 +392,7 @@ fn restricted_checks_trigger_full_verification_and_reactivate_predictors() {
     let x = Matrix::from_rows(&rows.iter().map(Vec::as_slice).collect::<Vec<_>>());
     let y = [3.0, 2.0, 1.0];
     let penalty = Slope::new(vec![0.1, 0.08, 0.05]);
-    let fit = Problem::new(&x, Gaussian::new(&y).fit_intercept(false), penalty.clone())
+    let fit = PenalizedProblem::new(&x, Gaussian::new(&y).fit_intercept(false), penalty.clone())
         .normalize(Normalization::None)
         .fit_with(
             &HybridCoordinateDescent::<Vec<f64>>::new()
@@ -437,7 +437,7 @@ fn full_checks_wait_for_restricted_progress_or_the_iteration_limit() {
     let x = Matrix::from_rows(&rows.iter().map(Vec::as_slice).collect::<Vec<_>>());
     let y = [0.0, 1.0, -1.0];
     let penalty = Slope::new(vec![0.1, 0.05]);
-    let fit = Problem::new(&x, Gaussian::new(&y), penalty.clone())
+    let fit = PenalizedProblem::new(&x, Gaussian::new(&y), penalty.clone())
         .normalize(Normalization::None)
         .fit_with(
             &HybridCoordinateDescent::<Vec<f64>>::new()
@@ -480,7 +480,7 @@ fn safe_screening_runs_less_often_and_certifies_the_returned_fit() {
         &[-2.0, 1.0, 2.0],
         &[1.0, 0.0, 0.0],
     ]);
-    let fit = Problem::new(
+    let fit = PenalizedProblem::new(
         &x,
         Gaussian::new(&[3.0, -1.0, 4.0, 0.0, 2.0]),
         Slope::new(vec![0.3, 0.1, 0.05]),
@@ -511,7 +511,7 @@ fn budgets_and_diagnostics_preserve_the_committed_schedule() {
         &[-2.0, 1.0, 2.0],
         &[1.0, 0.0, 0.0],
     ]);
-    let problem = Problem::new(
+    let problem = PenalizedProblem::new(
         &x,
         Gaussian::new(&[3.0, -1.0, 4.0, 0.0, 2.0]),
         Slope::new(vec![0.3, 0.1, 0.0]),
@@ -554,13 +554,13 @@ fn invalid_inputs_fail_before_preparation_and_runtime_selection_stays_unsupporte
         vec![f64::NAN, 0.0],
     ] {
         assert!(matches!(
-            Problem::new(&x, Gaussian::new(&[1.0, 2.0]), Slope::new(weights))
+            PenalizedProblem::new(&x, Gaussian::new(&[1.0, 2.0]), Slope::new(weights))
                 .fit_with(&HybridCoordinateDescent::<Vec<f64>>::new()),
             Err(FitError::InvalidInput { .. })
         ));
         assert_eq!(x.visits.get(), 0);
     }
-    let problem = Problem::new(&x, Gaussian::new(&[1.0, 2.0]), Slope::new(vec![0.2, 0.1]));
+    let problem = PenalizedProblem::new(&x, Gaussian::new(&[1.0, 2.0]), Slope::new(vec![0.2, 0.1]));
     for solver in [
         HybridCoordinateDescent::new().cluster_sweeps(0),
         HybridCoordinateDescent::new().max_iterations(0),
@@ -597,7 +597,7 @@ fn invalid_inputs_fail_before_preparation_and_runtime_selection_stays_unsupporte
 fn sign_accessor_preserves_existing_signed_cluster_values() {
     let x = Matrix::from_rows(&[&[2.0, 0.0], &[0.0, 2.0]]);
     let y = [-3.0, 3.0];
-    let clustered = Problem::new(
+    let clustered = PenalizedProblem::new(
         &x,
         Gaussian::new(&y).fit_intercept(false),
         ClusteredLasso::new(0.1, 0.1),
@@ -605,7 +605,7 @@ fn sign_accessor_preserves_existing_signed_cluster_values() {
     .normalize(Normalization::None)
     .fit_with(&HybridCoordinateDescent::<Vec<f64>>::new())
     .unwrap();
-    let chain = Problem::new(
+    let chain = PenalizedProblem::new(
         &x,
         Gaussian::new(&y).fit_intercept(false),
         ChainFusedLasso::new(0.1, 0.1),

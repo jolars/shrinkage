@@ -6,7 +6,7 @@ mod matrix;
 use matrix::Matrix;
 use shrinkage::{
     AxisPenalty, CoefficientLayout, Datafit, ElasticNet, FitError, Gaussian, L1, MatrixDesign,
-    MultivariateGaussian, Normalization, Penalty, PenaltyAxis, Problem, ProximalGradient,
+    MultivariateGaussian, Normalization, PenalizedProblem, Penalty, PenaltyAxis, ProximalGradient,
     ProximalPenalty, Ridge, RuntimeMultivariateProblem, StoppingCriterion, Termination,
 };
 
@@ -133,7 +133,7 @@ fn response_axis_penalty_fits_coupled_coefficients_jointly() {
     let datafit = MultivariateGaussian::new(&y, 4, 2).fit_intercept(false);
     let term = AxisPenalty::new(layout, PenaltyAxis::Responses, EuclideanNorm(0.5));
     let solver = ProximalGradient::<Vec<f64>>::new().tolerance(1e-10);
-    let fit = Problem::new(&x, datafit, term.clone())
+    let fit = PenalizedProblem::new(&x, datafit, term.clone())
         .normalize(Normalization::None)
         .fit_with(&solver)
         .unwrap();
@@ -186,7 +186,7 @@ fn separable_fits_match_independent_responses_including_normalization() {
                 ElasticNet::new(0.0, 0.3),
                 ElasticNet::new(0.15, 0.3),
             ] {
-                let fit = Problem::new(
+                let fit = PenalizedProblem::new(
                     &x,
                     MultivariateGaussian::new(&y, 5, 3).fit_intercept(intercept),
                     AxisPenalty::new(layout, PenaltyAxis::Features, penalty),
@@ -198,11 +198,14 @@ fn separable_fits_match_independent_responses_including_normalization() {
                 let predictions = fit.predict(&x).unwrap();
                 let mut objective = 0.0;
                 for (response, column) in y.chunks_exact(5).enumerate() {
-                    let independent =
-                        Problem::new(&x, Gaussian::new(column).fit_intercept(intercept), penalty)
-                            .normalize(normalization)
-                            .fit_with(&solver)
-                            .unwrap();
+                    let independent = PenalizedProblem::new(
+                        &x,
+                        Gaussian::new(column).fit_intercept(intercept),
+                        penalty,
+                    )
+                    .normalize(normalization)
+                    .fit_with(&solver)
+                    .unwrap();
                     assert_eq!(independent.termination(), Termination::Converged);
                     for (&actual, &expected) in fit
                         .coefficients_for_response(response)
@@ -245,12 +248,12 @@ fn supplied_normalization_preserves_joint_predictions_and_penalty_scale() {
         ] {
             let term = AxisPenalty::new(layout, axis, EuclideanNorm(0.2));
             let datafit = MultivariateGaussian::new(&y, 4, 2).fit_intercept(intercept);
-            let lazy = Problem::new(&x, datafit, term.clone())
+            let lazy = PenalizedProblem::new(&x, datafit, term.clone())
                 .with_centers(vec![3.0, 1.25])
                 .with_scales(vec![2.0, 0.5])
                 .fit_with(&solver)
                 .unwrap();
-            let explicit = Problem::new(&normalized, datafit, term.clone())
+            let explicit = PenalizedProblem::new(&normalized, datafit, term.clone())
                 .normalize(Normalization::None)
                 .fit_with(&solver)
                 .unwrap();
@@ -302,7 +305,7 @@ fn zero_features_and_single_response_keep_intercepts_and_shapes_explicit() {
         PenaltyAxis::Features,
         PenaltyAxis::Responses,
     ] {
-        let fit = Problem::new(
+        let fit = PenalizedProblem::new(
             &x,
             MultivariateGaussian::new(&y, 3, 2),
             AxisPenalty::new(layout, axis, L1::new(1e6)),
@@ -316,7 +319,7 @@ fn zero_features_and_single_response_keep_intercepts_and_shapes_explicit() {
         assert!(fit.predict(&Matrix::empty(0, 0)).unwrap().is_empty());
     }
     let x = Matrix::from_rows(&[&[1.0], &[2.0], &[3.0]]);
-    let fit = Problem::new(
+    let fit = PenalizedProblem::new(
         &x,
         MultivariateGaussian::new(&y[..3], 3, 1),
         AxisPenalty::new(
@@ -336,7 +339,7 @@ fn iteration_limits_report_the_joint_mapping_at_returned_parameters() {
     let x = Matrix::from_rows(&[&[-1.0], &[1.0]]);
     let y = [1.0, 5.0, -6.0, 2.0];
     let layout = CoefficientLayout::new(1, 2).unwrap();
-    let fit = Problem::new(
+    let fit = PenalizedProblem::new(
         &x,
         MultivariateGaussian::new(&y, 2, 2),
         AxisPenalty::new(layout, PenaltyAxis::Features, Ridge::new(0.5)),
@@ -392,7 +395,7 @@ fn dimensions_nonfinite_values_and_unsupported_criteria_are_rejected() {
         MultivariateGaussian::new(&[], usize::MAX, 2),
     ] {
         assert!(matches!(
-            Problem::new(
+            PenalizedProblem::new(
                 &x,
                 datafit,
                 AxisPenalty::new(layout, PenaltyAxis::Features, Ridge::new(0.1))
@@ -411,7 +414,7 @@ fn dimensions_nonfinite_values_and_unsupported_criteria_are_rejected() {
         CoefficientLayout::new(3, 2).unwrap(),
     ] {
         assert!(matches!(
-            Problem::new(
+            PenalizedProblem::new(
                 &x,
                 valid,
                 AxisPenalty::new(wrong_layout, PenaltyAxis::Features, Ridge::new(0.1))
@@ -423,7 +426,7 @@ fn dimensions_nonfinite_values_and_unsupported_criteria_are_rejected() {
     assert!(valid.value(&[0.0; 5]).is_err());
     assert!(valid.value(&[f64::INFINITY; 6]).is_err());
     assert!(valid.gradient(&[0.0; 6], &mut [0.0; 5]).is_err());
-    let problem = Problem::new(
+    let problem = PenalizedProblem::new(
         &x,
         valid,
         AxisPenalty::new(layout, PenaltyAxis::Features, Ridge::new(0.1)),
@@ -465,7 +468,7 @@ fn joint_ridge_has_one_unpenalized_intercept_per_response() {
     let x = Matrix::from_rows(&[&[-1.0, 0.0], &[1.0, 0.0], &[0.0, -1.0], &[0.0, 1.0]]);
     let y = [1.0, 5.0, 4.0, 2.0, -6.0, 2.0, -3.0, -1.0];
     let layout = CoefficientLayout::new(2, 2).unwrap();
-    let fit = Problem::new(
+    let fit = PenalizedProblem::new(
         &x,
         MultivariateGaussian::new(&y, 4, 2),
         AxisPenalty::new(layout, PenaltyAxis::Features, Ridge::new(0.5)),

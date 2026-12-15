@@ -1,14 +1,16 @@
 //! Equal-magnitude SLOPE clusters with individual signs and a free intercept.
 
 use faer::{Col, Mat};
-use shrinkage::{Gaussian, HybridCoordinateDescent, Problem, ProximalGradient, Slope, Termination};
+use shrinkage::{
+    Gaussian, HybridCoordinateDescent, PenalizedProblem, ProximalGradient, Slope, Termination,
+};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let x = Mat::from_fn(16, 5, |i, j| ((i * 7 + j * 3 + i * j) % 17) as f64 - 8.0);
     let y: Vec<_> = (0..16)
         .map(|i| 2.0 + x[(i, 0)] - x[(i, 1)] + 0.5 * x[(i, 3)] - 0.5 * x[(i, 4)])
         .collect();
-    let problem = Problem::new(
+    let problem = PenalizedProblem::new(
         &x,
         Gaussian::new(&y),
         Slope::new(vec![0.5, 0.4, 0.3, 0.2, 0.1]),

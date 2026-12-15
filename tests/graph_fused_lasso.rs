@@ -125,8 +125,8 @@ fn validates_inputs_and_keeps_fixed_zero_edge_costs() {
 fn gaussian_and_binomial_hybrids_match_reference_paths() {
     use ndarray::{Array1, Array2};
     use shrinkage::{
-        Binomial, Gaussian, HybridCoordinateDescent, Normalization, Problem, ProximalGradient,
-        Termination,
+        Binomial, Gaussian, HybridCoordinateDescent, Normalization, PenalizedProblem,
+        ProximalGradient, Termination,
     };
     let x = Array2::from_shape_fn((24, 4), |(i, j)| {
         (((i + 1) * (j + 5) * 17) % 29) as f64 / 11.0
@@ -143,8 +143,10 @@ fn gaussian_and_binomial_hybrids_match_reference_paths() {
     let hybrid = HybridCoordinateDescent::<Array1<f64>>::new().tolerance(1e-9);
     macro_rules! compare {
         ($data:expr) => {{
-            let p = Problem::new(&x, $data, graph.clone()).normalize(Normalization::Standardize);
-            let q = Problem::new(&x, $data, chain.clone()).normalize(Normalization::Standardize);
+            let p = PenalizedProblem::new(&x, $data, graph.clone())
+                .normalize(Normalization::Standardize);
+            let q = PenalizedProblem::new(&x, $data, chain.clone())
+                .normalize(Normalization::Standardize);
             let reference = q.fit_with(&pg).unwrap();
             let fit = p.fit_with(&hybrid).unwrap();
             assert_eq!(fit.termination(), Termination::Converged);
@@ -163,11 +165,11 @@ fn gaussian_and_binomial_hybrids_match_reference_paths() {
                     .collect(),
             )
             .unwrap();
-            let complete_fit = Problem::new(&x, $data, complete)
+            let complete_fit = PenalizedProblem::new(&x, $data, complete)
                 .normalize(Normalization::Standardize)
                 .fit_with(&hybrid)
                 .unwrap();
-            let clustered_fit = Problem::new(&x, $data, ClusteredLasso::new(0.03, 0.05))
+            let clustered_fit = PenalizedProblem::new(&x, $data, ClusteredLasso::new(0.03, 0.05))
                 .normalize(Normalization::Standardize)
                 .fit_with(&hybrid)
                 .unwrap();
@@ -181,7 +183,7 @@ fn gaussian_and_binomial_hybrids_match_reference_paths() {
             let path = p
                 .fit_path_with(&hybrid, vec![graph.clone(), triangle.clone()])
                 .unwrap();
-            let cold = Problem::new(&x, $data, triangle.clone())
+            let cold = PenalizedProblem::new(&x, $data, triangle.clone())
                 .normalize(Normalization::Standardize)
                 .fit_with(&pg)
                 .unwrap();
@@ -223,14 +225,14 @@ fn cycle() -> GraphFusedLasso {
 fn gaussian_and_binomial_fits_match_independent_stationarity_certificates() {
     use ndarray::{Array1, Array2};
     use shrinkage::{
-        Binomial, Gaussian, HybridCoordinateDescent, Normalization, Problem, Termination,
+        Binomial, Gaussian, HybridCoordinateDescent, Normalization, PenalizedProblem, Termination,
     };
     let design = Array2::<f64>::eye(4);
     let gaussian = std::array::from_fn::<_, 4, _>(|j| POINT[j] + 4.0 * SUBGRADIENT[j]);
     let binomial =
         std::array::from_fn::<_, 4, _>(|j| 1.0 / (1.0 + (-POINT[j]).exp()) + 4.0 * SUBGRADIENT[j]);
     let solver = HybridCoordinateDescent::<Array1<f64>>::new().tolerance(1e-10);
-    let fit = Problem::new(
+    let fit = PenalizedProblem::new(
         &design,
         Gaussian::new(&gaussian).fit_intercept(false),
         cycle(),
@@ -240,7 +242,7 @@ fn gaussian_and_binomial_fits_match_independent_stationarity_certificates() {
     .unwrap();
     assert_eq!(fit.termination(), Termination::Converged);
     close(fit.coefficients(), &POINT, 1e-7);
-    let fit = Problem::new(
+    let fit = PenalizedProblem::new(
         &design,
         Binomial::new(&binomial).fit_intercept(false),
         cycle(),
@@ -256,12 +258,14 @@ fn gaussian_and_binomial_fits_match_independent_stationarity_certificates() {
 #[test]
 fn explicit_cross_validation_matches_cold_fold_fits() {
     use ndarray::{Array1, Array2, Axis};
-    use shrinkage::{CrossValidation, FoldAssignments, Gaussian, HybridCoordinateDescent, Problem};
+    use shrinkage::{
+        CrossValidation, FoldAssignments, Gaussian, HybridCoordinateDescent, PenalizedProblem,
+    };
     let x = Array2::from_shape_fn((24, 4), |(i, j)| ((i * (j + 5)) % 23) as f64 / 7.0);
     let y: Vec<_> = (0..24).map(|i| (i * 13 % 19) as f64 / 4.0).collect();
     let solver = HybridCoordinateDescent::<Array1<f64>>::new().tolerance(1e-9);
     let cv = CrossValidation::new(FoldAssignments::kfold(24, 3, 42).unwrap());
-    let problem = Problem::new(&x, Gaussian::new(&y), cycle());
+    let problem = PenalizedProblem::new(&x, Gaussian::new(&y), cycle());
     let result = problem
         .cross_validate_path_with(&solver, vec![cycle(), cycle()], &cv)
         .unwrap();
@@ -271,7 +275,7 @@ fn explicit_cross_validation_matches_cold_fold_fits() {
             .collect();
         let train_x = x.select(Axis(0), &rows);
         let train_y: Vec<_> = rows.iter().map(|&i| y[i]).collect();
-        let cold = Problem::new(&train_x, Gaussian::new(&train_y), cycle())
+        let cold = PenalizedProblem::new(&train_x, Gaussian::new(&train_y), cycle())
             .fit_with(&solver)
             .unwrap();
         for fit in fold.path().fits() {
@@ -284,12 +288,13 @@ fn explicit_cross_validation_matches_cold_fold_fits() {
 #[test]
 fn csc_gaussian_matches_the_cyclic_stationarity_certificate() {
     use shrinkage::{
-        Gaussian, HybridCoordinateDescent, Normalization, Problem, Termination, lazymatrix::SprsCsc,
+        Gaussian, HybridCoordinateDescent, Normalization, PenalizedProblem, Termination,
+        lazymatrix::SprsCsc,
     };
     let x = SprsCsc::try_new(sprs::CsMat::<f64>::eye_csc(4)).unwrap();
     let y = std::array::from_fn::<_, 4, _>(|j| POINT[j] + 4.0 * SUBGRADIENT[j]);
     let solver = HybridCoordinateDescent::<Vec<f64>>::new().tolerance(1e-10);
-    let fit = Problem::new(&x, Gaussian::new(&y).fit_intercept(false), cycle())
+    let fit = PenalizedProblem::new(&x, Gaussian::new(&y).fit_intercept(false), cycle())
         .normalize(Normalization::None)
         .fit_with(&solver)
         .unwrap();
@@ -343,7 +348,7 @@ fn prox_matches_independent_epigraph_qps() {
 fn fits_match_independent_epigraph_objectives() {
     use ndarray::{Array1, Array2};
     use shrinkage::{
-        Binomial, Gaussian, HybridCoordinateDescent, Normalization, Problem, Termination,
+        Binomial, Gaussian, HybridCoordinateDescent, Normalization, PenalizedProblem, Termination,
     };
     let reference = epigraph_fixture();
     let rows = reference["x"].as_array().unwrap();
@@ -352,7 +357,7 @@ fn fits_match_independent_epigraph_objectives() {
     for case in &reference["cases"].as_array().unwrap()[2..] {
         let penalty = fixture_penalty(&reference, case);
         let fit = if case["kind"] == "gaussian" {
-            Problem::new(
+            PenalizedProblem::new(
                 &x,
                 Gaussian::new(&numbers(&reference["y"])).fit_intercept(false),
                 penalty,
@@ -361,7 +366,7 @@ fn fits_match_independent_epigraph_objectives() {
             .fit_with(&solver)
             .unwrap()
         } else {
-            Problem::new(
+            PenalizedProblem::new(
                 &x,
                 Binomial::new(&numbers(&reference["labels"])).fit_intercept(false),
                 penalty,
@@ -476,14 +481,15 @@ fn graph_dual_checks_use_the_evaluated_edge_capacities() {
 fn gaussian_solvers_recover_the_mixed_scale_solution() {
     use ndarray::{Array1, Array2};
     use shrinkage::{
-        Gaussian, HybridCoordinateDescent, Normalization, Problem, ProximalGradient, Termination,
+        Gaussian, HybridCoordinateDescent, Normalization, PenalizedProblem, ProximalGradient,
+        Termination,
     };
 
     let m = 2.0_f64.powi(54);
     let design = Array2::<f64>::eye(4);
     let response = [m, -m, 1.0, 0.0];
     let penalty = GraphFusedLasso::new(4, 0.0, 1.0, vec![(0, 1, m / 2.0), (1, 2, 0.0625)]).unwrap();
-    let problem = Problem::new(
+    let problem = PenalizedProblem::new(
         &design,
         Gaussian::new(&response).fit_intercept(false),
         penalty,

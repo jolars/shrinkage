@@ -114,7 +114,7 @@ impl InitialPoint<'_> {
 }
 
 /// Optional observation capability for single typed fits.
-pub trait ObservedSolver<P>: Solver<P> {
+pub trait ObservedSolver<I, P>: Solver<I, P> {
     /// Fit with read-only observations of accepted optimization states.
     ///
     /// # Errors
@@ -122,10 +122,11 @@ pub trait ObservedSolver<P>: Solver<P> {
     /// fitting. Failed fits need not emit a final state.
     fn solve_with_observer<O: SolverObserver + ?Sized>(
         &self,
-        problem: &P,
+        problem: &I,
+        penalty: &P,
         observer: &mut O,
     ) -> Result<Self::Fit, Self::Error> {
-        self.solve_from_with_observer(problem, None, observer)
+        self.solve_from_with_observer(problem, penalty, None, observer)
     }
 
     /// Fit from an explicit optimization-scale point, or the solver's default.
@@ -135,7 +136,8 @@ pub trait ObservedSolver<P>: Solver<P> {
     /// the design, or a nonzero intercept when the problem disables it.
     fn solve_from_with_observer<O: SolverObserver + ?Sized>(
         &self,
-        problem: &P,
+        problem: &I,
+        penalty: &P,
         initial: Option<InitialPoint<'_>>,
         observer: &mut O,
     ) -> Result<Self::Fit, Self::Error>;

@@ -7,8 +7,8 @@ mod reference;
 
 use matrix::Matrix;
 use shrinkage::{
-    Binomial, Datafit, DifferentiableDatafit, Normalization, Problem, ProximalGradient, Ridge,
-    Termination,
+    Binomial, Datafit, DifferentiableDatafit, Normalization, PenalizedProblem, ProximalGradient,
+    Ridge, Termination,
 };
 
 #[test]
@@ -34,7 +34,7 @@ fn averaging_extreme_misclassified_losses_does_not_overflow() {
 #[test]
 fn intercept_recovers_empirical_log_odds_with_backtracking() {
     let x = Matrix::from_rows(&[&[0.0], &[0.0], &[0.0], &[0.0]]);
-    let fit = Problem::new(&x, Binomial::new(&[0.0, 1.0, 1.0, 1.0]), Ridge::new(0.5))
+    let fit = PenalizedProblem::new(&x, Binomial::new(&[0.0, 1.0, 1.0, 1.0]), Ridge::new(0.5))
         .normalize(Normalization::None)
         .fit_with(
             &ProximalGradient::<Vec<f64>>::new()
@@ -157,7 +157,7 @@ fn invalid_data_and_dimensions_are_rejected() {
 #[test]
 fn coefficient_fit_matches_scalar_optimality_equation() {
     let x = Matrix::from_rows(&[&[-1.0], &[1.0]]);
-    let fit = Problem::new(
+    let fit = PenalizedProblem::new(
         &x,
         Binomial::new(&[0.0, 1.0]).fit_intercept(false),
         Ridge::new(0.2),
@@ -192,10 +192,10 @@ fn normalized_and_runtime_fits_preserve_logits() {
     let normalized = Matrix::from_rows(&[&[-1.0], &[-1.0], &[1.0], &[1.0]]);
     let y = [0.0, 0.0, 0.0, 1.0];
     let solver = ProximalGradient::<Vec<f64>>::new().tolerance(1e-10);
-    let fit = Problem::new(&x, Binomial::new(&y), Ridge::new(0.2))
+    let fit = PenalizedProblem::new(&x, Binomial::new(&y), Ridge::new(0.2))
         .fit_with(&solver)
         .unwrap();
-    let explicit = Problem::new(&normalized, Binomial::new(&y), Ridge::new(0.2))
+    let explicit = PenalizedProblem::new(&normalized, Binomial::new(&y), Ridge::new(0.2))
         .normalize(Normalization::None)
         .fit_with(&solver)
         .unwrap();
@@ -217,7 +217,7 @@ fn normalized_and_runtime_fits_preserve_logits() {
         assert!((a - c).abs() < 1e-8);
     }
     assert!(
-        Problem::new(&Matrix::empty(0, 1), Binomial::new(&[]), Ridge::new(0.2))
+        PenalizedProblem::new(&Matrix::empty(0, 1), Binomial::new(&[]), Ridge::new(0.2))
             .fit_with(&solver)
             .is_err()
     );

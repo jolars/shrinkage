@@ -9,8 +9,8 @@ use matrix::Matrix;
 use shrinkage::lazymatrix::{RawColumn, RawColumns};
 use shrinkage::{
     Binomial, ChainFusedLasso, ClusteredLasso, Datafit, FitError, HybridCoordinateDescent,
-    HybridFit, HybridStep, Normalization, Problem, ProximalGradient, ProximalPenalty, Slope,
-    Solver, Termination,
+    HybridFit, HybridStep, Normalization, PenalizedProblem, Problem, ProximalGradient,
+    ProximalPenalty, Slope, Solver, Termination,
 };
 
 fn close(actual: f64, expected: f64, tolerance: f64) {
@@ -84,7 +84,7 @@ fn compare<P>(penalty: P)
 where
     P: ProximalPenalty + Clone,
     for<'a> HybridCoordinateDescent<Vec<f64>>:
-        Solver<Problem<&'a Matrix, Binomial<'a>, P>, Fit = HybridFit, Error = FitError<Infallible>>,
+        Solver<Problem<&'a Matrix, Binomial<'a>>, P, Fit = HybridFit, Error = FitError<Infallible>>,
 {
     let x = Matrix::from_rows(&[
         &[1.0, 2.0, -1.0, 0.0],
@@ -101,7 +101,7 @@ where
             Normalization::Center,
             Normalization::Standardize,
         ] {
-            let problem = Problem::new(
+            let problem = PenalizedProblem::new(
                 &x,
                 Binomial::new(&y).fit_intercept(intercept),
                 penalty.clone(),
@@ -157,7 +157,7 @@ fn supplied_normalization<P>(penalty: P)
 where
     P: ProximalPenalty + Clone,
     for<'a> HybridCoordinateDescent<Vec<f64>>:
-        Solver<Problem<&'a Matrix, Binomial<'a>, P>, Fit = HybridFit, Error = FitError<Infallible>>,
+        Solver<Problem<&'a Matrix, Binomial<'a>>, P, Fit = HybridFit, Error = FitError<Infallible>>,
 {
     let rows = [
         [1.0, 2.0, -1.0],
@@ -177,7 +177,7 @@ where
     let y = [0.1, 0.8, 0.7, 0.2, 0.9];
     for intercept in [false, true] {
         let solver = HybridCoordinateDescent::<Vec<f64>>::new().tolerance(1e-10);
-        let fit = Problem::new(
+        let fit = PenalizedProblem::new(
             &x,
             Binomial::new(&y).fit_intercept(intercept),
             penalty.clone(),
@@ -187,7 +187,7 @@ where
         .with_scales(scales.to_vec())
         .fit_with(&solver)
         .unwrap();
-        let reference = Problem::new(
+        let reference = PenalizedProblem::new(
             &explicit,
             Binomial::new(&y).fit_intercept(intercept),
             penalty.clone(),
@@ -223,7 +223,7 @@ fn supplied_and_explicit_normalization_preserve_logistic_predictions() {
 #[test]
 fn scalar_fit_satisfies_analytic_stationarity() {
     let x = Matrix::from_rows(&[&[-1.0], &[1.0]]);
-    let fit = Problem::new(
+    let fit = PenalizedProblem::new(
         &x,
         Binomial::new(&[0.0, 1.0]).fit_intercept(false),
         ClusteredLasso::new(0.2, 0.7),
@@ -240,8 +240,9 @@ fn limits_keep_fresh_logistic_diagnostics_and_separate_work() {
     let x = Matrix::from_rows(&[&[-1.0], &[1.0]]);
     let y = [0.0, 1.0];
     let penalty = ClusteredLasso::new(0.02, 0.0);
-    let problem = Problem::new(&x, Binomial::new(&y).fit_intercept(false), penalty.clone())
-        .normalize(Normalization::None);
+    let problem =
+        PenalizedProblem::new(&x, Binomial::new(&y).fit_intercept(false), penalty.clone())
+            .normalize(Normalization::None);
     let solver = HybridCoordinateDescent::<Vec<f64>>::new().tolerance(1e-12);
     for options in [
         solver.clone().max_iterations(1),
@@ -262,7 +263,7 @@ fn intercept_only_and_separated_models_stay_finite() {
     let x = Matrix::empty(4, 0);
     for y in [[0.0, 1.0, 1.0, 1.0], [0.0; 4], [1.0; 4]] {
         let penalty = Slope::new(vec![]);
-        let fit = Problem::new(&x, Binomial::new(&y), penalty.clone())
+        let fit = PenalizedProblem::new(&x, Binomial::new(&y), penalty.clone())
             .fit_with(&HybridCoordinateDescent::<Vec<f64>>::new().tolerance(1e-10))
             .unwrap();
         assert_eq!(fit.termination(), Termination::Converged);
@@ -275,7 +276,7 @@ fn intercept_only_and_separated_models_stay_finite() {
     let x = Matrix::from_rows(&[&[-1000.0, -1000.0], &[1000.0, 1000.0]]);
     let y = [0.0, 1.0];
     let penalty = ChainFusedLasso::new(0.0, 0.0);
-    let fit = Problem::new(&x, Binomial::new(&y).fit_intercept(false), penalty.clone())
+    let fit = PenalizedProblem::new(&x, Binomial::new(&y).fit_intercept(false), penalty.clone())
         .normalize(Normalization::None)
         .fit_with(
             &HybridCoordinateDescent::<Vec<f64>>::new()
@@ -306,7 +307,7 @@ fn intercept_only_and_separated_models_stay_finite() {
 fn invalid_options_and_data_fail_before_preparation() {
     let x = Matrix::from_rows(&[&[-1.0], &[1.0]]);
     let y = [0.0, 1.0];
-    let problem = Problem::new(&x, Binomial::new(&y), ClusteredLasso::new(0.1, 0.0));
+    let problem = PenalizedProblem::new(&x, Binomial::new(&y), ClusteredLasso::new(0.1, 0.0));
     for solver in [
         HybridCoordinateDescent::<Vec<f64>>::new().max_outer_iterations(0),
         HybridCoordinateDescent::new().max_inner_iterations(0),
@@ -319,7 +320,7 @@ fn invalid_options_and_data_fail_before_preparation() {
     }
     for response in [&[0.0][..], &[0.0, f64::NAN], &[0.0, 2.0]] {
         assert!(
-            Problem::new(&x, Binomial::new(response), ClusteredLasso::new(0.1, 0.0))
+            PenalizedProblem::new(&x, Binomial::new(response), ClusteredLasso::new(0.1, 0.0))
                 .fit_with(&HybridCoordinateDescent::<Vec<f64>>::new())
                 .is_err()
         );
@@ -349,8 +350,8 @@ fn damping_checks_original_objective_and_rebuilds_accepted_partitions() {
     let y: Vec<_> = (0..12).map(|_| f64::from(random() > 0.5)).collect();
     let x = Matrix::from_rows(&rows.iter().map(Vec::as_slice).collect::<Vec<_>>());
     let penalty = ClusteredLasso::new(1e-5, 1e-5);
-    let problem =
-        Problem::new(&x, Binomial::new(&y), penalty.clone()).normalize(Normalization::None);
+    let problem = PenalizedProblem::new(&x, Binomial::new(&y), penalty.clone())
+        .normalize(Normalization::None);
     let mut previous = 2.0_f64.ln();
     let mut damped = false;
     for count in 1..=20 {

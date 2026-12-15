@@ -19,7 +19,9 @@ use shrinkage::{Binomial, Irls, L1, Problem, Termination};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let x = Mat::from_fn(4, 1, |i, _| i as f64);
     let y = [0.0, 0.0, 1.0, 1.0];
-    let fit = Problem::new(&x, Binomial::new(&y), L1::new(0.1)).fit_with(&Irls::new())?;
+    let fit = Problem::new(&x, Binomial::new(&y))
+        .with_solver(&Irls::new())
+        .fit(&L1::new(0.1))?;
     assert_eq!(fit.termination(), Termination::Converged);
     println!("Logits: {:?}", fit.predict(&x)?);
     Ok(())

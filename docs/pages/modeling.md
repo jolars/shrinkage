@@ -95,18 +95,19 @@ Built-in cross-validation retains owned fold matrices for its repeated sweeps.
 ## Regularization paths {#regularization-paths}
 
 All solver families support warm-started paths for their compatible problems.
-`problem.fit_path_with(&solver, penalties)` fits complete penalties in caller
+`problem.fit_path(Explicit::new(penalties))` fits complete penalties in caller
 order, including repeated or increasing strengths. Every supplied point is
 fitted. HybridCoordinateDescent supports Gaussian and binomial paths with
 clustered lasso, chain fused lasso, and SLOPE. Its paths reuse preprocessing,
 partitions, and IRLS buffers while refreshing screening and working sets at
 every point.
 
-`problem.fit_regularization_path_with(&solver, &PathOptions::new())` generates
-up to 100 decreasing, log-spaced strengths. Clustered and chain fused paths
-multiply both supplied strengths by the scalar lambda, preserving their ratio
-and chain edge weights. SLOPE scales its supplied rank weights. Supply explicit
-complete penalties to vary the L1 and fusion strengths independently.
+`problem.fit_path(Automatic::new(template, PathOptions::new()))` generates up to
+100 decreasing, log-spaced strengths. Use `problem.with_solver(&solver)` to
+override the default solver. Clustered and chain fused paths multiply both
+supplied strengths by the scalar lambda, preserving their ratio and chain edge
+weights. SLOPE scales its supplied rank weights. Supply explicit complete
+penalties to vary the L1 and fusion strengths independently.
 
 Automatic paths use penalty-specific anchors with intercepts optimized. Sparse
 penalties start at the zero-model threshold; ridge uses a finite reference
@@ -135,8 +136,9 @@ example](https://github.com/jolars/shrinkage/blob/main/examples/regularization_p
 With the Rust `parallel` Cargo feature, Gaussian lasso can refine intervals of a
 path concurrently. Use `Lasso::fit_path_parallel` for explicit strengths or
 `Lasso::fit_regularization_path_parallel` for an automatic sequence. On a typed
-Gaussian problem, use `fit_path_parallel_with` or
-`fit_regularization_path_parallel_with` with `CoordinateDescent`.
+Gaussian problem, configure `CoordinateDescent` with
+`problem.with_solver(&solver.parallel_paths(&parallel_options))` and call
+`fit_path` with an explicit or automatic request.
 
 An anchor fit initializes each interval. Anchors are eight points apart by
 default, with a coarse tolerance of `1e-2`. Adjust these settings with
@@ -161,14 +163,12 @@ assignments reproduce across platforms. Fractional binomial responses require
 ordinary shuffled or supplied folds.
 
 Configure `CrossValidation::new(folds)`, then call
-`problem.cross_validate_path_with(&solver, penalties, &cv)` for explicit
-complete penalties, or
-`problem.cross_validate_regularization_path_with(&solver, &options, &cv)` for
-automatic paths. `Lasso` exposes corresponding `cross_validate_path` and
-`cross_validate_regularization_path` methods. Gaussian and binomial compositions
-work with their existing coordinate, IRLS, proximal, and hybrid path solvers.
-Dense and CSC inputs use the enabled matrix backend; custom backends implement
-`RowSubset` to select raw observations.
+`problem.cross_validate_path(request, &cv)` with the same `Explicit` or
+`Automatic` request used for path fitting. `Lasso` exposes corresponding
+`cross_validate_path` and `cross_validate_regularization_path` methods. Gaussian
+and binomial compositions work with their existing coordinate, IRLS, proximal,
+and hybrid path solvers. Dense and CSC inputs use the enabled matrix backend;
+custom backends implement `RowSubset` to select raw observations.
 
 Each fold estimates its own preprocessing and retains it throughout its path.
 Cross-validation rejects supplied centers and scales so full-data preprocessing

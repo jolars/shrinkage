@@ -5,9 +5,9 @@ mod matrix;
 
 use matrix::Matrix;
 use shrinkage::{
-    Datafit, ElasticNet, FitError, Gaussian, L1, Masked, MatrixDesign, Normalization, Penalty,
-    Problem, ProximalGradient, ProximalPenalty, RestrictedProximalPenalty, Ridge, RuntimeProblem,
-    Scaled, Termination,
+    Datafit, ElasticNet, FitError, Gaussian, L1, Masked, MatrixDesign, Normalization,
+    PenalizedProblem, Penalty, ProximalGradient, ProximalPenalty, RestrictedProximalPenalty, Ridge,
+    RuntimeProblem, Scaled, Termination,
 };
 
 fn close(actual: f64, expected: f64) {
@@ -346,7 +346,7 @@ fn masked_gaussian_fits_match_analytic_solutions() {
             for intercept in [false, true] {
                 let datafit = Gaussian::new(&y).fit_intercept(intercept);
                 let penalty = Masked::new(mask.clone(), ElasticNet::new(l1, l2));
-                let fit = Problem::new(&x, datafit, penalty.clone())
+                let fit = PenalizedProblem::new(&x, datafit, penalty.clone())
                     .normalize(Normalization::None)
                     .fit_with(&solver)
                     .unwrap();
@@ -399,12 +399,12 @@ fn lazy_normalization_preserves_restricted_values_and_predictions() {
         for mask in [vec![true, false], vec![false, true]] {
             let datafit = Gaussian::new(&y).fit_intercept(intercept);
             let penalty = Masked::new(mask, ElasticNet::new(0.15, 0.3));
-            let lazy = Problem::new(&x, datafit, penalty.clone())
+            let lazy = PenalizedProblem::new(&x, datafit, penalty.clone())
                 .with_centers(vec![3.0, 1.25])
                 .with_scales(vec![2.0, 0.5])
                 .fit_with(&solver)
                 .unwrap();
-            let explicit = Problem::new(&normalized, datafit, penalty.clone())
+            let explicit = PenalizedProblem::new(&normalized, datafit, penalty.clone())
                 .normalize(Normalization::None)
                 .fit_with(&solver)
                 .unwrap();
@@ -446,7 +446,7 @@ fn fits_validate_masks_and_parameters_without_features() {
     let x = Matrix::empty(3, 0);
     let y = [1.0, 2.0, 3.0];
     let solver = ProximalGradient::<Vec<f64>>::new();
-    let fit = Problem::new(&x, Gaussian::new(&y), Masked::new(vec![], L1::new(1.0)))
+    let fit = PenalizedProblem::new(&x, Gaussian::new(&y), Masked::new(vec![], L1::new(1.0)))
         .fit_with(&solver)
         .unwrap();
     assert_eq!(fit.termination(), Termination::Converged);
@@ -456,7 +456,7 @@ fn fits_validate_masks_and_parameters_without_features() {
         Masked::new(vec![], L1::new(-1.0)),
     ] {
         assert!(matches!(
-            Problem::new(&x, Gaussian::new(&y), penalty).fit_with(&solver),
+            PenalizedProblem::new(&x, Gaussian::new(&y), penalty).fit_with(&solver),
             Err(FitError::InvalidInput { .. })
         ));
     }

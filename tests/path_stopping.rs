@@ -38,8 +38,8 @@ fn automatic_paths_stop_by_default_and_can_fit_the_full_sequence() {
 fn every_solver_and_runtime_and_multivariate_paths_share_stopping() {
     use shrinkage::{
         AxisPenalty, CoefficientLayout, CoordinateDescent, ErasedPathPenalty, Gaussian,
-        HybridCoordinateDescent, Irls, L1, MatrixDesign, MultivariateGaussian, PenaltyAxis,
-        Problem, ProximalGradient, RuntimePathProblem, Slope,
+        HybridCoordinateDescent, Irls, L1, MatrixDesign, MultivariateGaussian, PenalizedProblem,
+        PenaltyAxis, ProximalGradient, RuntimePathProblem, Slope,
     };
     let x = Matrix::from_rows(&[&[-1.0], &[1.0]]);
     let y = [-1.0, 1.0];
@@ -47,7 +47,7 @@ fn every_solver_and_runtime_and_multivariate_paths_share_stopping() {
         .nlambda(12)
         .deviance_change_tolerance(1.0)
         .deviance_ratio_tolerance(1.0);
-    let problem = Problem::new(&x, Gaussian::new(&y), L1::new(1.0));
+    let problem = PenalizedProblem::new(&x, Gaussian::new(&y), L1::new(1.0));
     macro_rules! verify {
         ($path:expr) => {{
             let path = $path.unwrap();
@@ -63,7 +63,7 @@ fn every_solver_and_runtime_and_multivariate_paths_share_stopping() {
     let proximal =
         verify!(problem.fit_regularization_path_with(&ProximalGradient::new(), &options));
     assert_eq!(proximal.lambdas(), reference.lambdas());
-    let hybrid = Problem::new(&x, Gaussian::new(&y), Slope::new(vec![1.0]));
+    let hybrid = PenalizedProblem::new(&x, Gaussian::new(&y), Slope::new(vec![1.0]));
     let _ = verify!(hybrid.fit_regularization_path_with(&HybridCoordinateDescent::new(), &options));
     let runtime = RuntimePathProblem::new(
         Box::new(MatrixDesign::new(&x)),
@@ -75,9 +75,9 @@ fn every_solver_and_runtime_and_multivariate_paths_share_stopping() {
     let layout = CoefficientLayout::new(1, 2).unwrap();
     let datafit = MultivariateGaussian::new(&y, 2, 2);
     let penalty = AxisPenalty::new(layout, PenaltyAxis::All, L1::new(1.0));
-    let joint = Problem::new(&x, datafit, penalty.clone());
+    let joint = PenalizedProblem::new(&x, datafit, penalty.clone());
     let path = verify!(joint.fit_regularization_path_with(&ProximalGradient::new(), &options));
-    let runtime = Problem::new(
+    let runtime = PenalizedProblem::new(
         Box::new(MatrixDesign::new(&x)) as Box<dyn shrinkage::RuntimeDesign>,
         datafit,
         AxisPenalty::new(
@@ -142,7 +142,8 @@ fn invalid_stopping_options_are_rejected() {
 #[test]
 fn custom_losses_without_deviance_keep_the_full_sequence() {
     use shrinkage::{
-        Datafit, FitError, Gaussian, L1, NullModelDatafit, Problem, ProximalGradient, SmoothDatafit,
+        Datafit, FitError, Gaussian, L1, NullModelDatafit, PenalizedProblem, ProximalGradient,
+        SmoothDatafit,
     };
     struct Custom<'a>(Gaussian<'a>);
     impl Datafit for Custom<'_> {
@@ -170,7 +171,7 @@ fn custom_losses_without_deviance_keep_the_full_sequence() {
         }
     }
     let x = Matrix::from_rows(&[&[-1.0], &[1.0]]);
-    let path = Problem::new(&x, Custom(Gaussian::new(&[-1.0, 1.0])), L1::new(1.0))
+    let path = PenalizedProblem::new(&x, Custom(Gaussian::new(&[-1.0, 1.0])), L1::new(1.0))
         .fit_regularization_path_with(&ProximalGradient::new(), &PathOptions::new().nlambda(8))
         .unwrap();
     assert_eq!(path.len(), 8);

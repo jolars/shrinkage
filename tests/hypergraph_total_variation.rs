@@ -348,7 +348,7 @@ mod dense {
     use ndarray::{Array1, Array2, Axis};
     use shrinkage::{
         Binomial, CrossValidation, FoldAssignments, Gaussian, GraphFusedLasso,
-        HybridCoordinateDescent, Normalization, Problem, ProximalGradient, Termination,
+        HybridCoordinateDescent, Normalization, PenalizedProblem, ProximalGradient, Termination,
     };
 
     fn design(reference: &serde_json::Value) -> Array2<f64> {
@@ -374,7 +374,7 @@ mod dense {
             ($data:expr, $case:expr) => {{
                 let penalty = fixture_penalty(&reference, $case);
                 let problem =
-                    Problem::new(&x, $data, penalty).normalize(Normalization::Standardize);
+                    PenalizedProblem::new(&x, $data, penalty).normalize(Normalization::Standardize);
                 let pg_fit = problem.fit_with(&pg).unwrap();
                 let hybrid_fit = problem.fit_with(&hybrid).unwrap();
                 let expected = $case["objective"].as_f64().unwrap();
@@ -426,10 +426,10 @@ mod dense {
         let hybrid = HybridCoordinateDescent::<Array1<f64>>::new().tolerance(1e-9);
         macro_rules! compare {
             ($data:expr) => {{
-                let problem =
-                    Problem::new(&x, $data, pairwise.clone()).normalize(Normalization::Standardize);
-                let graph_problem =
-                    Problem::new(&x, $data, graph.clone()).normalize(Normalization::Standardize);
+                let problem = PenalizedProblem::new(&x, $data, pairwise.clone())
+                    .normalize(Normalization::Standardize);
+                let graph_problem = PenalizedProblem::new(&x, $data, graph.clone())
+                    .normalize(Normalization::Standardize);
                 let expected = graph_problem.fit_with(&hybrid).unwrap();
                 assert_eq!(expected.termination(), Termination::Converged);
                 let pg_fit = problem.fit_with(&pg).unwrap();
@@ -450,7 +450,7 @@ mod dense {
                 let path = problem
                     .fit_path_with(&hybrid, vec![pairwise.clone(), genuine.clone()])
                     .unwrap();
-                let expected = Problem::new(&x, $data, genuine.clone())
+                let expected = PenalizedProblem::new(&x, $data, genuine.clone())
                     .normalize(Normalization::Standardize)
                     .fit_with(&pg)
                     .unwrap();
@@ -482,7 +482,7 @@ mod dense {
         .unwrap();
         let cv = CrossValidation::new(FoldAssignments::kfold(y.len(), 3, 42).unwrap());
         let solver = HybridCoordinateDescent::<Array1<f64>>::new().tolerance(1e-9);
-        let problem = Problem::new(&x, Gaussian::new(&y), first.clone())
+        let problem = PenalizedProblem::new(&x, Gaussian::new(&y), first.clone())
             .normalize(Normalization::Standardize);
         let cv_fit = problem
             .cross_validate_path_with(&solver, vec![first, second], &cv)
@@ -494,10 +494,11 @@ mod dense {
             let train_x = x.select(Axis(0), &rows);
             let train_y: Vec<_> = rows.iter().map(|&i| y[i]).collect();
             for (penalty, warm) in fold.path().iter() {
-                let cold = Problem::new(&train_x, Gaussian::new(&train_y), penalty.clone())
-                    .normalize(Normalization::Standardize)
-                    .fit_with(&solver)
-                    .unwrap();
+                let cold =
+                    PenalizedProblem::new(&train_x, Gaussian::new(&train_y), penalty.clone())
+                        .normalize(Normalization::Standardize)
+                        .fit_with(&solver)
+                        .unwrap();
                 assert!((warm.objective() - cold.objective()).abs() < 1e-8);
                 close(
                     &warm.predict(&train_x).unwrap(),
@@ -515,8 +516,8 @@ mod dense {
         let y = numbers(&reference["y"]);
         let edges = serde_json::from_value(reference["hyperedges"].clone()).unwrap();
         let penalty = HypergraphTotalVariation::new(x.ncols(), 0.0, 0.35, edges).unwrap();
-        let problem =
-            Problem::new(&x, Gaussian::new(&y), penalty).normalize(Normalization::Standardize);
+        let problem = PenalizedProblem::new(&x, Gaussian::new(&y), penalty)
+            .normalize(Normalization::Standardize);
         let solver = HybridCoordinateDescent::<Array1<f64>>::new().tolerance(1e-8);
         let fit = problem.fit_with(&solver).unwrap();
         assert_eq!(fit.termination(), Termination::Converged);
@@ -533,7 +534,8 @@ mod dense {
 #[test]
 fn sparse_csc_matches_the_normalized_gaussian_reference() {
     use shrinkage::{
-        Gaussian, HybridCoordinateDescent, Normalization, Problem, Termination, lazymatrix::SprsCsc,
+        Gaussian, HybridCoordinateDescent, Normalization, PenalizedProblem, Termination,
+        lazymatrix::SprsCsc,
     };
     let reference = epigraph_reference();
     let rows = reference["x"].as_array().unwrap();
@@ -549,7 +551,7 @@ fn sparse_csc_matches_the_normalized_gaussian_reference() {
     let x = SprsCsc::try_new(triplets.to_csc::<usize>()).unwrap();
     let y = numbers(&reference["y"]);
     let case = &reference["cases"][2];
-    let fit = Problem::new(&x, Gaussian::new(&y), fixture_penalty(&reference, case))
+    let fit = PenalizedProblem::new(&x, Gaussian::new(&y), fixture_penalty(&reference, case))
         .normalize(Normalization::Standardize)
         .fit_with(&HybridCoordinateDescent::<Vec<f64>>::new().tolerance(1e-9))
         .unwrap();
@@ -577,14 +579,14 @@ fn penalty_retains_small_repeated_edge_costs() {
 fn screening_with_small_repeated_edges_accepts_an_optimal_warm_start() {
     use ndarray::{Array1, array};
     use shrinkage::{
-        Gaussian, HybridCoordinateDescent, InitialPoint, Normalization, Problem, SolverStep,
-        Termination,
+        Gaussian, HybridCoordinateDescent, InitialPoint, Normalization, PenalizedProblem,
+        SolverStep, Termination,
     };
     let x = array![[1.0, 0.0, 0.0]];
     let y = [2.0 + 2.0_f64.powi(-39)];
     let edge = (vec![0, 1, 2], 2.0_f64.powi(-53));
     let penalty = HypergraphTotalVariation::new(3, 1.0, 1.0, vec![edge; 16_384]).unwrap();
-    let problem = Problem::new(&x, Gaussian::new(&y).fit_intercept(false), penalty)
+    let problem = PenalizedProblem::new(&x, Gaussian::new(&y).fit_intercept(false), penalty)
         .normalize(Normalization::None);
     let initial = InitialPoint {
         coefficients: &[1.0, 0.0, 0.0],

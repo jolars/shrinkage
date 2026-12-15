@@ -13,8 +13,8 @@
 //! no scalar ordering is inferred from a multi-parameter penalty.
 //!
 //! Enable the `parallel` Cargo feature to fit folds on the active Rayon pool
-//! with `Problem::cross_validate_path_parallel_with` or
-//! `Problem::cross_validate_regularization_path_parallel_with`. Use
+//! with `PenalizedProblem::cross_validate_path_parallel_with` or
+//! `PenalizedProblem::cross_validate_regularization_path_parallel_with`. Use
 //! `rayon::ThreadPool::install` to control how many folds may run at once.
 
 mod error;
@@ -34,7 +34,8 @@ use lazymatrix::RawColumns;
 
 use crate::error::{finite, invalid};
 use crate::{
-    FitError, Normalization, PathFit, PathOptions, PathPenalty, PathSolver, Problem,
+    Automatic, ConfiguredProblem, DefaultPathSolver, Explicit, FitError, Normalization, PathFit,
+    PathOptions, PathPenalty, PathRequest, PathSolver, PenalizedProblem, Problem,
     RegularizationPathSolver, Termination,
 };
 
@@ -110,7 +111,122 @@ validation_fit!(
     crate::HybridFit
 );
 
-impl<M, D, P> Problem<&M, D, P>
+/// A fitted cross-validation path or an error from validation or refitting.
+pub type CrossValidationResult<F, P, E> = Result<CrossValidationFit<F, P>, CrossValidationError<E>>;
+
+/// A path request that can be fitted on training folds and scored on held-out rows.
+pub trait CrossValidationPathRequest<I, S>: PathRequest<I, S> {
+    /// Error returned by the design backend.
+    type BackendError;
+
+    /// Fit each training-fold path and refit the complete path after selection.
+    ///
+    /// # Errors
+    /// Returns invalid validation settings, fold or refit failures, or nonconvergence.
+    fn cross_validate(
+        self,
+        problem: &I,
+        solver: &S,
+        cv: &CrossValidation,
+    ) -> CrossValidationResult<Self::Fit, Self::Penalty, Self::BackendError>;
+}
+
+impl<'m, M, D, Q, S, F> CrossValidationPathRequest<Problem<&'m M, D>, S> for Explicit<Q>
+where
+    M: RowSubset + ?Sized,
+    D: CrossValidationDatafit,
+    Q: Clone,
+    F: ValidationFit,
+    S: PathSolver<Problem<&'m M, D>, Q, Fit = F, Error = FitError<M::Error>>,
+    for<'a> S: PathSolver<
+            Problem<&'a M::Subset, D::WithResponse<'a>>,
+            Q,
+            Fit = F,
+            Error = FitError<M::Error>,
+        >,
+{
+    type BackendError = M::Error;
+
+    fn cross_validate(
+        self,
+        problem: &Problem<&'m M, D>,
+        solver: &S,
+        cv: &CrossValidation,
+    ) -> Result<CrossValidationFit<F, Q>, CrossValidationError<M::Error>> {
+        problem.cross_validate_explicit(solver, self.0, cv)
+    }
+}
+
+impl<'m, M, D, P, S, F> CrossValidationPathRequest<Problem<&'m M, D>, S> for Automatic<P>
+where
+    M: RowSubset + ?Sized,
+    D: CrossValidationDatafit,
+    P: PathPenalty,
+    F: ValidationFit,
+    S: RegularizationPathSolver<
+            Problem<&'m M, D>,
+            P,
+            Fit = F,
+            Penalty = P::AtStrength,
+            Error = FitError<M::Error>,
+        >,
+    for<'a> S: RegularizationPathSolver<
+            Problem<&'a M::Subset, D::WithResponse<'a>>,
+            P,
+            Fit = F,
+            Penalty = P::AtStrength,
+            Error = FitError<M::Error>,
+        >,
+{
+    type BackendError = M::Error;
+
+    fn cross_validate(
+        self,
+        problem: &Problem<&'m M, D>,
+        solver: &S,
+        cv: &CrossValidation,
+    ) -> Result<CrossValidationFit<F, P::AtStrength>, CrossValidationError<M::Error>> {
+        problem.cross_validate_automatic(solver, &self.template, &self.options, cv)
+    }
+}
+
+impl<X, D> Problem<X, D> {
+    /// Cross-validate a path with the default solver and refit it on all observations.
+    ///
+    /// # Errors
+    /// Returns invalid validation settings, fold or refit failures, or nonconvergence.
+    pub fn cross_validate_path<R, S>(
+        &self,
+        request: R,
+        cv: &CrossValidation,
+    ) -> CrossValidationResult<R::Fit, R::Penalty, R::BackendError>
+    where
+        R: DefaultPathSolver<Self, Solver = S> + CrossValidationPathRequest<Self, S>,
+        S: Default,
+    {
+        self.with_solver(&S::default())
+            .cross_validate_path(request, cv)
+    }
+}
+
+impl<X, D, S> ConfiguredProblem<'_, X, D, S> {
+    /// Cross-validate a path with this solver and refit it on all observations.
+    ///
+    /// # Errors
+    /// Returns invalid validation settings, fold or refit failures, or nonconvergence.
+    pub fn cross_validate_path<R>(
+        &self,
+        request: R,
+        cv: &CrossValidation,
+    ) -> CrossValidationResult<R::Fit, R::Penalty, R::BackendError>
+    where
+        R: CrossValidationPathRequest<Problem<X, D>, S>,
+    {
+        request.cross_validate(self.problem, self.solver, cv)
+    }
+}
+
+impl<'m, M, D, P> PenalizedProblem<&'m M, D, P>
 where
     M: RowSubset + ?Sized,
     D: CrossValidationDatafit,
@@ -134,29 +250,15 @@ where
     where
         Q: Clone,
         F: ValidationFit,
-        S: PathSolver<Self, Q, Fit = F, Error = FitError<M::Error>>,
+        S: PathSolver<Problem<&'m M, D>, Q, Fit = F, Error = FitError<M::Error>>,
         for<'a> S: PathSolver<
-                Problem<&'a M::Subset, D::WithResponse<'a>, ()>,
+                Problem<&'a M::Subset, D::WithResponse<'a>>,
                 Q,
                 Fit = F,
                 Error = FitError<M::Error>,
             >,
     {
-        let validation = self.validation_folds(cv)?;
-        let count = explicit_count(&penalties)?;
-        let folds = (0..cv.folds.nfolds())
-            .map(|fold| {
-                validation.fit_fold(
-                    fold,
-                    count,
-                    || (),
-                    |problem| solver.solve_path(problem, penalties.clone()),
-                )
-            })
-            .collect::<Result<_, _>>()?;
-        finish(cv, validation.metric, folds, None, || {
-            solver.solve_path(self, penalties)
-        })
+        self.cross_validate_explicit(solver, penalties, cv)
     }
 
     /// Cross-validate automatic paths aligned by relative training-fold strength.
@@ -178,16 +280,105 @@ where
         cv: &CrossValidation,
     ) -> Result<CrossValidationFit<F, P::AtStrength>, CrossValidationError<M::Error>>
     where
-        P: PathPenalty + Clone,
+        P: PathPenalty,
         F: ValidationFit,
         S: RegularizationPathSolver<
-                Self,
+                Problem<&'m M, D>,
+                P,
                 Fit = F,
                 Penalty = P::AtStrength,
                 Error = FitError<M::Error>,
             >,
         for<'a> S: RegularizationPathSolver<
-                Problem<&'a M::Subset, D::WithResponse<'a>, P>,
+                Problem<&'a M::Subset, D::WithResponse<'a>>,
+                P,
+                Fit = F,
+                Penalty = P::AtStrength,
+                Error = FitError<M::Error>,
+            >,
+    {
+        self.cross_validate_automatic(solver, self.penalty(), options, cv)
+    }
+}
+
+impl<'m, M, D> Problem<&'m M, D>
+where
+    M: RowSubset + ?Sized,
+    D: CrossValidationDatafit,
+{
+    /// Cross-validate an explicit sequence, reusing a path workspace per fold.
+    ///
+    /// Candidates are cloned unchanged into each fold. Order them from most to
+    /// least preferred for simplicity to define ties and one-standard-error
+    /// selection, including penalties with independent strengths or profiles.
+    /// A full-data path is fitted after selection and retained in the result.
+    ///
+    /// # Errors
+    /// Reject invalid folds, metrics, supplied centers or scales, degenerate
+    /// binomial training folds, empty paths, and any failed or nonconverged fit.
+    pub(crate) fn cross_validate_explicit<S, Q, F>(
+        &self,
+        solver: &S,
+        penalties: Vec<Q>,
+        cv: &CrossValidation,
+    ) -> Result<CrossValidationFit<F, Q>, CrossValidationError<M::Error>>
+    where
+        Q: Clone,
+        F: ValidationFit,
+        S: PathSolver<Problem<&'m M, D>, Q, Fit = F, Error = FitError<M::Error>>,
+        for<'a> S: PathSolver<
+                Problem<&'a M::Subset, D::WithResponse<'a>>,
+                Q,
+                Fit = F,
+                Error = FitError<M::Error>,
+            >,
+    {
+        let validation = self.validation_folds(cv)?;
+        let count = explicit_count(&penalties)?;
+        let folds = (0..cv.folds.nfolds())
+            .map(|fold| {
+                validation.fit_fold(fold, count, |problem| {
+                    solver.solve_path(problem, penalties.clone())
+                })
+            })
+            .collect::<Result<_, _>>()?;
+        finish(cv, validation.metric, folds, None, || {
+            solver.solve_path(self, penalties)
+        })
+    }
+
+    /// Cross-validate automatic paths aligned by relative training-fold strength.
+    ///
+    /// Each fold computes normalization, null gradients, and its anchor only on
+    /// its training rows. Candidates share log-spaced fractions of that anchor.
+    /// The dimension-dependent endpoint ratio is resolved once using the
+    /// smallest training fold. Early stopping is disabled to score every point.
+    /// `lambda_start`, when supplied, is a fixed external anchor for every fold.
+    /// The full-data path uses its own anchor after validation selects a fraction.
+    ///
+    /// # Errors
+    /// Return fold-specific failures, undefined anchors, invalid settings, or
+    /// any nonconverged path point. Supplied preprocessing vectors are rejected.
+    pub(crate) fn cross_validate_automatic<S, P, F>(
+        &self,
+        solver: &S,
+        template: &P,
+        options: &PathOptions,
+        cv: &CrossValidation,
+    ) -> Result<CrossValidationFit<F, P::AtStrength>, CrossValidationError<M::Error>>
+    where
+        P: PathPenalty,
+        F: ValidationFit,
+        S: RegularizationPathSolver<
+                Problem<&'m M, D>,
+                P,
+                Fit = F,
+                Penalty = P::AtStrength,
+                Error = FitError<M::Error>,
+            >,
+        for<'a> S: RegularizationPathSolver<
+                Problem<&'a M::Subset, D::WithResponse<'a>>,
+                P,
                 Fit = F,
                 Penalty = P::AtStrength,
                 Error = FitError<M::Error>,
@@ -197,16 +388,13 @@ where
         let (options, fractions) = validation.path_options(options)?;
         let folds = (0..cv.folds.nfolds())
             .map(|fold| {
-                validation.fit_fold(
-                    fold,
-                    fractions.len(),
-                    || self.penalty().clone(),
-                    |problem| solver.solve_regularization_path(problem, &options),
-                )
+                validation.fit_fold(fold, fractions.len(), |problem| {
+                    solver.solve_regularization_path(problem, template, &options)
+                })
             })
             .collect::<Result<_, _>>()?;
         finish(cv, validation.metric, folds, Some(fractions), || {
-            solver.solve_regularization_path(self, &options)
+            solver.solve_regularization_path(self, template, &options)
         })
     }
 
@@ -274,13 +462,12 @@ impl<M: RowSubset + ?Sized, D: CrossValidationDatafit> ValidationFolds<'_, M, D>
         Ok(options.cross_validation(min_training, self.design.ncols()))
     }
 
-    fn fit_fold<P, Q, F: ValidationFit>(
+    fn fit_fold<Q, F: ValidationFit>(
         &self,
         fold: usize,
         count: usize,
-        penalty: impl FnOnce() -> P,
         solve: impl for<'a> FnOnce(
-            &Problem<&'a M::Subset, D::WithResponse<'a>, P>,
+            &Problem<&'a M::Subset, D::WithResponse<'a>>,
         ) -> Result<PathFit<F, Q>, FitError<M::Error>>,
     ) -> Result<FoldPath<F, Q>, CrossValidationError<M::Error>> {
         let result = (|| {
@@ -295,8 +482,7 @@ impl<M: RowSubset + ?Sized, D: CrossValidationDatafit> ValidationFolds<'_, M, D>
                 datafit
                     .validate_training()
                     .map_err(|e| FitError::from_component(e, 0))?;
-                let problem =
-                    Problem::new(&training, datafit, penalty()).normalize(self.normalization);
+                let problem = Problem::new(&training, datafit).normalize(self.normalization);
                 solve(&problem)?
             };
             self.score_fold(path, validation_rows, count)

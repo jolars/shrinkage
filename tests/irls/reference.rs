@@ -1,7 +1,9 @@
 //! Independent high-precision Newton and active-set binomial fixtures.
 
 use super::matrix::Matrix;
-use shrinkage::{Binomial, ElasticNet, Irls, IrlsFit, Normalization, Problem, Termination};
+use shrinkage::{
+    Binomial, ElasticNet, Irls, IrlsFit, Normalization, PenalizedProblem, Termination,
+};
 
 const X: [[f64; 3]; 8] = [
     [0.0, 1.0, 0.0],
@@ -112,7 +114,7 @@ fn irls_matches_independent_decimal_fixtures() {
             .collect();
         let penalty = ElasticNet::new(values[0], values[1]);
         let datafit = Binomial::new(response).fit_intercept(intercept);
-        let typed = Problem::new(&x, datafit, penalty)
+        let typed = PenalizedProblem::new(&x, datafit, penalty)
             .normalize(normalization)
             .fit_with(&solver)
             .unwrap();

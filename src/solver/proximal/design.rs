@@ -437,7 +437,7 @@ mod tests {
     }
 
     use super::*;
-    use crate::{Gaussian, L1, MatrixDesign, Normalization, Problem, RuntimeDesign};
+    use crate::{Gaussian, L1, MatrixDesign, Normalization, PenalizedProblem, RuntimeDesign};
 
     fn fixture() -> matrix::Matrix {
         matrix::Matrix::from_rows(&[
@@ -448,8 +448,10 @@ mod tests {
         ])
     }
 
-    fn problem(matrix: &matrix::Matrix) -> Problem<&matrix::Matrix, Gaussian<'static>, L1> {
-        Problem::new(matrix, Gaussian::new(&[0.0; 4]), L1::new(0.1))
+    fn problem(
+        matrix: &matrix::Matrix,
+    ) -> PenalizedProblem<&matrix::Matrix, Gaussian<'static>, L1> {
+        PenalizedProblem::new(matrix, Gaussian::new(&[0.0; 4]), L1::new(0.1))
             .normalize(Normalization::None)
             .with_centers(vec![1.0, 1.5, 4.0])
             .with_scales(vec![2.0, 0.5, 1.0])
@@ -531,7 +533,7 @@ mod tests {
         assert!(design.column_error_scales(&mut []).is_err());
 
         let empty = matrix::Matrix::empty(4, 0);
-        let problem = Problem::new(&empty, Gaussian::new(&[0.0; 4]), L1::new(0.1))
+        let problem = PenalizedProblem::new(&empty, Gaussian::new(&[0.0; 4]), L1::new(0.1))
             .normalize(Normalization::None);
         let mut design =
             NativeDesign::<_, Vec<f64>>::new_screenable(problem.prepare(false).unwrap());

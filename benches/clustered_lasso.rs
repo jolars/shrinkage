@@ -5,8 +5,8 @@ use std::{hint::black_box, time::Duration};
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use faer::Col;
 use shrinkage::{
-    ClusteredLasso, Gaussian, HybridCoordinateDescent, HybridStep, Normalization, Penalty, Problem,
-    ProximalGradient, ProximalPenalty, Termination,
+    ClusteredLasso, Gaussian, HybridCoordinateDescent, HybridStep, Normalization, PenalizedProblem,
+    Penalty, ProximalGradient, ProximalPenalty, Termination,
 };
 
 #[path = "common/clustered.rs"]
@@ -45,8 +45,9 @@ fn benchmark_solves(c: &mut Criterion) {
             ("weak_fusion", 1e-6 / p as f64),
         ] {
             let penalty = ClusteredLasso::new(0.01, fusion);
-            let problem = Problem::new(&x, Gaussian::new(&y).fit_intercept(false), penalty.clone())
-                .normalize(Normalization::None);
+            let problem =
+                PenalizedProblem::new(&x, Gaussian::new(&y).fit_intercept(false), penalty.clone())
+                    .normalize(Normalization::None);
             let pg = ProximalGradient::<Col<f64>>::new().tolerance(1e-8);
             let reference = problem.fit_with(&pg).unwrap();
             assert_eq!(reference.termination(), Termination::Converged);

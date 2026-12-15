@@ -1,5 +1,6 @@
 use super::cluster::State;
 use super::*;
+use crate::PenalizedProblem;
 use lazymatrix::LazyMatrix;
 
 #[path = "../../../tests/common/matrix.rs"]
@@ -265,7 +266,7 @@ fn sweeps_match_rebuilding_each_scalar_restriction() {
 #[test]
 fn pg_splits_nonzero_blocks_and_stages_cache_rebuilds() {
     let x = Matrix::from_rows(&[&[1.0, 0.0], &[0.0, 2.0]]);
-    let problem = Problem::new(
+    let problem = PenalizedProblem::new(
         &x,
         Gaussian::new(&[-2.0, 4.0]).fit_intercept(false),
         ClusteredLasso::new(0.05, 0.1),
@@ -311,7 +312,7 @@ fn pg_splits_nonzero_blocks_and_stages_cache_rebuilds() {
 #[test]
 fn unchanged_cluster_sweeps_wait_for_the_scheduled_pg_split() {
     let x = Matrix::from_rows(&[&[1.0, 0.0], &[0.0, 1.0]]);
-    let problem = Problem::new(
+    let problem = PenalizedProblem::new(
         &x,
         Gaussian::new(&[-2.0, 2.0]).fit_intercept(false),
         ClusteredLasso::new(0.05, 0.1),

@@ -4,8 +4,8 @@ use std::hint::black_box;
 
 use faer::Col;
 use shrinkage::{
-    Gaussian, HybridCoordinateDescent, Normalization, Penalty, Problem, ProximalPenalty, Slope,
-    Termination,
+    Gaussian, HybridCoordinateDescent, Normalization, PenalizedProblem, Penalty, ProximalPenalty,
+    Slope, Termination,
 };
 
 #[path = "common/slope.rs"]
@@ -43,8 +43,9 @@ fn main() {
             ("changing", p, 0.8, p),
         ] {
             let (x, y, penalty) = fixture::dataset(n, p, block_size, correlation);
-            let problem = Problem::new(&x, Gaussian::new(&y).fit_intercept(false), penalty.clone())
-                .normalize(Normalization::None);
+            let problem =
+                PenalizedProblem::new(&x, Gaussian::new(&y).fit_intercept(false), penalty.clone())
+                    .normalize(Normalization::None);
             let profiler = dhat::Profiler::builder().testing().build();
             let fit = problem
                 .fit_with(

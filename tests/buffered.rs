@@ -10,8 +10,8 @@ mod zarrs_backend;
 use shrinkage::experimental::{BufferedDesign, fit_buffered};
 use shrinkage::lazymatrix::{ColumnStats, MatTransposeVecInto, MatVecInto, ZarrMatrix};
 use shrinkage::{
-    Centering, DifferentiableDatafit, FitError, Gaussian, Normalization, Problem, ProximalGradient,
-    QuantileRange, Ridge, Scaling,
+    Centering, DifferentiableDatafit, FitError, Gaussian, Normalization, PenalizedProblem,
+    ProximalGradient, QuantileRange, Ridge, Scaling,
 };
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -126,14 +126,15 @@ fn buffered_fits_match_dense_fits_and_reuse_the_same_buffer() {
     ] {
         for intercept in [false, true] {
             let datafit = Gaussian::new(&RESPONSE).fit_intercept(intercept);
-            let expected = Problem::new(&dense, datafit, Ridge::new(0.2))
+            let expected = PenalizedProblem::new(&dense, datafit, Ridge::new(0.2))
                 .normalize(normalization)
                 .fit_with(&options)
                 .unwrap();
             for shape in [[2, 2], [4, 3], [1, 1]] {
                 buffer.fill(f64::NAN);
                 let fit = fit_buffered(
-                    &Problem::new(&matrix, datafit, Ridge::new(0.2)).normalize(normalization),
+                    &PenalizedProblem::new(&matrix, datafit, Ridge::new(0.2))
+                        .normalize(normalization),
                     &options,
                     shape,
                     &mut buffer,
@@ -191,18 +192,20 @@ fn buffered_quantile_normalization_matches_an_explicit_design() {
     let options = ProximalGradient::<Vec<f64>>::new().tolerance(1e-8);
     for intercept in [false, true] {
         let datafit = Gaussian::new(&RESPONSE).fit_intercept(intercept);
-        let expected = Problem::new(&dense, datafit, Ridge::new(0.2))
+        let expected = PenalizedProblem::new(&dense, datafit, Ridge::new(0.2))
             .normalize(Normalization::None)
             .fit_with(&options)
             .unwrap();
         let fit = fit_buffered(
-            &Problem::new(&matrix, datafit, Ridge::new(0.2)).normalize(Normalization::Custom {
-                center: Centering::Median,
-                scale: Scaling::QuantileRange {
-                    range: QuantileRange::default(),
-                    unit_variance: false,
+            &PenalizedProblem::new(&matrix, datafit, Ridge::new(0.2)).normalize(
+                Normalization::Custom {
+                    center: Centering::Median,
+                    scale: Scaling::QuantileRange {
+                        range: QuantileRange::default(),
+                        unit_variance: false,
+                    },
                 },
-            }),
+            ),
             &options,
             [2, 2],
             &mut buffer,
@@ -232,7 +235,7 @@ fn buffered_quantile_normalization_matches_an_explicit_design() {
 #[test]
 fn failures_during_statistics_and_later_products_stop_and_allow_retry() {
     let (matrix, store) = fixture();
-    let problem = Problem::new(&matrix, Gaussian::new(&RESPONSE), Ridge::new(0.2))
+    let problem = PenalizedProblem::new(&matrix, Gaussian::new(&RESPONSE), Ridge::new(0.2))
         .normalize(Normalization::Standardize);
     let options = ProximalGradient::<Vec<f64>>::new()
         .initial_step(0.01)
@@ -347,7 +350,7 @@ fn buffered_options_and_empty_training_are_validated_before_reads() {
 
     let empty = matrix::Matrix::empty(0, 3);
     assert!(
-        Problem::new(&empty, Gaussian::new(&[]), Ridge::new(0.1))
+        PenalizedProblem::new(&empty, Gaussian::new(&[]), Ridge::new(0.1))
             .fit_with(&ProximalGradient::<Vec<f64>>::new())
             .is_err()
     );
@@ -357,7 +360,7 @@ fn buffered_options_and_empty_training_are_validated_before_reads() {
     let empty = ZarrMatrix::<_, f64>::try_new(array).unwrap();
     assert!(matches!(
         fit_buffered(
-            &Problem::new(&empty, Gaussian::new(&[]), Ridge::new(0.1)),
+            &PenalizedProblem::new(&empty, Gaussian::new(&[]), Ridge::new(0.1)),
             &ProximalGradient::new(),
             [2, 2],
             &mut [0.0; 4]
@@ -375,7 +378,7 @@ fn nonfinite_entries_are_rejected_during_buffered_validation() {
     store_chunk(&array, &[0, 0], &[1.0, 2.0, f64::NAN, 3.0]).unwrap();
     let matrix = ZarrMatrix::<_, f64>::try_new(array).unwrap();
     let error = fit_buffered(
-        &Problem::new(&matrix, Gaussian::new(&[1.0, 2.0]), Ridge::new(0.1))
+        &PenalizedProblem::new(&matrix, Gaussian::new(&[1.0, 2.0]), Ridge::new(0.1))
             .normalize(Normalization::None),
         &ProximalGradient::new(),
         [2, 2],
@@ -395,7 +398,7 @@ fn zero_column_designs_fit_an_intercept_without_storage_reads() {
         .unwrap();
     let matrix = ZarrMatrix::<_, f64>::try_new(array).unwrap();
     let fit = fit_buffered(
-        &Problem::new(&matrix, Gaussian::new(&[2.0; 3]), Ridge::new(0.1)),
+        &PenalizedProblem::new(&matrix, Gaussian::new(&[2.0; 3]), Ridge::new(0.1)),
         &ProximalGradient::new(),
         [2, 2],
         &mut [f64::NAN; 4],
@@ -441,7 +444,7 @@ fn a_failed_backtracking_read_never_reaches_loss_evaluation() {
         evaluations: &evaluations,
     };
     let problem =
-        Problem::new(&matrix, loss, Ridge::new(0.2)).normalize(Normalization::Standardize);
+        PenalizedProblem::new(&matrix, loss, Ridge::new(0.2)).normalize(Normalization::Standardize);
     // An oversized initial step rejects the first trial; fail inside the second.
     store.reset(37);
     let error = fit_buffered(

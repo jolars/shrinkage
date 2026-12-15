@@ -11,10 +11,10 @@ use crate::{
 /// parameter; SLOPE multiplies its supplied base rank weights. Clustered and
 /// chain, graph, and hypergraph fused lasso scale both supplied strengths.
 /// Group infinity norms scale the common group multiplier. Implementations
-/// must use the same coefficient scale as their proximal map.
-pub trait PathPenalty: ProximalPenalty {
+/// must use the same coefficient scale as the fitted penalty.
+pub trait PathPenalty {
     /// Complete penalty produced at a scalar strength.
-    type AtStrength: ProximalPenalty;
+    type AtStrength: Penalty<Error = FitError>;
     /// Smallest strength that makes zero optimal for the supplied null gradient.
     ///
     /// # Errors
@@ -424,9 +424,15 @@ impl PathPenalty for GroupLinf {
 impl<P: PathPenalty> PathPenalty for AxisPenalty<P> {
     type AtStrength = AxisPenalty<P::AtStrength>;
     fn maximum_penalty(&self, gradient: &[f64]) -> Result<PenaltyMaximum, FitError> {
-        self.value(&vec![0.0; gradient.len()])?;
+        if gradient.len() != self.layout().len() {
+            return Err(invalid("gradient length must match the penalty layout"));
+        }
         max_abs(gradient)?;
         let groups = axis_groups(self, gradient);
+        if groups.is_empty() {
+            self.penalty()
+                .maximum_penalty(&vec![0.0; self.layout().nresponses()])?;
+        }
         let mut maximum = 0.0_f64;
         for group in groups {
             match self.penalty().maximum_penalty(&group)? {
@@ -527,7 +533,7 @@ impl<P: ProximalPenalty> ProximalPenalty for ErasedPathPenalty<P> {
 }
 impl<P: PathPenalty> PathPenalty for ErasedPathPenalty<P>
 where
-    P::AtStrength: 'static,
+    P::AtStrength: ProximalPenalty + 'static,
 {
     type AtStrength = Box<dyn ProximalPenalty>;
     fn maximum_penalty(&self, gradient: &[f64]) -> Result<PenaltyMaximum, FitError> {

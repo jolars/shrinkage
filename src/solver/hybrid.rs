@@ -32,7 +32,7 @@ use crate::solver::proximal::{NativeDesign, Solution as ProximalSolution, screen
 use crate::{
     BackendError, ChainFusedLasso, ClusteredLasso, DifferentiableDatafit, FitError, Gaussian,
     GraphFusedLasso, GroupLinf, HybridFit, HypergraphTotalVariation, Problem, ProximalDesign,
-    ProximalVector, RuntimeProblem, Slope, SmoothDatafit, Solver, StoppingCriterion, Termination,
+    ProximalVector, RuntimeDesign, Slope, SmoothDatafit, Solver, StoppingCriterion, Termination,
 };
 use crate::{path::PathPoint, screening::ScreeningWorkspace};
 
@@ -178,9 +178,9 @@ impl Default for HybridStep {
 /// use faer::{Col, Mat};
 /// use shrinkage::{ClusteredLasso, Gaussian, HybridCoordinateDescent, Problem};
 /// let x = Mat::from_fn(4, 2, |i, j| ((i + 2 * j) % 3) as f64);
-/// let fit = Problem::new(&x, Gaussian::new(&[1.0, 2.0, 0.0, 3.0]),
-///     ClusteredLasso::new(0.1, 0.2))
-///     .fit_with(&HybridCoordinateDescent::<Col<f64>>::new())?;
+/// let fit = Problem::new(&x, Gaussian::new(&[1.0, 2.0, 0.0, 3.0]))
+///     .with_solver(&HybridCoordinateDescent::<Col<f64>>::new())
+///     .fit(&ClusteredLasso::new(0.1, 0.2))?;
 /// let predictions = fit.predict(&x)?;
 /// # }
 /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -331,205 +331,44 @@ impl<V> Default for HybridCoordinateDescent<V> {
     }
 }
 
-impl<M, V> Solver<Problem<&M, Gaussian<'_>, ClusteredLasso>> for HybridCoordinateDescent<V>
+impl<M, P, V> Solver<Problem<&M, Gaussian<'_>>, P> for HybridCoordinateDescent<V>
 where
     M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<V> + MatTransposeVecInto<V> + ?Sized,
-    V: ProximalVector,
-{
-    type Fit = HybridFit;
-    type Error = FitError<M::Error>;
-
-    fn solve(
-        &self,
-        problem: &Problem<&M, Gaussian<'_>, ClusteredLasso>,
-    ) -> Result<HybridFit, Self::Error> {
-        solve(problem, self)
-    }
-}
-
-impl<M, V> ObservedSolver<Problem<&M, Gaussian<'_>, ClusteredLasso>> for HybridCoordinateDescent<V>
-where
-    M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<V> + MatTransposeVecInto<V> + ?Sized,
-    V: ProximalVector,
-{
-    fn solve_from_with_observer<O: SolverObserver + ?Sized>(
-        &self,
-        problem: &Problem<&M, Gaussian<'_>, ClusteredLasso>,
-        initial: Option<crate::InitialPoint<'_>>,
-        observer: &mut O,
-    ) -> Result<HybridFit, Self::Error> {
-        solve_observed(problem, self, initial, observer)
-    }
-}
-
-impl<M, V> Solver<Problem<&M, Gaussian<'_>, ChainFusedLasso>> for HybridCoordinateDescent<V>
-where
-    M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<V> + MatTransposeVecInto<V> + ?Sized,
-    V: ProximalVector,
-{
-    type Fit = HybridFit;
-    type Error = FitError<M::Error>;
-
-    fn solve(
-        &self,
-        problem: &Problem<&M, Gaussian<'_>, ChainFusedLasso>,
-    ) -> Result<HybridFit, Self::Error> {
-        solve(problem, self)
-    }
-}
-
-impl<M, V> ObservedSolver<Problem<&M, Gaussian<'_>, ChainFusedLasso>> for HybridCoordinateDescent<V>
-where
-    M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<V> + MatTransposeVecInto<V> + ?Sized,
-    V: ProximalVector,
-{
-    fn solve_from_with_observer<O: SolverObserver + ?Sized>(
-        &self,
-        problem: &Problem<&M, Gaussian<'_>, ChainFusedLasso>,
-        initial: Option<crate::InitialPoint<'_>>,
-        observer: &mut O,
-    ) -> Result<HybridFit, Self::Error> {
-        solve_observed(problem, self, initial, observer)
-    }
-}
-
-impl<M, V> Solver<Problem<&M, Gaussian<'_>, GraphFusedLasso>> for HybridCoordinateDescent<V>
-where
-    M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<V> + MatTransposeVecInto<V> + ?Sized,
-    V: ProximalVector,
-{
-    type Fit = HybridFit;
-    type Error = FitError<M::Error>;
-
-    fn solve(
-        &self,
-        problem: &Problem<&M, Gaussian<'_>, GraphFusedLasso>,
-    ) -> Result<HybridFit, Self::Error> {
-        solve(problem, self)
-    }
-}
-
-impl<M, V> ObservedSolver<Problem<&M, Gaussian<'_>, GraphFusedLasso>> for HybridCoordinateDescent<V>
-where
-    M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<V> + MatTransposeVecInto<V> + ?Sized,
-    V: ProximalVector,
-{
-    fn solve_from_with_observer<O: SolverObserver + ?Sized>(
-        &self,
-        problem: &Problem<&M, Gaussian<'_>, GraphFusedLasso>,
-        initial: Option<crate::InitialPoint<'_>>,
-        observer: &mut O,
-    ) -> Result<HybridFit, Self::Error> {
-        solve_observed(problem, self, initial, observer)
-    }
-}
-
-impl<M, V> Solver<Problem<&M, Gaussian<'_>, GroupLinf>> for HybridCoordinateDescent<V>
-where
-    M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<V> + MatTransposeVecInto<V> + ?Sized,
-    V: ProximalVector,
-{
-    type Fit = HybridFit;
-    type Error = FitError<M::Error>;
-
-    fn solve(
-        &self,
-        problem: &Problem<&M, Gaussian<'_>, GroupLinf>,
-    ) -> Result<HybridFit, Self::Error> {
-        solve(problem, self)
-    }
-}
-
-impl<M, V> ObservedSolver<Problem<&M, Gaussian<'_>, GroupLinf>> for HybridCoordinateDescent<V>
-where
-    M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<V> + MatTransposeVecInto<V> + ?Sized,
-    V: ProximalVector,
-{
-    fn solve_from_with_observer<O: SolverObserver + ?Sized>(
-        &self,
-        problem: &Problem<&M, Gaussian<'_>, GroupLinf>,
-        initial: Option<crate::InitialPoint<'_>>,
-        observer: &mut O,
-    ) -> Result<HybridFit, Self::Error> {
-        solve_observed(problem, self, initial, observer)
-    }
-}
-
-impl<M, V> Solver<Problem<&M, Gaussian<'_>, HypergraphTotalVariation>>
-    for HybridCoordinateDescent<V>
-where
-    M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<V> + MatTransposeVecInto<V> + ?Sized,
-    V: ProximalVector,
-{
-    type Fit = HybridFit;
-    type Error = FitError<M::Error>;
-
-    fn solve(
-        &self,
-        problem: &Problem<&M, Gaussian<'_>, HypergraphTotalVariation>,
-    ) -> Result<HybridFit, Self::Error> {
-        solve(problem, self)
-    }
-}
-
-impl<M, V> ObservedSolver<Problem<&M, Gaussian<'_>, HypergraphTotalVariation>>
-    for HybridCoordinateDescent<V>
-where
-    M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<V> + MatTransposeVecInto<V> + ?Sized,
-    V: ProximalVector,
-{
-    fn solve_from_with_observer<O: SolverObserver + ?Sized>(
-        &self,
-        problem: &Problem<&M, Gaussian<'_>, HypergraphTotalVariation>,
-        initial: Option<crate::InitialPoint<'_>>,
-        observer: &mut O,
-    ) -> Result<HybridFit, Self::Error> {
-        solve_observed(problem, self, initial, observer)
-    }
-}
-
-impl<M, V> Solver<Problem<&M, Gaussian<'_>, Slope>> for HybridCoordinateDescent<V>
-where
-    M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<V> + MatTransposeVecInto<V> + ?Sized,
-    V: ProximalVector,
-{
-    type Fit = HybridFit;
-    type Error = FitError<M::Error>;
-
-    fn solve(&self, problem: &Problem<&M, Gaussian<'_>, Slope>) -> Result<HybridFit, Self::Error> {
-        solve(problem, self)
-    }
-}
-
-impl<M, V> ObservedSolver<Problem<&M, Gaussian<'_>, Slope>> for HybridCoordinateDescent<V>
-where
-    M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<V> + MatTransposeVecInto<V> + ?Sized,
-    V: ProximalVector,
-{
-    fn solve_from_with_observer<O: SolverObserver + ?Sized>(
-        &self,
-        problem: &Problem<&M, Gaussian<'_>, Slope>,
-        initial: Option<crate::InitialPoint<'_>>,
-        observer: &mut O,
-    ) -> Result<HybridFit, Self::Error> {
-        solve_observed(problem, self, initial, observer)
-    }
-}
-
-fn solve<M, V, P>(
-    problem: &Problem<&M, Gaussian<'_>, P>,
-    options: &HybridCoordinateDescent<V>,
-) -> Result<HybridFit, FitError<M::Error>>
-where
-    M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<V> + MatTransposeVecInto<V> + ?Sized,
-    V: ProximalVector,
     P: ReducedCoordinatePenalty,
+    V: ProximalVector,
 {
-    solve_observed(problem, options, None, &mut NoObserver)
+    type Fit = HybridFit;
+    type Error = FitError<M::Error>;
+
+    fn solve(
+        &self,
+        problem: &Problem<&M, Gaussian<'_>>,
+        penalty: &P,
+    ) -> Result<HybridFit, Self::Error> {
+        solve_observed(problem, penalty, self, None, &mut NoObserver)
+    }
+}
+
+impl<M, P, V> ObservedSolver<Problem<&M, Gaussian<'_>>, P> for HybridCoordinateDescent<V>
+where
+    M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<V> + MatTransposeVecInto<V> + ?Sized,
+    P: ReducedCoordinatePenalty,
+    V: ProximalVector,
+{
+    fn solve_from_with_observer<O: SolverObserver + ?Sized>(
+        &self,
+        problem: &Problem<&M, Gaussian<'_>>,
+        penalty: &P,
+        initial: Option<crate::InitialPoint<'_>>,
+        observer: &mut O,
+    ) -> Result<HybridFit, Self::Error> {
+        solve_observed(problem, penalty, self, initial, observer)
+    }
 }
 
 fn solve_observed<M, V, P, T>(
-    problem: &Problem<&M, Gaussian<'_>, P>,
+    problem: &Problem<&M, Gaussian<'_>>,
+    penalty: &P,
     options: &HybridCoordinateDescent<V>,
     initial: Option<crate::InitialPoint<'_>>,
     observer: &mut T,
@@ -543,8 +382,7 @@ where
     let threshold = options.validate(problem.datafit())?;
     problem.datafit().validate(problem.design().nrows())?;
     let mut work = Workspace::<P>::new(problem.design().nrows(), problem.design().ncols());
-    problem
-        .penalty()
+    penalty
         .validate_input(&work.coefficients)
         .map_err(|e| FitError::from_component(e, 0))?;
     let prepared = problem.prepare(problem.datafit().fit_intercept)?;
@@ -571,7 +409,7 @@ where
     let solution = iterate_observed(
         &mut design,
         *problem.datafit(),
-        PathPoint::single(problem.penalty()),
+        PathPoint::single(penalty),
         options,
         threshold,
         &mut work,
@@ -580,11 +418,19 @@ where
     HybridFit::from_solution(solution, design.into_preprocessing())
 }
 
-impl<V> Solver<RuntimeProblem<'_>> for HybridCoordinateDescent<V> {
+impl<D, P, V> Solver<Problem<Box<dyn RuntimeDesign + '_>, D>, P> for HybridCoordinateDescent<V>
+where
+    D: SmoothDatafit,
+    P: crate::ProximalPenalty,
+{
     type Fit = HybridFit;
     type Error = FitError<BackendError>;
 
-    fn solve(&self, _: &RuntimeProblem<'_>) -> Result<HybridFit, Self::Error> {
+    fn solve(
+        &self,
+        _: &Problem<Box<dyn RuntimeDesign + '_>, D>,
+        _: &P,
+    ) -> Result<HybridFit, Self::Error> {
         Err(unsupported(
             "HybridCoordinateDescent",
             "erased proximal oracles do not expose cluster or segment columns",

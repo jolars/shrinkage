@@ -5,7 +5,8 @@ mod matrix;
 
 use matrix::Matrix;
 use shrinkage::{
-    CoordinateDescent, Gaussian, L1, Lasso, Normalization, Problem, StoppingCriterion, Termination,
+    CoordinateDescent, Gaussian, L1, Lasso, Normalization, PenalizedProblem, StoppingCriterion,
+    Termination,
 };
 
 fn close(actual: f64, expected: f64) {
@@ -217,7 +218,7 @@ fn absolute_gap_and_legacy_kkt_tolerances_keep_their_meanings() {
     close(kkt_fit.stopping_value(), kkt_fit.kkt_violation());
     close(kkt_fit.stopping_threshold(), 1e-8);
 
-    let typed = Problem::new(&x, Gaussian::new(&y), L1::new(0.1))
+    let typed = PenalizedProblem::new(&x, Gaussian::new(&y), L1::new(0.1))
         .fit_with(&CoordinateDescent::new())
         .unwrap();
     assert_eq!(

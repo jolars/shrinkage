@@ -8,9 +8,9 @@ use std::{cell::Cell, rc::Rc};
 use matrix::Matrix;
 use shrinkage::{
     AxisPenalty, BackendError, Binomial, CoefficientLayout, ErasedPathPenalty, FitError, Gaussian,
-    L1, MatrixDesign, MultivariateGaussian, Normalization, PathOptions, PenaltyAxis, Preprocessing,
-    Problem, ProximalDesign, ProximalGradient, ProximalPenalty, RuntimeDesign, RuntimePathProblem,
-    RuntimeProblem, Slope, Termination,
+    L1, MatrixDesign, MultivariateGaussian, Normalization, PathOptions, PenalizedProblem,
+    PenaltyAxis, Preprocessing, ProximalDesign, ProximalGradient, ProximalPenalty, RuntimeDesign,
+    RuntimePathProblem, RuntimeProblem, Slope, Termination,
 };
 
 struct Counted<'a> {
@@ -108,7 +108,7 @@ fn runtime_automatic_paths_prepare_once_and_match_typed_paths() {
         Box::new(Gaussian::new(&y)),
         Box::new(ErasedPathPenalty::new(Slope::new(vec![2.0, 1.0]))),
     );
-    let typed = Problem::new(&x, Gaussian::new(&y), Slope::new(vec![2.0, 1.0]));
+    let typed = PenalizedProblem::new(&x, Gaussian::new(&y), Slope::new(vec![2.0, 1.0]));
     let options = PathOptions::new().nlambda(4).lambda_min_ratio(0.01);
     let solver = ProximalGradient::new().tolerance(1e-10);
     let a = runtime
@@ -142,7 +142,8 @@ fn runtime_binomial_path_has_the_same_null_start_as_typed() {
         Box::new(ErasedPathPenalty::new(L1::new(1.0))),
     )
     .normalize(Normalization::None);
-    let typed = Problem::new(&x, Binomial::new(&y), L1::new(1.0)).normalize(Normalization::None);
+    let typed =
+        PenalizedProblem::new(&x, Binomial::new(&y), L1::new(1.0)).normalize(Normalization::None);
     let options = PathOptions::new().nlambda(3).lambda_min_ratio(0.1);
     let solver = ProximalGradient::new().tolerance(1e-9);
     let a = runtime
@@ -175,7 +176,7 @@ fn runtime_multivariate_paths_keep_all_penalty_axes() {
         } else {
             vec![2.0, 1.0]
         };
-        let runtime = Problem::new(
+        let runtime = PenalizedProblem::new(
             Box::new(MatrixDesign::new(&x)) as Box<dyn RuntimeDesign>,
             MultivariateGaussian::new(&y, 4, 2),
             AxisPenalty::new(
@@ -184,7 +185,7 @@ fn runtime_multivariate_paths_keep_all_penalty_axes() {
                 ErasedPathPenalty::new(Slope::new(weights.clone())),
             ),
         );
-        let typed = Problem::new(
+        let typed = PenalizedProblem::new(
             &x,
             MultivariateGaussian::new(&y, 4, 2),
             AxisPenalty::new(layout, axis, Slope::new(weights)),

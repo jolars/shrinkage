@@ -2,7 +2,7 @@
 
 use shrinkage::experimental::{BufferedDesign, fit_buffered};
 use shrinkage::lazymatrix::{MatVecInto, ZarrMatrix};
-use shrinkage::{Gaussian, Normalization, Problem, ProximalGradient, Ridge, Termination};
+use shrinkage::{Gaussian, Normalization, PenalizedProblem, ProximalGradient, Ridge, Termination};
 use std::sync::Arc;
 use zarrs::array::ArrayBuilder;
 use zarrs::filesystem::FilesystemStore;
@@ -38,7 +38,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let response: Vec<_> = (0..127)
         .map(|i| 3.0 + 0.5 * value(i, 0) - 1.2 * value(i, 1))
         .collect();
-    let problem = Problem::new(&matrix, Gaussian::new(&response), Ridge::new(0.1))
+    let problem = PenalizedProblem::new(&matrix, Gaussian::new(&response), Ridge::new(0.1))
         .normalize(Normalization::Standardize);
     let mut buffer = vec![0.0; 32 * 2];
     let fit = fit_buffered(&problem, &ProximalGradient::new(), [32, 2], &mut buffer)?;

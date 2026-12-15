@@ -6,7 +6,8 @@ mod matrix;
 use matrix::Matrix;
 use shrinkage::{
     Binomial, ChainFusedLasso, ClusteredLasso, Gaussian, HybridCoordinateDescent, Normalization,
-    PathOptions, PathPenalty, PenaltyMaximum, Problem, Slope, Termination, WorkingSetPolicy,
+    PathOptions, PathPenalty, PenalizedProblem, PenaltyMaximum, Slope, Termination,
+    WorkingSetPolicy,
 };
 
 fn close(a: f64, b: f64) {
@@ -34,11 +35,12 @@ fn explicit_gaussian_and_logistic_paths_match_cold_fits() {
     macro_rules! check {
         ($base:expr, $points:expr) => {
             for normalization in [Normalization::None, Normalization::default()] {
-                let problem = Problem::new(&x, Gaussian::new(&y), $base).normalize(normalization);
+                let problem =
+                    PenalizedProblem::new(&x, Gaussian::new(&y), $base).normalize(normalization);
                 let path = problem.fit_path_with(&solver, $points).unwrap();
                 assert_eq!(path.len(), 5);
                 for (penalty, fit) in path.iter() {
-                    let cold = Problem::new(&x, Gaussian::new(&y), penalty.clone())
+                    let cold = PenalizedProblem::new(&x, Gaussian::new(&y), penalty.clone())
                         .normalize(normalization)
                         .fit_with(&solver)
                         .unwrap();
@@ -57,11 +59,11 @@ fn explicit_gaussian_and_logistic_paths_match_cold_fits() {
                         close(a, b);
                     }
                 }
-                let problem =
-                    Problem::new(&x, Binomial::new(&binary), $base).normalize(normalization);
+                let problem = PenalizedProblem::new(&x, Binomial::new(&binary), $base)
+                    .normalize(normalization);
                 let path = problem.fit_path_with(&solver, $points).unwrap();
                 for (penalty, fit) in path.iter() {
-                    let cold = Problem::new(&x, Binomial::new(&binary), penalty.clone())
+                    let cold = PenalizedProblem::new(&x, Binomial::new(&binary), penalty.clone())
                         .normalize(normalization)
                         .fit_with(&solver)
                         .unwrap();
@@ -119,7 +121,7 @@ fn gaussian_slope_path_adds_strong_candidates_before_full_verification() {
         .screening(false)
         .check_every(1)
         .tolerance(1e-10);
-    let path = Problem::new(&x, datafit, base)
+    let path = PenalizedProblem::new(&x, datafit, base)
         .normalize(Normalization::None)
         .fit_path_with(&solver, points)
         .unwrap();
@@ -148,7 +150,7 @@ fn gaussian_slope_path_recovers_a_predictor_outside_the_strong_set() {
         .screening(false)
         .check_every(1)
         .tolerance(1e-10);
-    let path = Problem::new(&x, datafit, base)
+    let path = PenalizedProblem::new(&x, datafit, base)
         .normalize(Normalization::None)
         .fit_path_with(&solver, points)
         .unwrap();
@@ -167,7 +169,7 @@ fn empty_and_iteration_limited_paths_preserve_their_contract() {
     let x = Matrix::empty(3, 0);
     let y = [0.0, 1.0, 3.0];
     let solver = HybridCoordinateDescent::new();
-    let problem = Problem::new(&x, Gaussian::new(&y), ClusteredLasso::new(1.0, 1.0));
+    let problem = PenalizedProblem::new(&x, Gaussian::new(&y), ClusteredLasso::new(1.0, 1.0));
     assert!(
         problem
             .fit_path_with(&solver, Vec::<ClusteredLasso>::new())
@@ -179,7 +181,7 @@ fn empty_and_iteration_limited_paths_preserve_their_contract() {
         .unwrap();
     assert!(path.fits().iter().all(|fit| fit.coefficients().is_empty()));
     let x = Matrix::from_rows(&[&[-2.0, 1.0], &[0.0, -1.0], &[2.0, 1.0]]);
-    let problem = Problem::new(&x, Gaussian::new(&y), Slope::new(vec![0.01, 0.005]));
+    let problem = PenalizedProblem::new(&x, Gaussian::new(&y), Slope::new(vec![0.01, 0.005]));
     let path = problem
         .fit_path_with(
             &HybridCoordinateDescent::new()
@@ -212,7 +214,7 @@ fn every_automatic_hybrid_combination_matches_cold_proximal_fits() {
     macro_rules! check {
         ($datafit:expr, $penalty:expr) => {{
             let datafit = $datafit;
-            let problem = Problem::new(&x, datafit, $penalty);
+            let problem = PenalizedProblem::new(&x, datafit, $penalty);
             let path = problem
                 .fit_regularization_path_with(&solver, &options)
                 .unwrap();
@@ -224,7 +226,7 @@ fn every_automatic_hybrid_combination_matches_cold_proximal_fits() {
                     .all(|&b| b.abs() < 1e-12)
             );
             for ((penalty, fit), &deviance) in path.iter().zip(path.deviances().unwrap()) {
-                let cold = Problem::new(&x, datafit, penalty.clone())
+                let cold = PenalizedProblem::new(&x, datafit, penalty.clone())
                     .fit_with(&pg)
                     .unwrap();
                 assert_eq!(fit.termination(), Termination::Converged);
@@ -380,7 +382,8 @@ fn screening_and_working_sets_reactivate_features_at_new_strengths() {
                     .map(|lambda| base.at_strength(lambda).unwrap())
                     .to_vec()
             };
-            let problem = Problem::new(&x, datafit, base.clone()).normalize(Normalization::None);
+            let problem =
+                PenalizedProblem::new(&x, datafit, base.clone()).normalize(Normalization::None);
             let solver = HybridCoordinateDescent::new()
                 .tolerance(1e-9)
                 .max_iterations(100_000)
@@ -453,12 +456,13 @@ fn boundary_null_models_and_invalid_points_fail_without_partial_results() {
     use shrinkage::FitError;
     let x = Matrix::from_rows(&[&[-1.0, 0.0], &[0.0, 1.0], &[1.0, 0.0]]);
     let solver = HybridCoordinateDescent::new().tolerance(1e-8);
-    let boundary = Problem::new(&x, Binomial::new(&[1.0; 3]), ClusteredLasso::new(1.0, 1.0));
+    let boundary =
+        PenalizedProblem::new(&x, Binomial::new(&[1.0; 3]), ClusteredLasso::new(1.0, 1.0));
     assert!(matches!(
         boundary.fit_regularization_path_with(&solver, &PathOptions::new()),
         Err(FitError::InvalidInput { .. })
     ));
-    let fixed = Problem::new(
+    let fixed = PenalizedProblem::new(
         &x,
         Binomial::new(&[1.0; 3]).fit_intercept(false),
         ClusteredLasso::new(1.0, 1.0),
@@ -473,7 +477,7 @@ fn boundary_null_models_and_invalid_points_fail_without_partial_results() {
             .fit_path_with(&solver, vec![ClusteredLasso::new(1.0, 1.0)])
             .is_ok()
     );
-    let problem = Problem::new(
+    let problem = PenalizedProblem::new(
         &x,
         Gaussian::new(&[1.0, 2.0, 4.0]),
         ChainFusedLasso::new(1.0, 1.0),
@@ -503,7 +507,7 @@ fn automatic_hybrid_paths_scale_the_complete_penalty() {
     let y = [-1.0, -7.0, 9.0, 3.0];
     let options = PathOptions::new().nlambda(4).early_stopping(false);
     let solver = HybridCoordinateDescent::new().tolerance(1e-9);
-    let problem = Problem::new(&x, Gaussian::new(&y), ClusteredLasso::new(2.0, 1.0));
+    let problem = PenalizedProblem::new(&x, Gaussian::new(&y), ClusteredLasso::new(2.0, 1.0));
     let path = problem
         .fit_regularization_path_with(&solver, &options)
         .unwrap();
@@ -512,7 +516,7 @@ fn automatic_hybrid_paths_scale_the_complete_penalty() {
     for ((penalty, fit), &lambda) in path.iter().zip(path.lambdas().unwrap()) {
         close(penalty.l1(), 2.0 * lambda);
         close(penalty.fusion(), lambda);
-        let cold = Problem::new(&x, Gaussian::new(&y), penalty.clone())
+        let cold = PenalizedProblem::new(&x, Gaussian::new(&y), penalty.clone())
             .fit_with(&solver)
             .unwrap();
         close(fit.objective(), cold.objective());
@@ -525,12 +529,12 @@ fn automatic_hybrid_paths_scale_the_complete_penalty() {
         PenaltyMaximum::Unbounded
     );
     assert!(
-        Problem::new(&x, Gaussian::new(&y), ChainFusedLasso::new(0.0, 1.0))
+        PenalizedProblem::new(&x, Gaussian::new(&y), ChainFusedLasso::new(0.0, 1.0))
             .fit_regularization_path_with(&solver, &options)
             .is_err()
     );
     assert!(
-        Problem::new(&x, Gaussian::new(&y), ChainFusedLasso::new(0.0, 1.0))
+        PenalizedProblem::new(&x, Gaussian::new(&y), ChainFusedLasso::new(0.0, 1.0))
             .fit_regularization_path_with(&solver, &options.lambda_start(1.0))
             .is_ok()
     );

@@ -2,8 +2,9 @@
 
 use faer::{Col, Mat};
 use shrinkage::{
-    Binomial, ChainFusedLasso, ClusteredLasso, CrossValidation, FoldAssignments, Gaussian,
-    HybridCoordinateDescent, Lasso, PathOptions, Problem, SelectionRule, Slope,
+    Automatic, Binomial, ChainFusedLasso, ClusteredLasso, CrossValidation, Explicit,
+    FoldAssignments, Gaussian, HybridCoordinateDescent, Lasso, PathOptions, Problem, SelectionRule,
+    Slope,
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -30,8 +31,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let solver = HybridCoordinateDescent::<Col<f64>>::new();
     macro_rules! show {
         ($family:ident, $response:expr, $penalty:expr) => {{
-            let result = Problem::new(&x, $family::new($response), $penalty)
-                .cross_validate_regularization_path_with(&solver, &options, &cv)?;
+            let result = Problem::new(&x, $family::new($response))
+                .with_solver(&solver)
+                .cross_validate_path(Automatic::new($penalty, options), &cv)?;
             let j = result.selected_index();
             println!(
                 "{} candidate={j}, validation {:?}={:.4}, SE={:.4}",
@@ -57,14 +59,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     show!(Binomial, &binary, Slope::new(vec![1.0, 0.6, 0.2]));
 
     // The caller orders independent strengths by preference for simpler fits.
-    let explicit = Problem::new(&x, Gaussian::new(&y), ClusteredLasso::new(1.0, 1.0))
-        .cross_validate_path_with(
-            &solver,
-            vec![
+    let explicit = Problem::new(&x, Gaussian::new(&y))
+        .with_solver(&solver)
+        .cross_validate_path(
+            Explicit::new(vec![
                 ClusteredLasso::new(0.5, 0.2),
                 ClusteredLasso::new(0.1, 0.3),
                 ClusteredLasso::new(0.1, 0.02),
-            ],
+            ]),
             &cv,
         )?;
     println!(

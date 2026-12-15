@@ -215,7 +215,7 @@ mod dense {
     use ndarray::{Array1, Array2, Axis};
     use shrinkage::{
         Binomial, CrossValidation, FoldAssignments, Gaussian, HybridCoordinateDescent,
-        Normalization, Problem, ProximalGradient, Termination,
+        Normalization, PenalizedProblem, ProximalGradient, Termination,
     };
 
     fn design(reference: &serde_json::Value) -> Array2<f64> {
@@ -237,8 +237,9 @@ mod dense {
         let hybrid = HybridCoordinateDescent::<Array1<f64>>::new().tolerance(1e-9);
         macro_rules! compare {
             ($datafit:expr, $kind:literal) => {{
-                let problem = Problem::new(&x, $datafit, fixture_penalty(&reference, $kind))
-                    .normalize(Normalization::Standardize);
+                let problem =
+                    PenalizedProblem::new(&x, $datafit, fixture_penalty(&reference, $kind))
+                        .normalize(Normalization::Standardize);
                 let pg_fit = problem.fit_with(&pg).unwrap();
                 let hybrid_fit = problem.fit_with(&hybrid).unwrap();
                 let case = &reference["cases"][$kind];
@@ -284,10 +285,11 @@ mod dense {
             ],
         )
         .unwrap();
-        let fit = Problem::new(&x, Gaussian::new(&y).fit_intercept(false), penalty.clone())
-            .normalize(Normalization::None)
-            .fit_with(&HybridCoordinateDescent::<Array1<f64>>::new().tolerance(1e-10))
-            .unwrap();
+        let fit =
+            PenalizedProblem::new(&x, Gaussian::new(&y).fit_intercept(false), penalty.clone())
+                .normalize(Normalization::None)
+                .fit_with(&HybridCoordinateDescent::<Array1<f64>>::new().tolerance(1e-10))
+                .unwrap();
         assert_eq!(fit.termination(), Termination::Converged);
         close(fit.coefficients(), &beta, 1e-8);
         let dual = fit.dual_certificate().unwrap();
@@ -319,11 +321,11 @@ mod dense {
         let hybrid = HybridCoordinateDescent::<Array1<f64>>::new().tolerance(1e-9);
         macro_rules! compare {
             ($solver:expr, $datafit:ident, $response:expr) => {{
-                let problem = Problem::new(&x, $datafit::new($response), first.clone())
+                let problem = PenalizedProblem::new(&x, $datafit::new($response), first.clone())
                     .normalize(Normalization::Standardize);
                 let path = problem.fit_path_with($solver, penalties.clone()).unwrap();
                 for (penalty, warm) in path.iter() {
-                    let cold = Problem::new(&x, $datafit::new($response), penalty.clone())
+                    let cold = PenalizedProblem::new(&x, $datafit::new($response), penalty.clone())
                         .normalize(Normalization::Standardize)
                         .fit_with($solver)
                         .unwrap();
@@ -341,10 +343,14 @@ mod dense {
                     let train_x = x.select(Axis(0), &rows);
                     let train_y: Vec<_> = rows.iter().map(|&i| $response[i]).collect();
                     for (penalty, warm) in fold.path().iter() {
-                        let cold = Problem::new(&train_x, $datafit::new(&train_y), penalty.clone())
-                            .normalize(Normalization::Standardize)
-                            .fit_with($solver)
-                            .unwrap();
+                        let cold = PenalizedProblem::new(
+                            &train_x,
+                            $datafit::new(&train_y),
+                            penalty.clone(),
+                        )
+                        .normalize(Normalization::Standardize)
+                        .fit_with($solver)
+                        .unwrap();
                         assert_eq!(warm.termination(), Termination::Converged);
                         assert_eq!(cold.termination(), Termination::Converged);
                         assert!((warm.objective() - cold.objective()).abs() < 1e-8);
@@ -368,8 +374,8 @@ mod dense {
 #[test]
 fn csc_fits_match_independent_epigraph_programs() {
     use shrinkage::{
-        Binomial, Gaussian, HybridCoordinateDescent, Normalization, Problem, ProximalGradient,
-        Termination, lazymatrix::SprsCsc,
+        Binomial, Gaussian, HybridCoordinateDescent, Normalization, PenalizedProblem,
+        ProximalGradient, Termination, lazymatrix::SprsCsc,
     };
 
     let reference = reference();
@@ -389,7 +395,7 @@ fn csc_fits_match_independent_epigraph_programs() {
     let hybrid = HybridCoordinateDescent::<Vec<f64>>::new().tolerance(1e-9);
     macro_rules! compare {
         ($datafit:expr, $kind:literal) => {{
-            let problem = Problem::new(&x, $datafit, fixture_penalty(&reference, $kind))
+            let problem = PenalizedProblem::new(&x, $datafit, fixture_penalty(&reference, $kind))
                 .normalize(Normalization::Standardize);
             let pg_fit = problem.fit_with(&pg).unwrap();
             let hybrid_fit = problem.fit_with(&hybrid).unwrap();

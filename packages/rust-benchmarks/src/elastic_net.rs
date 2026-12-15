@@ -8,7 +8,7 @@ use std::time::Instant;
 use linfa::traits::Fit;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use shrinkage::{ElasticNet, Gaussian, Irls, Normalization, Problem, Termination};
+use shrinkage::{ElasticNet, Gaussian, Irls, Normalization, PenalizedProblem, Termination};
 use smartcore::linear::elastic_net::{ElasticNet as SmartCoreElasticNet, ElasticNetParameters};
 
 use crate::WorkerResult;
@@ -170,7 +170,7 @@ impl Prepared {
         match (self.design, control) {
             (Design::Shrinkage(x, y), FitControl::Tolerance { tolerance }) if tolerance > 0.0 => {
                 let start = Instant::now();
-                let fit = Problem::new(
+                let fit = PenalizedProblem::new(
                     &x,
                     Gaussian::new(&y).fit_intercept(false),
                     ElasticNet::from_alpha(lambda, l1_ratio),

@@ -3,7 +3,7 @@ use crate::solver::hybrid::{
     HybridCoordinateDescent, HybridStep, Workspace, iterate, tests::independent_scalar,
 };
 use crate::solver::proximal::NativeDesign;
-use crate::{Gaussian, Normalization, Problem, Termination};
+use crate::{Gaussian, Normalization, PenalizedProblem, Termination};
 
 use crate::solver::hybrid::tests::matrix::Matrix;
 
@@ -352,7 +352,7 @@ fn zero_curvature_uses_weighted_medians_and_positive_curvature_never_rounds_to_z
 #[test]
 fn pg_splits_blocks_and_diagnostics_do_not_advance_the_sweep_schedule() {
     let x = Matrix::from_rows(&[&[1.0, 0.0], &[0.0, 1.0]]);
-    let problem = Problem::new(
+    let problem = PenalizedProblem::new(
         &x,
         Gaussian::new(&[-2.0, 2.0]).fit_intercept(false),
         ChainFusedLasso::new(0.05, 0.1),

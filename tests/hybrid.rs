@@ -7,7 +7,7 @@ use matrix::Matrix;
 use serde_json::Value;
 use shrinkage::{
     ClusteredLasso, FitError, Gaussian, HybridCoordinateDescent, HybridFit, HybridStep,
-    MatrixDesign, Normalization, Penalty, Problem, ProximalGradient, ProximalPenalty,
+    MatrixDesign, Normalization, PenalizedProblem, Penalty, ProximalGradient, ProximalPenalty,
     RuntimeProblem, StoppingCriterion, Termination,
 };
 
@@ -107,7 +107,8 @@ fn typed_runtime_and_hybrid_fits_match_independent_qp_fixtures() {
         let free_intercept = case["fit_intercept"].as_bool().unwrap();
         let penalty = ClusteredLasso::new(l1, fusion);
         let datafit = Gaussian::new(&y).fit_intercept(free_intercept);
-        let problem = Problem::new(&x, datafit, penalty.clone()).normalize(Normalization::None);
+        let problem =
+            PenalizedProblem::new(&x, datafit, penalty.clone()).normalize(Normalization::None);
         let expected = vector(&case["fitted"]);
         let objective = case["objective"].as_f64().unwrap();
         let baseline = problem
@@ -319,7 +320,7 @@ fn budgets_cadence_and_backtracking_do_not_change_the_schedule() {
         &[1.0, -1.0, 1.0],
     ]);
     let y = [1.0, -2.0, 3.0, 0.7];
-    let problem = Problem::new(
+    let problem = PenalizedProblem::new(
         &x,
         Gaussian::new(&y).fit_intercept(false),
         ClusteredLasso::new(0.003, 0.001),
@@ -363,7 +364,7 @@ fn budgets_cadence_and_backtracking_do_not_change_the_schedule() {
 #[test]
 fn zero_and_nonzero_blocks_split_through_full_pg() {
     let x = Matrix::from_rows(&[&[1.0, 0.0], &[0.0, 1.0]]);
-    let fit = Problem::new(
+    let fit = PenalizedProblem::new(
         &x,
         Gaussian::new(&[-2.0, 2.0]).fit_intercept(false),
         ClusteredLasso::new(0.05, 0.1),
@@ -400,7 +401,7 @@ fn compare_normalization(fit: &HybridFit, rows: &[Vec<f64>], y: &[f64], free_int
         })
         .collect();
     let explicit = Matrix::from_rows(&normalized.iter().map(Vec::as_slice).collect::<Vec<_>>());
-    let reference = Problem::new(
+    let reference = PenalizedProblem::new(
         &explicit,
         Gaussian::new(y).fit_intercept(free_intercept),
         ClusteredLasso::new(0.07, 0.03),
@@ -445,7 +446,7 @@ fn lazy_normalization_and_supplied_metadata_preserve_predictions() {
             Normalization::Center,
             Normalization::Standardize,
         ] {
-            let fit = Problem::new(
+            let fit = PenalizedProblem::new(
                 &x,
                 Gaussian::new(&y).fit_intercept(free_intercept),
                 ClusteredLasso::new(0.07, 0.03),
@@ -455,7 +456,7 @@ fn lazy_normalization_and_supplied_metadata_preserve_predictions() {
             .unwrap();
             compare_normalization(&fit, &rows, &y, free_intercept);
         }
-        let fit = Problem::new(
+        let fit = PenalizedProblem::new(
             &x,
             Gaussian::new(&y).fit_intercept(free_intercept),
             ClusteredLasso::new(0.07, 0.03),
@@ -474,7 +475,7 @@ fn lazy_normalization_and_supplied_metadata_preserve_predictions() {
 #[test]
 fn cluster_labels_describe_optimization_scale() {
     let x = Matrix::from_rows(&[&[1.0, 0.0], &[0.0, 2.0], &[-1.0, 0.0], &[0.0, -2.0]]);
-    let fit = Problem::new(
+    let fit = PenalizedProblem::new(
         &x,
         Gaussian::new(&[2.0, 2.0, -2.0, -2.0]).fit_intercept(false),
         ClusteredLasso::new(0.1, 1.0),
@@ -492,7 +493,7 @@ fn empty_features_zero_design_and_invalid_settings() {
     for p in [0, 2] {
         let x = Matrix::empty(3, p);
         for free_intercept in [false, true] {
-            let fit = Problem::new(
+            let fit = PenalizedProblem::new(
                 &x,
                 Gaussian::new(&[1.0, 2.0, 3.0]).fit_intercept(free_intercept),
                 ClusteredLasso::new(0.0, 0.0),
@@ -510,7 +511,7 @@ fn empty_features_zero_design_and_invalid_settings() {
         }
     }
     let x = Matrix::from_rows(&[&[1.0], &[2.0]]);
-    let problem = Problem::new(
+    let problem = PenalizedProblem::new(
         &x,
         Gaussian::new(&[1.0, 2.0]),
         ClusteredLasso::new(0.1, 0.2),

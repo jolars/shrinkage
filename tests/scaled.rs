@@ -6,8 +6,8 @@ mod matrix;
 use matrix::Matrix;
 use shrinkage::{
     AxisPenalty, CoefficientLayout, ElasticNet, ErasedPathPenalty, FitError, Gaussian, L1,
-    MatrixDesign, Normalization, Penalty, PenaltyAxis, Problem, ProximalGradient, ProximalPenalty,
-    Ridge, RuntimeProblem, Scaled, Slope, Termination,
+    MatrixDesign, Normalization, PenalizedProblem, Penalty, PenaltyAxis, ProximalGradient,
+    ProximalPenalty, Ridge, RuntimeProblem, Scaled, Slope, Termination,
 };
 
 fn close(actual: f64, expected: f64) {
@@ -268,14 +268,19 @@ fn scaled_fits_match_builtin_strengths_with_an_unpenalized_intercept() {
         for intercept in [false, true] {
             for normalization in [Normalization::None, Normalization::Auto] {
                 let datafit = Gaussian::new(&y).fit_intercept(intercept);
-                let fit = Problem::new(&x, datafit, Scaled::new(scale, ElasticNet::new(0.2, 0.4)))
-                    .normalize(normalization)
-                    .fit_with(&solver)
-                    .unwrap();
-                let expected = Problem::new(&x, datafit, ElasticNet::new(scale * 0.2, scale * 0.4))
-                    .normalize(normalization)
-                    .fit_with(&solver)
-                    .unwrap();
+                let fit = PenalizedProblem::new(
+                    &x,
+                    datafit,
+                    Scaled::new(scale, ElasticNet::new(0.2, 0.4)),
+                )
+                .normalize(normalization)
+                .fit_with(&solver)
+                .unwrap();
+                let expected =
+                    PenalizedProblem::new(&x, datafit, ElasticNet::new(scale * 0.2, scale * 0.4))
+                        .normalize(normalization)
+                        .fit_with(&solver)
+                        .unwrap();
                 let runtime = RuntimeProblem::new(
                     Box::new(MatrixDesign::<_, Vec<f64>>::new(&x)),
                     Box::new(datafit),
@@ -311,14 +316,14 @@ fn scaled_fits_validate_penalties_without_features() {
     let y = [1.0, 2.0, 3.0];
     let solver = ProximalGradient::<Vec<f64>>::new();
     for scale in [0.0, 0.25] {
-        let fit = Problem::new(&x, Gaussian::new(&y), Scaled::new(scale, L1::new(1.0)))
+        let fit = PenalizedProblem::new(&x, Gaussian::new(&y), Scaled::new(scale, L1::new(1.0)))
             .fit_with(&solver)
             .unwrap();
         assert_eq!(fit.termination(), Termination::Converged);
         close(fit.intercept(), 2.0);
         assert!(fit.coefficients().is_empty());
         assert!(matches!(
-            Problem::new(&x, Gaussian::new(&y), Scaled::new(scale, L1::new(-1.0)))
+            PenalizedProblem::new(&x, Gaussian::new(&y), Scaled::new(scale, L1::new(-1.0)))
                 .fit_with(&solver),
             Err(FitError::InvalidInput { .. })
         ));

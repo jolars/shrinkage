@@ -10,7 +10,7 @@
 use shrinkage::lazymatrix::{ColumnStats, RawColumns};
 use shrinkage::{Centering, Lasso, LassoFit, Normalization, QuantileRange, Scaling, Termination};
 #[cfg(feature = "faer_v0_24")]
-use shrinkage::{CoordinateDescent, Gaussian, L1, Problem};
+use shrinkage::{CoordinateDescent, Gaussian, L1, PenalizedProblem};
 
 const ROWS: [[f64; 4]; 6] = [
     [0.0, 1.0, 5.0, 0.0],
@@ -220,7 +220,7 @@ fn typed_faer_dense_and_csc_preserve_original_scale() {
         .fit(&dense, &Y)
         .unwrap();
     for fit in [
-        Problem::new(
+        PenalizedProblem::new(
             &dense,
             Gaussian::new(&Y).fit_intercept(false),
             L1::new(0.15),
@@ -228,7 +228,7 @@ fn typed_faer_dense_and_csc_preserve_original_scale() {
         .normalize(normalization)
         .fit_with(&solver)
         .unwrap(),
-        Problem::new(
+        PenalizedProblem::new(
             &sparse,
             Gaussian::new(&Y).fit_intercept(false),
             L1::new(0.15),

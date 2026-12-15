@@ -16,7 +16,7 @@ mod matrix;
 ))]
 mod dense {
     use shrinkage::{
-        ClusteredLasso, Gaussian, HybridCoordinateDescent, HybridFit, Problem, Termination,
+        ClusteredLasso, Gaussian, HybridCoordinateDescent, HybridFit, PenalizedProblem, Termination,
     };
 
     pub const ROWS: [[f64; 3]; 5] = [
@@ -47,11 +47,11 @@ mod dense {
         macro_rules! check {
             ($datafit:expr, $penalty:expr) => {{
                 let datafit = $datafit;
-                let path = Problem::new(x, datafit, $penalty)
+                let path = PenalizedProblem::new(x, datafit, $penalty)
                     .fit_regularization_path_with(&solver, &options)
                     .unwrap();
                 for (penalty, fit) in path.iter() {
-                    let cold = Problem::new(x, datafit, penalty.clone())
+                    let cold = PenalizedProblem::new(x, datafit, penalty.clone())
                         .fit_with(&solver)
                         .unwrap();
                     assert_eq!(fit.termination(), Termination::Converged);
@@ -81,9 +81,10 @@ mod dense {
         let x = super::matrix::Matrix::from_rows(
             &ROWS.iter().map(|r| r.as_slice()).collect::<Vec<_>>(),
         );
-        let reference = Problem::new(&x, Gaussian::new(&Y), ClusteredLasso::new(0.03, 0.02))
-            .fit_with(&HybridCoordinateDescent::<Vec<f64>>::new().tolerance(1e-10))
-            .unwrap();
+        let reference =
+            PenalizedProblem::new(&x, Gaussian::new(&Y), ClusteredLasso::new(0.03, 0.02))
+                .fit_with(&HybridCoordinateDescent::<Vec<f64>>::new().tolerance(1e-10))
+                .unwrap();
         assert_eq!(fit.termination(), Termination::Converged);
         assert!((fit.objective() - reference.objective()).abs() < 1e-10);
         for (&actual, &expected) in fit.coefficients().iter().zip(reference.coefficients()) {
@@ -118,7 +119,7 @@ mod dense {
                 Normalization::L2,
             ] {
                 for weights in [vec![0.0, 2.0], vec![0.5, 2.0]] {
-                    let problem = Problem::new(
+                    let problem = PenalizedProblem::new(
                         x,
                         Gaussian::new(&Y).fit_intercept(free_intercept),
                         ChainFusedLasso::new(0.03, 0.02).with_weights(weights),
@@ -171,7 +172,7 @@ mod dense {
                 },
             ] {
                 for weights in [vec![0.03, 0.01, 0.0], vec![0.02; 3], vec![0.0; 3]] {
-                    let problem = Problem::new(
+                    let problem = PenalizedProblem::new(
                         x,
                         Gaussian::new(&Y).fit_intercept(free_intercept),
                         Slope::new(weights),
@@ -229,9 +230,12 @@ mod dense {
             ] {
                 macro_rules! compare {
                     ($penalty:expr) => {{
-                        let problem =
-                            Problem::new(x, Binomial::new(&y).fit_intercept(intercept), $penalty)
-                                .normalize(normalization);
+                        let problem = PenalizedProblem::new(
+                            x,
+                            Binomial::new(&y).fit_intercept(intercept),
+                            $penalty,
+                        )
+                        .normalize(normalization);
                         let fit = problem
                             .fit_with(&HybridCoordinateDescent::<V>::new().tolerance(1e-9))
                             .unwrap();
@@ -266,10 +270,10 @@ mod dense {
 #[cfg(feature = "faer_v0_24")]
 #[test]
 fn faer_dense() {
-    use shrinkage::{ClusteredLasso, Gaussian, HybridCoordinateDescent, Problem};
+    use shrinkage::{ClusteredLasso, Gaussian, HybridCoordinateDescent, PenalizedProblem};
     let x = faer::Mat::from_fn(5, 3, |i, j| dense::ROWS[i][j]);
     dense::compare(
-        Problem::new(
+        PenalizedProblem::new(
             &x,
             Gaussian::new(&dense::Y),
             ClusteredLasso::new(0.03, 0.02),
@@ -286,7 +290,7 @@ fn faer_dense() {
 #[cfg(feature = "faer_v0_24")]
 #[test]
 fn faer_borrowed_csc() {
-    use shrinkage::{ClusteredLasso, Gaussian, HybridCoordinateDescent, Problem};
+    use shrinkage::{ClusteredLasso, Gaussian, HybridCoordinateDescent, PenalizedProblem};
     let triplets = dense::ROWS
         .iter()
         .enumerate()
@@ -300,7 +304,7 @@ fn faer_borrowed_csc() {
         faer::sparse::SparseColMat::<usize, f64>::try_new_from_triplets(5, 3, &triplets).unwrap();
     let x = csc.as_ref();
     dense::compare(
-        Problem::new(
+        PenalizedProblem::new(
             &x,
             Gaussian::new(&dense::Y),
             ClusteredLasso::new(0.03, 0.02),
@@ -321,7 +325,7 @@ fn hybrid_csc_matches_dense_and_materialized_normalization() {
     use faer::{Col, Mat};
     use shrinkage::{
         Binomial, ChainFusedLasso, ClusteredLasso, Gaussian, HybridCoordinateDescent,
-        Normalization, Problem, Slope, Termination,
+        Normalization, PenalizedProblem, Slope, Termination,
     };
 
     let (n, p) = (64, 4);
@@ -356,11 +360,11 @@ fn hybrid_csc_matches_dense_and_materialized_normalization() {
             macro_rules! compare {
                 ($datafit:expr, $penalty:expr) => {{
                     let datafit = $datafit.fit_intercept(fit_intercept);
-                    let fit = Problem::new(&csc, datafit, $penalty)
+                    let fit = PenalizedProblem::new(&csc, datafit, $penalty)
                         .normalize(normalization)
                         .fit_with(&solver)
                         .unwrap();
-                    let dense_fit = Problem::new(&dense, datafit, $penalty)
+                    let dense_fit = PenalizedProblem::new(&dense, datafit, $penalty)
                         .normalize(normalization)
                         .fit_with(&solver)
                         .unwrap();
@@ -370,7 +374,7 @@ fn hybrid_csc_matches_dense_and_materialized_normalization() {
                         (value - means.map_or(0.0, |v| v[j])) / scales.map_or(1.0, |s| s[j])
                     };
                     let explicit = Mat::from_fn(n, p, |i, j| normalize(dense[(i, j)], j));
-                    let explicit_fit = Problem::new(&explicit, datafit, $penalty)
+                    let explicit_fit = PenalizedProblem::new(&explicit, datafit, $penalty)
                         .normalize(Normalization::None)
                         .fit_with(&solver)
                         .unwrap();
@@ -419,10 +423,10 @@ fn hybrid_csc_matches_dense_and_materialized_normalization() {
 #[cfg(feature = "nalgebra_v0_34")]
 #[test]
 fn nalgebra_dense() {
-    use shrinkage::{ClusteredLasso, Gaussian, HybridCoordinateDescent, Problem};
+    use shrinkage::{ClusteredLasso, Gaussian, HybridCoordinateDescent, PenalizedProblem};
     let x = nalgebra::DMatrix::from_fn(5, 3, |i, j| dense::ROWS[i][j]);
     dense::compare(
-        Problem::new(
+        PenalizedProblem::new(
             &x,
             Gaussian::new(&dense::Y),
             ClusteredLasso::new(0.03, 0.02),
@@ -439,12 +443,12 @@ fn nalgebra_dense() {
 #[cfg(feature = "ndarray_v0_17")]
 #[test]
 fn ndarray_strided_view() {
-    use shrinkage::{ClusteredLasso, Gaussian, HybridCoordinateDescent, Problem};
+    use shrinkage::{ClusteredLasso, Gaussian, HybridCoordinateDescent, PenalizedProblem};
     let storage = ndarray::Array2::from_shape_fn((10, 6), |(i, j)| dense::ROWS[i / 2][j / 2]);
     let rows = storage.slice_axis(ndarray::Axis(0), ndarray::Slice::new(0, None, 2));
     let x = rows.slice_axis(ndarray::Axis(1), ndarray::Slice::new(0, None, 2));
     dense::compare(
-        Problem::new(
+        PenalizedProblem::new(
             &x,
             Gaussian::new(&dense::Y),
             ClusteredLasso::new(0.03, 0.02),
@@ -462,7 +466,7 @@ fn ndarray_strided_view() {
 #[test]
 fn every_normalization_preset_agrees_with_proximal_gradient() {
     use shrinkage::{
-        ClusteredLasso, Gaussian, HybridCoordinateDescent, Normalization, Problem,
+        ClusteredLasso, Gaussian, HybridCoordinateDescent, Normalization, PenalizedProblem,
         ProximalGradient, Termination,
     };
     let x = faer::Mat::from_fn(5, 3, |i, j| dense::ROWS[i][j]);
@@ -477,7 +481,7 @@ fn every_normalization_preset_agrees_with_proximal_gradient() {
             Normalization::L1,
             Normalization::L2,
         ] {
-            let problem = Problem::new(
+            let problem = PenalizedProblem::new(
                 &x,
                 Gaussian::new(&dense::Y).fit_intercept(free_intercept),
                 ClusteredLasso::new(0.03, 0.02),

@@ -6,15 +6,16 @@ use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use lazymatrix::{ColumnStats, LazyMatrix, RawColumns};
 use rayon::ScopeFifo;
 
-use super::coordinate::{null_gradient, validate_explicit};
+use super::coordinate::{null_gradient, validate_explicit, validate_penalties};
 use super::{PathPoint, PathProgress};
 use crate::error::invalid;
 use crate::solver::coordinate::{
     Solution, WarmStart, Workspace, solve_anchor, solve_with_workspace,
 };
 use crate::{
-    CoordinateDescent, FitError, Gaussian, L1, LassoFit, PathFit, PathOptions, PathSolver, Problem,
-    RegularizationPathSolver, StoppingCriterion, Termination,
+    CoordinateDescent, FitError, Gaussian, L1, LassoFit, PathFit, PathOptions, PathPenalty,
+    PathSolver, PenalizedProblem, PenaltyMaximum, Problem, RegularizationPathSolver, Solver,
+    StoppingCriterion, Termination,
 };
 
 /// Coarse anchors for Gaussian lasso paths on the active Rayon pool.
@@ -86,7 +87,88 @@ impl Default for ParallelPathOptions {
     }
 }
 
-impl<M, P> Problem<&M, Gaussian<'_>, P>
+/// Gaussian lasso coordinate descent with parallel path scheduling.
+#[derive(Clone, Copy, Debug)]
+pub struct ParallelCoordinateDescent<'a> {
+    solver: &'a CoordinateDescent,
+    options: &'a ParallelPathOptions,
+}
+
+impl CoordinateDescent {
+    /// Use the active Rayon pool when fitting a Gaussian lasso path.
+    pub fn parallel_paths<'a>(
+        &'a self,
+        options: &'a ParallelPathOptions,
+    ) -> ParallelCoordinateDescent<'a> {
+        ParallelCoordinateDescent {
+            solver: self,
+            options,
+        }
+    }
+}
+
+impl<M> Solver<Problem<&M, Gaussian<'_>>, L1> for ParallelCoordinateDescent<'_>
+where
+    M: RawColumns<f64> + ColumnStats<f64> + ?Sized,
+{
+    type Fit = LassoFit;
+    type Error = FitError<M::Error>;
+
+    fn solve(
+        &self,
+        problem: &Problem<&M, Gaussian<'_>>,
+        penalty: &L1,
+    ) -> Result<Self::Fit, Self::Error> {
+        self.solver.solve(problem, penalty)
+    }
+}
+
+impl<M> PathSolver<Problem<&M, Gaussian<'_>>, L1> for ParallelCoordinateDescent<'_>
+where
+    M: RawColumns<f64> + ColumnStats<f64> + Sync + ?Sized,
+{
+    type Fit = LassoFit;
+    type Error = FitError<M::Error>;
+
+    fn solve_path(
+        &self,
+        problem: &Problem<&M, Gaussian<'_>>,
+        penalties: Vec<L1>,
+    ) -> Result<PathFit<LassoFit, L1>, Self::Error> {
+        let spare = SpareWorkers::new(rayon::current_num_threads() - 1);
+        problem.fit_intervals(self.solver, penalties, self.options, &spare)
+    }
+}
+
+impl<M, P> RegularizationPathSolver<Problem<&M, Gaussian<'_>>, P> for ParallelCoordinateDescent<'_>
+where
+    M: RawColumns<f64> + ColumnStats<f64> + Sync + ?Sized,
+    P: PathPenalty<AtStrength = L1>,
+{
+    type Fit = LassoFit;
+    type Penalty = L1;
+    type Error = FitError<M::Error>;
+
+    fn maximum_penalty(
+        &self,
+        problem: &Problem<&M, Gaussian<'_>>,
+        template: &P,
+    ) -> Result<PenaltyMaximum, Self::Error> {
+        self.solver.maximum_penalty(problem, template)
+    }
+
+    fn solve_regularization_path(
+        &self,
+        problem: &Problem<&M, Gaussian<'_>>,
+        template: &P,
+        options: &PathOptions,
+    ) -> Result<PathFit<LassoFit, L1>, Self::Error> {
+        let spare = SpareWorkers::new(rayon::current_num_threads() - 1);
+        problem.fit_regularization_intervals(self.solver, template, options, self.options, &spare)
+    }
+}
+
+impl<M, P> PenalizedProblem<&M, Gaussian<'_>, P>
 where
     M: RawColumns<f64> + ColumnStats<f64> + Sync + ?Sized,
 {
@@ -103,10 +185,14 @@ where
         penalties: Vec<L1>,
         parallel: &ParallelPathOptions,
     ) -> Result<PathFit<LassoFit, L1>, FitError<M::Error>> {
-        let spare = SpareWorkers::new(rayon::current_num_threads() - 1);
-        self.fit_intervals(solver, penalties, parallel, &spare)
+        self.fit_path_with(&solver.parallel_paths(parallel), penalties)
     }
+}
 
+impl<M> Problem<&M, Gaussian<'_>>
+where
+    M: RawColumns<f64> + ColumnStats<f64> + Sync + ?Sized,
+{
     pub(crate) fn fit_intervals(
         &self,
         solver: &CoordinateDescent,
@@ -139,7 +225,7 @@ where
     }
 }
 
-impl<M> Problem<&M, Gaussian<'_>, L1>
+impl<M> PenalizedProblem<&M, Gaussian<'_>, L1>
 where
     M: RawColumns<f64> + ColumnStats<f64> + Sync + ?Sized,
 {
@@ -156,35 +242,41 @@ where
         options: &PathOptions,
         parallel: &ParallelPathOptions,
     ) -> Result<PathFit<LassoFit, L1>, FitError<M::Error>> {
-        let spare = SpareWorkers::new(rayon::current_num_threads() - 1);
-        self.fit_regularization_intervals(solver, options, parallel, &spare)
+        self.fit_regularization_path_with(&solver.parallel_paths(parallel), options)
     }
+}
 
-    pub(crate) fn fit_regularization_intervals(
+impl<M> Problem<&M, Gaussian<'_>>
+where
+    M: RawColumns<f64> + ColumnStats<f64> + Sync + ?Sized,
+{
+    pub(crate) fn fit_regularization_intervals<P: PathPenalty<AtStrength = L1>>(
         &self,
         solver: &CoordinateDescent,
+        template: &P,
         options: &PathOptions,
         parallel: &ParallelPathOptions,
         spare: &SpareWorkers,
     ) -> Result<PathFit<LassoFit, L1>, FitError<M::Error>> {
         parallel.validate()?;
         if options.nlambda < 2 || spare.capacity == 0 {
-            return solver.solve_regularization_path(self, options);
+            return solver.solve_regularization_path(self, template, options);
         }
         options.validate()?;
-        solver.validate(solver.criterion(*self.penalty()))?;
+        solver.validate(solver.criterion(L1::new(1.0)))?;
         let datafit = *self.datafit();
         datafit.validate(self.design().nrows())?;
         let prepared = self.prepare(datafit.fits_intercept())?;
         let gradient = null_gradient(&prepared.matrix, datafit)?;
         let mut sequence = options
             .sequence(
-                self.penalty(),
+                template,
                 &gradient,
                 prepared.matrix.nrows(),
                 prepared.matrix.ncols(),
             )
             .map_err(|error| FitError::from_component(error, 0))?;
+        validate_penalties(solver, &sequence.penalties)?;
         let null = super::null_deviance(self.datafit(), prepared.matrix.nrows())?;
         let progress = PathProgress::new(options, null, sequence.penalties.len())?;
         let pool = IntervalPool::new(

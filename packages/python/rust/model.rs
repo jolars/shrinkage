@@ -15,8 +15,8 @@ use shrinkage::lazymatrix::{ColumnStats, MatTransposeVecInto, MatVecInto, RawCol
 use shrinkage::{
     Binomial, ChainFusedLasso, ClusteredLasso, Gaussian, GraphFusedLasso, GroupLinf,
     HybridCoordinateDescent, HybridFit, HybridStep, HypergraphTotalVariation, MatrixDesign,
-    Normalization, Problem, ProximalFit, ProximalGradient, ProximalPenalty, RuntimeProblem, Slope,
-    SmoothDatafit, StoppingCriterion, WorkingSetPolicy,
+    Normalization, PenalizedProblem, ProximalFit, ProximalGradient, ProximalPenalty,
+    RuntimeProblem, Slope, SmoothDatafit, StoppingCriterion, WorkingSetPolicy,
 };
 
 use crate::common::{
@@ -313,7 +313,7 @@ impl Method {
                 let datafit = $datafit;
                 let penalty = $penalty;
                 match self {
-                    Self::Hybrid(solver) => Problem::new(matrix, datafit, penalty)
+                    Self::Hybrid(solver) => PenalizedProblem::new(matrix, datafit, penalty)
                         .normalize(normalization)
                         .fit_with(&solver)
                         .map(|fit| NativeFit::Hybrid(Box::new(fit)))

@@ -25,8 +25,9 @@ use shrinkage::{CoordinateDescent, Gaussian, L1, Problem, Termination};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let x = Mat::from_fn(3, 1, |i, _| i as f64);
-    let fit = Problem::new(&x, Gaussian::new(&[1.0, 3.0, 5.0]), L1::new(0.1))
-        .fit_with(&CoordinateDescent::new())?;
+    let fit = Problem::new(&x, Gaussian::new(&[1.0, 3.0, 5.0]))
+        .with_solver(&CoordinateDescent::new())
+        .fit(&L1::new(0.1))?;
     assert_eq!(fit.termination(), Termination::Converged);
     println!("Coefficients: {:?}", fit.coefficients());
     Ok(())

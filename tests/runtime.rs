@@ -5,8 +5,9 @@ mod matrix;
 
 use shrinkage::{
     CoordinateDescent, Datafit, DifferentiableDatafit, ElasticNet, FitError, Gaussian, L1,
-    MatrixDesign, Normalization, Penalty, Problem, ProximalFit, ProximalGradient, ProximalPenalty,
-    Ridge, RuntimeDesign, RuntimeProblem, SmoothDatafit, StoppingCriterion, Termination,
+    MatrixDesign, Normalization, PenalizedProblem, Penalty, ProximalFit, ProximalGradient,
+    ProximalPenalty, Ridge, RuntimeDesign, RuntimeProblem, SmoothDatafit, StoppingCriterion,
+    Termination,
 };
 
 #[derive(Clone, Copy)]
@@ -161,7 +162,8 @@ fn compare_components<D, P>(
     let solver = ProximalGradient::<Vec<f64>>::new()
         .tolerance(1e-9)
         .max_iterations(max_iterations);
-    let mut typed = Problem::new(x, datafit.clone(), penalty.clone()).normalize(normalization);
+    let mut typed =
+        PenalizedProblem::new(x, datafit.clone(), penalty.clone()).normalize(normalization);
     let mut runtime = RuntimeProblem::new(
         Box::new(MatrixDesign::<_, Vec<f64>>::new(x)),
         Box::new(datafit),
@@ -315,7 +317,7 @@ fn runtime_preparation_rejects_invalid_dimensions_entries_and_supplied_vectors()
 fn runtime_design_supports_empty_feature_vectors() {
     let empty = matrix::Matrix::empty(3, 0);
     for intercept in [false, true] {
-        let typed = Problem::new(
+        let typed = PenalizedProblem::new(
             &empty,
             Gaussian::new(&[2.0, 3.0, 4.0]).fit_intercept(intercept),
             Ridge::new(1.0),
@@ -345,7 +347,7 @@ fn unsupported_stopping_rules_report_compatibility_and_a_supported_alternative()
         StoppingCriterion::duality_gap(1e-6),
     ] {
         let solver = ProximalGradient::<Vec<f64>>::new().terminate_on(criterion);
-        let typed = Problem::new(&x, Gaussian::new(&y), Ridge::new(0.1))
+        let typed = PenalizedProblem::new(&x, Gaussian::new(&y), Ridge::new(0.1))
             .fit_with(&solver)
             .unwrap_err();
         let runtime = RuntimeProblem::new(
@@ -367,7 +369,7 @@ fn unsupported_stopping_rules_report_compatibility_and_a_supported_alternative()
         assert!(runtime.to_string().contains("proximal_gradient_mapping"));
         assert_eq!(x.visits.get(), 0);
     }
-    let error = Problem::new(&x, Gaussian::new(&y), L1::new(0.1))
+    let error = PenalizedProblem::new(&x, Gaussian::new(&y), L1::new(0.1))
         .fit_with(
             &CoordinateDescent::new()
                 .terminate_on(StoppingCriterion::proximal_gradient_mapping(1e-6)),
@@ -420,7 +422,7 @@ fn runtime_coordinate_selection_reports_missing_capabilities_before_preparation(
         }
     }
     assert_eq!(
-        Problem::new(&x, Gaussian::new(&y), L1::new(0.2))
+        PenalizedProblem::new(&x, Gaussian::new(&y), L1::new(0.2))
             .fit_with(&CoordinateDescent::new())
             .unwrap()
             .termination(),
@@ -433,7 +435,7 @@ fn external_component_compatibility_errors_survive_runtime_dispatch() {
     let x = matrix::Matrix::from_rows(&[&[0.0], &[1.0], &[2.0]]);
     let y = [1.0, 3.0, 5.0];
     let solver = ProximalGradient::<Vec<f64>>::new();
-    let typed = Problem::new(&x, Gaussian::new(&y), CoupledQuadratic)
+    let typed = PenalizedProblem::new(&x, Gaussian::new(&y), CoupledQuadratic)
         .fit_with(&solver)
         .unwrap_err();
     let runtime = RuntimeProblem::new(
@@ -448,7 +450,7 @@ fn external_component_compatibility_errors_survive_runtime_dispatch() {
         matches!(runtime, FitError::UnsupportedCombination { solver: "ProximalGradient", ref reason, suggestion } if reason.contains("requires two features, received 1") && suggestion.contains("select Ridge"))
     );
     assert_eq!(
-        Problem::new(&x, Gaussian::new(&y), Ridge::new(0.5))
+        PenalizedProblem::new(&x, Gaussian::new(&y), Ridge::new(0.5))
             .fit_with(&solver)
             .unwrap()
             .termination(),

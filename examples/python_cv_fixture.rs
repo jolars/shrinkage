@@ -9,8 +9,8 @@ use serde_json::{Value, json};
 use shrinkage::cross_validation::ValidationFit;
 use shrinkage::{
     Binomial, ChainFusedLasso, ClusteredLasso, CrossValidation, CrossValidationFit, FitError,
-    FoldAssignments, Gaussian, HybridCoordinateDescent, PathOptions, Problem, ProximalGradient,
-    SelectionRule, Slope, ValidationMetric,
+    FoldAssignments, Gaussian, HybridCoordinateDescent, PathOptions, PenalizedProblem,
+    ProximalGradient, SelectionRule, Slope, ValidationMetric,
 };
 
 fn snapshot<F: ValidationFit, P>(
@@ -58,7 +58,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ($family:expr, $datafit:expr, $metric_name:expr, $metric:expr, $base:expr, $points:expr, $record:expr) => {{
             let points = $points;
             let record = $record;
-            let problem = Problem::new(&x, $datafit, $base);
+            let problem = PenalizedProblem::new(&x, $datafit, $base);
             let explicit_cv = cv
                 .clone()
                 .metric($metric)

@@ -36,8 +36,9 @@ use crate::{
 /// use shrinkage::{Binomial, Irls, L1, Problem};
 /// let x = Mat::from_fn(4, 1, |i, _| i as f64);
 /// let y = [0.0, 0.0, 1.0, 1.0];
-/// let fit = Problem::new(&x, Binomial::new(&y), L1::new(0.1))
-///     .fit_with(&Irls::new())?;
+/// let fit = Problem::new(&x, Binomial::new(&y))
+///     .with_solver(&Irls::new())
+///     .fit(&L1::new(0.1))?;
 /// let logits = fit.predict(&x)?;
 /// # }
 /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -138,7 +139,7 @@ impl Default for Irls {
     }
 }
 
-impl<M, D, P> Solver<Problem<&M, D, P>> for Irls
+impl<M, D, P> Solver<Problem<&M, D>, P> for Irls
 where
     M: RawColumns<f64> + ColumnStats<f64> + ?Sized,
     D: QuadraticModelDatafit,
@@ -147,7 +148,7 @@ where
     type Fit = IrlsFit;
     type Error = FitError<M::Error>;
 
-    fn solve(&self, problem: &Problem<&M, D, P>) -> Result<IrlsFit, Self::Error> {
+    fn solve(&self, problem: &Problem<&M, D>, penalty: &P) -> Result<IrlsFit, Self::Error> {
         self.validate()?;
         validate_rows(problem.design().nrows(), problem.datafit())?;
         let prepared = problem.prepare(problem.datafit().fits_intercept())?;
@@ -156,7 +157,7 @@ where
         let solution = iterate(
             &prepared.matrix,
             problem.datafit(),
-            PathPoint::single(problem.penalty()),
+            PathPoint::single(penalty),
             self,
             &mut work,
         )?;
@@ -164,7 +165,7 @@ where
     }
 }
 
-impl<M, D, P> ObservedSolver<Problem<&M, D, P>> for Irls
+impl<M, D, P> ObservedSolver<Problem<&M, D>, P> for Irls
 where
     M: RawColumns<f64> + ColumnStats<f64> + ?Sized,
     D: QuadraticModelDatafit,
@@ -172,7 +173,8 @@ where
 {
     fn solve_from_with_observer<O: SolverObserver + ?Sized>(
         &self,
-        problem: &Problem<&M, D, P>,
+        problem: &Problem<&M, D>,
+        penalty: &P,
         initial: Option<crate::InitialPoint<'_>>,
         observer: &mut O,
     ) -> Result<IrlsFit, Self::Error> {
@@ -193,7 +195,7 @@ where
         let solution = iterate_observed(
             &prepared.matrix,
             problem.datafit(),
-            PathPoint::single(problem.penalty()),
+            PathPoint::single(penalty),
             self,
             &mut work,
             observer,

@@ -12,7 +12,9 @@ use lazymatrix::{
 
 use crate::error::invalid;
 use crate::solver::proximal::{NativeDesign, iterate};
-use crate::{FitError, Problem, ProximalFit, ProximalGradient, ProximalPenalty, SmoothDatafit};
+use crate::{
+    FitError, PenalizedProblem, ProximalFit, ProximalGradient, ProximalPenalty, SmoothDatafit,
+};
 
 /// A borrowed design with one caller-owned block buffer for sequential scans.
 ///
@@ -215,7 +217,7 @@ impl<M: ColumnStats<f64> + ?Sized> ColumnStats<f64> for BufferedDesign<'_, M> {
 /// Panics for invalid block dimensions or insufficient buffer length, as in
 /// [`BufferedDesign::new`].
 pub fn fit_buffered<M, D, P>(
-    problem: &Problem<&M, D, P>,
+    problem: &PenalizedProblem<&M, D, P>,
     options: &ProximalGradient<Vec<f64>>,
     block_shape: [usize; 2],
     buffer: &mut [f64],

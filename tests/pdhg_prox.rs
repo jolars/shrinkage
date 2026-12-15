@@ -47,14 +47,14 @@ fn pdhg_trials_keep_fixed_zeros_and_agree_with_the_exact_prox() {
 #[test]
 fn boxed_graph_pdhg_fit_reports_the_exact_mapping_at_the_iteration_limit() {
     use ndarray::{Array1, Array2};
-    use shrinkage::{Gaussian, Normalization, Problem, ProximalGradient, Termination};
+    use shrinkage::{Gaussian, Normalization, PenalizedProblem, ProximalGradient, Termination};
 
     let x = Array2::eye(4);
     let y = [2.4, -0.5, 0.9, -1.2];
     let graph = GraphFusedLasso::new(4, 0.02, 0.1, vec![(0, 1, 1.0), (1, 2, 0.4), (2, 3, 1.0)])
         .unwrap()
         .with_pdhg_prox(50);
-    let problem = Problem::new(
+    let problem = PenalizedProblem::new(
         &x,
         Gaussian::new(&y).fit_intercept(false),
         Box::new(graph.clone()) as Box<dyn ProximalPenalty>,
@@ -93,7 +93,8 @@ fn boxed_graph_pdhg_fit_reports_the_exact_mapping_at_the_iteration_limit() {
 fn approximate_mapping_alone_cannot_end_a_fit() {
     use ndarray::{Array1, Array2};
     use shrinkage::{
-        Gaussian, InitialPoint, Normalization, Problem, ProximalGradient, SolverStep, Termination,
+        Gaussian, InitialPoint, Normalization, PenalizedProblem, ProximalGradient, SolverStep,
+        Termination,
     };
 
     let x = Array2::eye(2);
@@ -111,7 +112,7 @@ fn approximate_mapping_alone_cannot_end_a_fit() {
     assert!((current[0] - exact[0]).abs() / 2.0 > tolerance);
     assert!(!penalty.try_approximate_prox(&y, &exact, &[], 2.0, &mut trial));
 
-    let fit = Problem::new(&x, Gaussian::new(&y).fit_intercept(false), penalty)
+    let fit = PenalizedProblem::new(&x, Gaussian::new(&y).fit_intercept(false), penalty)
         .normalize(Normalization::None)
         .fit_from_with_observer(
             &ProximalGradient::<Array1<f64>>::new()
@@ -134,7 +135,9 @@ fn approximate_mapping_alone_cannot_end_a_fit() {
 #[test]
 fn hypergraph_pdhg_hybrid_binomial_fit_matches_stationarity_reference() {
     use ndarray::{Array1, Array2};
-    use shrinkage::{Binomial, HybridCoordinateDescent, Normalization, Problem, Termination};
+    use shrinkage::{
+        Binomial, HybridCoordinateDescent, Normalization, PenalizedProblem, Termination,
+    };
 
     let x = Array2::eye(4);
     let expected: [f64; 4] = [0.8, -0.4, 0.2, -0.6];
@@ -150,7 +153,7 @@ fn hypergraph_pdhg_hybrid_binomial_fit_matches_stationarity_reference() {
     )
     .unwrap()
     .with_pdhg_prox(50);
-    let fit = Problem::new(&x, Binomial::new(&y).fit_intercept(false), penalty)
+    let fit = PenalizedProblem::new(&x, Binomial::new(&y).fit_intercept(false), penalty)
         .normalize(Normalization::None)
         .fit_with(&HybridCoordinateDescent::<Array1<f64>>::new().tolerance(1e-9))
         .unwrap();

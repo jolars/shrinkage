@@ -6,8 +6,8 @@ mod matrix;
 use matrix::Matrix;
 use shrinkage::{
     Binomial, ChainFusedLasso, ClusteredLasso, CoordinateDescent, ElasticNet, Gaussian,
-    HybridCoordinateDescent, HybridFit, Irls, L1, Lasso, Normalization, Problem, ProximalGradient,
-    ProximalPenalty, Slope, SmoothDatafit, Termination, WorkingSetPolicy,
+    HybridCoordinateDescent, HybridFit, Irls, L1, Lasso, Normalization, PenalizedProblem,
+    ProximalGradient, ProximalPenalty, Slope, SmoothDatafit, Termination, WorkingSetPolicy,
 };
 
 fn check_mapping<D: SmoothDatafit, P: ProximalPenalty>(
@@ -88,7 +88,8 @@ fn hybrid_policies_preserve_complete_penalties_and_original_loss_checks() {
             let datafit = $datafit;
             let penalty = $penalty;
             for normalization in [Normalization::None, Normalization::Standardize] {
-                let problem = Problem::new(&x, datafit, penalty.clone()).normalize(normalization);
+                let problem =
+                    PenalizedProblem::new(&x, datafit, penalty.clone()).normalize(normalization);
                 let reference = problem
                     .fit_with(
                         &HybridCoordinateDescent::<Vec<f64>>::new()
@@ -135,7 +136,7 @@ fn hybrid_policies_preserve_complete_penalties_and_original_loss_checks() {
 #[test]
 fn disabling_sets_and_setting_a_policy_use_the_last_setter() {
     let x = Matrix::from_rows(&[&[-1.0], &[1.0]]);
-    let problem = Problem::new(&x, Gaussian::new(&[-2.0, 2.0]), L1::new(0.1));
+    let problem = PenalizedProblem::new(&x, Gaussian::new(&[-2.0, 2.0]), L1::new(0.1));
     let explicit = WorkingSetPolicy::Adaptive {
         initial_size: 2,
         prune: false,
@@ -209,7 +210,7 @@ fn restricted_sweeps_save_matrix_accesses_on_a_sparse_solution() {
     let refs: Vec<_> = rows.iter().map(Vec::as_slice).collect();
     let x = Matrix::from_rows(&refs);
     let y: Vec<_> = rows.iter().map(|row| 2.0 * row[0] + row[1]).collect();
-    let problem = Problem::new(&x, Gaussian::new(&y).fit_intercept(false), L1::new(0.001))
+    let problem = PenalizedProblem::new(&x, Gaussian::new(&y).fit_intercept(false), L1::new(0.001))
         .normalize(Normalization::None);
     x.visits.set(0);
     let full = problem
@@ -298,7 +299,7 @@ fn lasso_uses_restricted_checks_before_certifying_the_path_gap() {
         &[1.0, 1.0, -1.0],
     ]);
     let y = [-6.0, 0.0, 2.0, 4.0];
-    let path = Problem::new(&x, Gaussian::new(&y), L1::new(1.8))
+    let path = PenalizedProblem::new(&x, Gaussian::new(&y), L1::new(1.8))
         .fit_path_with(
             &CoordinateDescent::new().screening(false),
             vec![L1::new(2.5), L1::new(1.8)],
@@ -322,7 +323,7 @@ fn proximal_working_set_recovers_features_at_the_original_penalty() {
         &[1.0, 1.0, -1.0],
     ]);
     let y = [-6.0, 0.0, 2.0, 4.0];
-    let problem = Problem::new(&x, Gaussian::new(&y), ElasticNet::new(0.1, 0.3));
+    let problem = PenalizedProblem::new(&x, Gaussian::new(&y), ElasticNet::new(0.1, 0.3));
     let solver = ProximalGradient::new()
         .working_set_policy(WorkingSetPolicy::Adaptive {
             initial_size: 1,
@@ -343,7 +344,7 @@ fn proximal_working_set_recovers_features_at_the_original_penalty() {
 fn coupled_zero_features_must_enter_together() {
     let x = Matrix::from_rows(&[&[1.0, 0.0], &[0.0, 1.0]]);
     let y = [2.0, 2.0];
-    let problem = Problem::new(
+    let problem = PenalizedProblem::new(
         &x,
         Gaussian::new(&y).fit_intercept(false),
         ChainFusedLasso::new(0.1, 10.0),
@@ -379,7 +380,7 @@ fn irls_refreshes_excluded_features_with_the_weights() {
         &[0.0, 1.0, -1.0],
     ]);
     let y = [0.1, 0.3, 0.6, 0.9, 0.2, 0.7];
-    let problem = Problem::new(&x, Binomial::new(&y), L1::new(0.02));
+    let problem = PenalizedProblem::new(&x, Binomial::new(&y), L1::new(0.02));
     let reference = problem
         .fit_with(&Irls::new().working_sets(false).tolerance(1e-9))
         .unwrap();
@@ -396,7 +397,7 @@ fn irls_refreshes_excluded_features_with_the_weights() {
 #[test]
 fn invalid_budgets_are_rejected_even_for_empty_paths() {
     let x = Matrix::empty(2, 0);
-    let problem = Problem::new(&x, Gaussian::new(&[0.0, 1.0]), L1::new(0.1));
+    let problem = PenalizedProblem::new(&x, Gaussian::new(&[0.0, 1.0]), L1::new(0.1));
     let policy = WorkingSetPolicy::Adaptive {
         initial_size: 0,
         prune: true,
@@ -420,7 +421,7 @@ fn invalid_budgets_are_rejected_even_for_empty_paths() {
 
 #[test]
 fn restricted_pg_splits_a_warm_started_nonzero_cluster() {
-    use shrinkage::{InitialPoint, ObservedSolver};
+    use shrinkage::InitialPoint;
     let rows: Vec<Vec<f64>> = (0..12)
         .map(|i| (0..12).map(|j| f64::from(i == j)).collect())
         .collect();
@@ -431,7 +432,7 @@ fn restricted_pg_splits_a_warm_started_nonzero_cluster() {
     y[1] = 4.0;
     let mut initial = [0.0; 12];
     initial[..2].fill(1.0);
-    let problem = Problem::new(
+    let problem = PenalizedProblem::new(
         &x,
         Gaussian::new(&y).fit_intercept(false),
         ClusteredLasso::new(0.01, 0.001),
@@ -445,13 +446,13 @@ fn restricted_pg_splits_a_warm_started_nonzero_cluster() {
                 initial_size: 1,
                 prune,
             });
-        let fit = solver
-            .solve_from_with_observer(
-                &problem,
-                Some(InitialPoint {
+        let fit = problem
+            .fit_from_with_observer(
+                &solver,
+                InitialPoint {
                     coefficients: &initial,
                     intercept: 0.0,
-                }),
+                },
                 &mut |_: shrinkage::SolverStep<'_>| {},
             )
             .unwrap();
@@ -468,7 +469,7 @@ fn restricted_pg_splits_a_warm_started_nonzero_cluster() {
 fn irls_paths_use_ever_active_history_with_caller_order() {
     let x = Matrix::from_rows(&[&[-1.0, -1.0], &[-1.0, 1.0], &[1.0, -1.0], &[1.0, 1.0]]);
     let y = [0.1, 0.3, 0.6, 0.9];
-    let problem = Problem::new(&x, Binomial::new(&y), L1::new(0.01));
+    let problem = PenalizedProblem::new(&x, Binomial::new(&y), L1::new(0.01));
     let solver = Irls::new().tolerance(1e-9);
     let path = problem
         .fit_path_with(
@@ -477,7 +478,7 @@ fn irls_paths_use_ever_active_history_with_caller_order() {
         )
         .unwrap();
     for (penalty, fit) in path.iter() {
-        let cold = Problem::new(&x, Binomial::new(&y), *penalty)
+        let cold = PenalizedProblem::new(&x, Binomial::new(&y), *penalty)
             .fit_with(&solver)
             .unwrap();
         assert_eq!(fit.termination(), Termination::Converged);

@@ -15,15 +15,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let layout = CoefficientLayout::new(2, 2)?;
     let penalty = Ridge::new(0.5);
     let solver = ProximalGradient::<Col<f64>>::new().tolerance(1e-10);
-    let fit = Problem::new(
-        &x,
-        MultivariateGaussian::new(&y, 4, 2),
-        AxisPenalty::new(layout, PenaltyAxis::Features, penalty),
-    )
-    .fit_with(&solver)?;
+    let fit = Problem::new(&x, MultivariateGaussian::new(&y, 4, 2))
+        .with_solver(&solver)
+        .fit(&AxisPenalty::new(layout, PenaltyAxis::Features, penalty))?;
     assert_eq!(fit.termination(), Termination::Converged);
     for (response, column) in y.chunks_exact(4).enumerate() {
-        let independent = Problem::new(&x, Gaussian::new(column), penalty).fit_with(&solver)?;
+        let independent = Problem::new(&x, Gaussian::new(column))
+            .with_solver(&solver)
+            .fit(&penalty)?;
         assert_eq!(independent.termination(), Termination::Converged);
         for (&joint, &separate) in fit
             .coefficients_for_response(response)

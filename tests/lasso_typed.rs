@@ -4,7 +4,9 @@
 mod matrix;
 
 use matrix::Matrix;
-use shrinkage::{CoordinateDescent, Gaussian, L1, Lasso, Normalization, Problem, Termination};
+use shrinkage::{
+    CoordinateDescent, Gaussian, L1, Lasso, Normalization, PenalizedProblem, Termination,
+};
 
 fn close(actual: f64, expected: f64) {
     assert!(
@@ -17,7 +19,7 @@ fn close(actual: f64, expected: f64) {
 fn typed_fit_back_transforms_coefficients_and_induced_intercept() {
     let x = Matrix::from_rows(&[&[0.0], &[2.0], &[4.0]]);
     let y = [-2.0, 0.0, 2.0];
-    let problem = Problem::new(&x, Gaussian::new(&y).fit_intercept(false), L1::new(0.0))
+    let problem = PenalizedProblem::new(&x, Gaussian::new(&y).fit_intercept(false), L1::new(0.0))
         .normalize(Normalization::None)
         .with_centers(vec![2.0])
         .with_scales(vec![2.0]);
@@ -45,7 +47,7 @@ fn typed_and_convenience_fits_agree_with_explicit_centering() {
         .max_iterations(50_000);
     let new_x = Matrix::from_rows(&[&[-1.0, 2.0], &[8.0, 0.0]]);
     for intercept in [false, true] {
-        let problem = Problem::new(
+        let problem = PenalizedProblem::new(
             &x,
             Gaussian::new(&y).fit_intercept(intercept),
             L1::new(0.15),
@@ -83,7 +85,7 @@ fn typed_lazy_and_explicit_normalization_preserve_new_predictions() {
     let x = Matrix::from_rows(rows);
     let y = [1.0, 2.0, -1.0, 4.0];
     let solver = CoordinateDescent::new().tolerance(1e-10);
-    let lazy = Problem::new(&x, Gaussian::new(&y).fit_intercept(false), L1::new(0.15))
+    let lazy = PenalizedProblem::new(&x, Gaussian::new(&y).fit_intercept(false), L1::new(0.15))
         .normalize(Normalization::Standardize)
         .fit_with(&solver)
         .unwrap();
@@ -102,7 +104,7 @@ fn typed_lazy_and_explicit_normalization_preserve_new_predictions() {
             .map(Vec::as_slice)
             .collect::<Vec<_>>(),
     );
-    let explicit = Problem::new(
+    let explicit = PenalizedProblem::new(
         &normalized_x,
         Gaussian::new(&y).fit_intercept(false),
         L1::new(0.15),
@@ -150,7 +152,7 @@ fn typed_zero_feature_fit_preserves_intercept_policy() {
     let x = Matrix::empty(3, 0);
     let y = [2.0, 3.0, 4.0];
     for (enabled, expected) in [(false, 0.0), (true, 3.0)] {
-        let fit = Problem::new(&x, Gaussian::new(&y).fit_intercept(enabled), L1::new(1.0))
+        let fit = PenalizedProblem::new(&x, Gaussian::new(&y).fit_intercept(enabled), L1::new(1.0))
             .fit_with(&CoordinateDescent::new())
             .unwrap();
         assert!(fit.coefficients().is_empty());

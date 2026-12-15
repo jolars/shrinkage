@@ -388,8 +388,8 @@ mod tests {
     use crate::solver::hybrid::{ReducedCoordinatePenalty, Workspace, iterate_quadratic};
     use crate::solver::proximal::NativeDesign;
     use crate::{
-        ChainFusedLasso, ClusteredLasso, HybridCoordinateDescent, Normalization, Penalty, Problem,
-        ProximalGradient, ProximalPenalty, Slope, Termination,
+        ChainFusedLasso, ClusteredLasso, HybridCoordinateDescent, Normalization, PenalizedProblem,
+        Penalty, ProximalGradient, ProximalPenalty, Slope, Termination,
     };
 
     struct WithIntercept<P>(P);
@@ -437,7 +437,7 @@ mod tests {
                 let explicit =
                     Matrix::from_rows(&weighted.iter().map(Vec::as_slice).collect::<Vec<_>>());
                 let response: Vec<_> = y.iter().zip(weights).map(|(y, w)| y * w.sqrt()).collect();
-                let expected = Problem::new(
+                let expected = PenalizedProblem::new(
                     &explicit,
                     Gaussian::new(&response).fit_intercept(false),
                     WithIntercept(penalty.clone()),
@@ -450,7 +450,7 @@ mod tests {
                 )
                 .unwrap();
                 assert_eq!(expected.termination(), Termination::Converged);
-                let problem = Problem::new(
+                let problem = PenalizedProblem::new(
                     &x,
                     Gaussian::new(&y).fit_intercept(intercept),
                     penalty.clone(),
@@ -485,7 +485,7 @@ mod tests {
                     weights: &weights,
                     fit_intercept: intercept,
                 };
-                let proximal = Problem::new(&x, model, penalty.clone())
+                let proximal = PenalizedProblem::new(&x, model, penalty.clone())
                     .normalize(Normalization::None)
                     .fit_with(
                         &ProximalGradient::<Vec<f64>>::new()

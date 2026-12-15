@@ -5,8 +5,8 @@ use std::{hint::black_box, time::Duration};
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use faer::Col;
 use shrinkage::{
-    ChainFusedLasso, Gaussian, HybridCoordinateDescent, HybridStep, Normalization, Penalty,
-    Problem, ProximalGradient, ProximalPenalty, Termination,
+    ChainFusedLasso, Gaussian, HybridCoordinateDescent, HybridStep, Normalization,
+    PenalizedProblem, Penalty, ProximalGradient, ProximalPenalty, Termination,
 };
 
 #[path = "common/chain.rs"]
@@ -58,8 +58,9 @@ fn solves(c: &mut Criterion) {
         let (x, y) = fixture::dataset(n, p);
         for (name, fusion) in [("segmented", 0.05), ("weak_fusion", 1e-6)] {
             let penalty = ChainFusedLasso::new(0.01, fusion);
-            let problem = Problem::new(&x, Gaussian::new(&y).fit_intercept(false), penalty.clone())
-                .normalize(Normalization::None);
+            let problem =
+                PenalizedProblem::new(&x, Gaussian::new(&y).fit_intercept(false), penalty.clone())
+                    .normalize(Normalization::None);
             let pg = ProximalGradient::<Col<f64>>::new()
                 .tolerance(1e-8)
                 .max_iterations(100_000);

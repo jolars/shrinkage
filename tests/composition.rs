@@ -5,8 +5,8 @@ mod matrix;
 
 use matrix::Matrix;
 use shrinkage::{
-    CoordinateDescent, Datafit, FitError, Gaussian, L1, LassoFit, Normalization, Penalty, Problem,
-    Solver,
+    CoordinateDescent, Datafit, FitError, Gaussian, L1, LassoFit, Normalization, PenalizedProblem,
+    Penalty, Problem, Solver,
 };
 
 fn close(actual: f64, expected: f64) {
@@ -59,7 +59,7 @@ fn extracted_values_reconstruct_the_fitted_objective() {
     for intercept in [false, true] {
         let datafit = Gaussian::new(&y).fit_intercept(intercept);
         let penalty = L1::new(0.15);
-        let problem = Problem::new(&x, datafit, penalty)
+        let problem = PenalizedProblem::new(&x, datafit, penalty)
             .with_centers(vec![3.0, 1.25])
             .with_scales(vec![2.0, 0.5]);
         let fit = problem
@@ -81,20 +81,21 @@ fn extracted_values_reconstruct_the_fitted_objective() {
 // A downstream solver can inspect the problem and choose its own result type.
 struct AuditedCoordinateDescent;
 
-impl Solver<Problem<&Matrix, Gaussian<'_>, L1>> for AuditedCoordinateDescent {
+impl Solver<Problem<&Matrix, Gaussian<'_>>, L1> for AuditedCoordinateDescent {
     type Fit = (LassoFit, usize);
     type Error = FitError;
 
     fn solve(
         &self,
-        problem: &Problem<&Matrix, Gaussian<'_>, L1>,
+        problem: &Problem<&Matrix, Gaussian<'_>>,
+        penalty: &L1,
     ) -> Result<Self::Fit, Self::Error> {
         assert_eq!(problem.normalization(), Normalization::None);
         assert_eq!(problem.centers(), Some([2.0].as_slice()));
         assert_eq!(problem.scales(), Some([2.0].as_slice()));
-        assert_eq!(problem.penalty().lambda(), 0.0);
+        assert_eq!(penalty.lambda(), 0.0);
         assert!(!problem.datafit().fits_intercept());
-        let fit = CoordinateDescent::new().solve(problem)?;
+        let fit = CoordinateDescent::new().solve(problem, penalty)?;
         let predictions = fit.predict(*problem.design())?;
         Ok((fit, predictions.len()))
     }
@@ -104,11 +105,14 @@ impl Solver<Problem<&Matrix, Gaussian<'_>, L1>> for AuditedCoordinateDescent {
 fn external_solver_uses_typed_components_and_returns_its_own_result() {
     let x = Matrix::from_rows(&[&[0.0], &[2.0], &[4.0]]);
     let y = [-2.0, 0.0, 2.0];
-    let problem = Problem::new(&x, Gaussian::new(&y).fit_intercept(false), L1::new(0.0))
+    let problem = Problem::new(&x, Gaussian::new(&y).fit_intercept(false))
         .normalize(Normalization::None)
         .with_centers(vec![2.0])
         .with_scales(vec![2.0]);
-    let (fit, count) = problem.fit_with(&AuditedCoordinateDescent).unwrap();
+    let (fit, count) = problem
+        .with_solver(&AuditedCoordinateDescent)
+        .fit(&L1::new(0.0))
+        .unwrap();
     assert_eq!(count, 3);
     close(fit.coefficients()[0], 1.0);
     close(fit.intercept(), -2.0);
@@ -119,7 +123,7 @@ fn zero_feature_objective_is_the_gaussian_loss() {
     let x = Matrix::empty(3, 0);
     let datafit = Gaussian::new(&[2.0, 3.0, 4.0]);
     let penalty = L1::new(1.0);
-    let fit = Problem::new(&x, datafit, penalty)
+    let fit = PenalizedProblem::new(&x, datafit, penalty)
         .fit_with(&CoordinateDescent::new())
         .unwrap();
     close(

@@ -25,7 +25,7 @@ use crate::{FitError, L1, SmoothDatafit};
 /// Implementations own their compatibility bounds and result and error types.
 /// Unsupported typed combinations have no implementation. Runtime selections
 /// may return [`FitError::UnsupportedCombination`] with a supported alternative.
-pub trait Solver<P> {
+pub trait Solver<I, P> {
     /// Owned result returned after fitting.
     type Fit;
     /// Input, numerical, or backend failure.
@@ -35,7 +35,7 @@ pub trait Solver<P> {
     ///
     /// # Errors
     /// Returns an error if validation or a required numerical operation fails.
-    fn solve(&self, problem: &P) -> Result<Self::Fit, Self::Error>;
+    fn solve(&self, problem: &I, penalty: &P) -> Result<Self::Fit, Self::Error>;
 }
 
 /// Cyclic coordinate descent settings for Gaussian lasso.

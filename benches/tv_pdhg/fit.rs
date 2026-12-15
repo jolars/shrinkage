@@ -10,8 +10,8 @@ use serde_json::Value;
 use shrinkage::lazymatrix::SprsCsc;
 use shrinkage::{
     FitError, Gaussian, GraphFusedLasso, HybridCoordinateDescent, HybridFit,
-    HypergraphTotalVariation, Normalization, Problem, ProximalGradient, ProximalPenalty, Solver,
-    Termination,
+    HypergraphTotalVariation, Normalization, PenalizedProblem, Problem, ProximalGradient,
+    ProximalPenalty, Solver, Termination,
 };
 use sprs::{CsMat, TriMat};
 
@@ -106,7 +106,7 @@ fn benchmark<P>(name: &str, case: &Case, penalties: [P; 2], repetitions: usize)
 where
     P: Clone + ProximalPenalty,
     for<'a> HybridCoordinateDescent:
-        Solver<Problem<&'a Design, Gaussian<'a>, P>, Fit = HybridFit, Error = FitError>,
+        Solver<Problem<&'a Design, Gaussian<'a>>, P, Fit = HybridFit, Error = FitError>,
 {
     let (design, y) = case.design();
     let n = y.len() as f64;
@@ -131,7 +131,7 @@ where
     for repetition in 0..=repetitions {
         for hybrid_fit in [false, true] {
             for index in [repetition % 2, 1 - repetition % 2] {
-                let problem = Problem::new(&design, datafit, penalties[index].clone())
+                let problem = PenalizedProblem::new(&design, datafit, penalties[index].clone())
                     .normalize(Normalization::None);
                 let solver = if hybrid_fit { "hybrid" } else { "pg" };
                 let prox = if index == 0 { "exact" } else { "pdhg" };

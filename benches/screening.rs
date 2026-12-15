@@ -12,8 +12,8 @@ use faer::{
 };
 use shrinkage::{
     Binomial, ChainFusedLasso, ClusteredLasso, Gaussian, HybridCoordinateDescent, HybridFit, L1,
-    Normalization, Problem, ProximalFit, ProximalGradient, ProximalPenalty, ScreeningDiagnostics,
-    Slope, SmoothDatafit, Termination,
+    Normalization, PenalizedProblem, ProximalFit, ProximalGradient, ProximalPenalty,
+    ScreeningDiagnostics, Slope, SmoothDatafit, Termination,
 };
 
 #[global_allocator]
@@ -240,7 +240,7 @@ fn main() {
                 let strength: f64 = $strength;
                 let penalty = ($penalty)(strength);
                 let problem =
-                    Problem::new(&csc, datafit, penalty.clone()).normalize(Normalization::None);
+                    PenalizedProblem::new(&csc, datafit, penalty.clone()).normalize(Normalization::None);
                 $(
                     let solver = $solver::<Col<f64>>::new()
                         .tolerance(TOLERANCE)

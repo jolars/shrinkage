@@ -2,7 +2,9 @@
 
 use criterion::{Criterion, criterion_group, criterion_main};
 use faer::Col;
-use shrinkage::{Binomial, ElasticNet, Irls, PathOptions, Problem, ProximalGradient, Termination};
+use shrinkage::{
+    Binomial, ElasticNet, Irls, PathOptions, PenalizedProblem, ProximalGradient, Termination,
+};
 use std::{hint::black_box, time::Duration};
 
 #[path = "common/binomial.rs"]
@@ -14,8 +16,8 @@ fn benchmark(c: &mut Criterion) {
     let (dense, sparse, latent) = fixture::dataset(1_024, 64);
     let y = binomial::responses(&latent);
     let penalty = ElasticNet::from_alpha(0.03, 0.8);
-    let dense_problem = Problem::new(&dense, Binomial::new(&y), penalty);
-    let sparse_problem = Problem::new(&sparse, Binomial::new(&y), penalty);
+    let dense_problem = PenalizedProblem::new(&dense, Binomial::new(&y), penalty);
+    let sparse_problem = PenalizedProblem::new(&sparse, Binomial::new(&y), penalty);
     let irls = Irls::new();
     let proximal = ProximalGradient::<Col<f64>>::new().max_iterations(100_000);
     let expected = dense_problem.fit_with(&proximal).unwrap();
@@ -62,12 +64,12 @@ fn benchmark(c: &mut Criterion) {
         })
     });
     group.finish();
-    let dense_problem = Problem::new(
+    let dense_problem = PenalizedProblem::new(
         &dense,
         Binomial::new(&y).with_link(shrinkage::Probit),
         penalty,
     );
-    let sparse_problem = Problem::new(
+    let sparse_problem = PenalizedProblem::new(
         &sparse,
         Binomial::new(&y).with_link(shrinkage::Probit),
         penalty,

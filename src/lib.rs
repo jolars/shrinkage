@@ -100,7 +100,8 @@ mod sum;
 
 pub use cross_validation::{
     CrossValidation, CrossValidationDatafit, CrossValidationError, CrossValidationFit,
-    FoldAssignments, FoldPath, RowSubset, SelectionRule, ValidationFit, ValidationMetric,
+    CrossValidationPathRequest, CrossValidationResult, FoldAssignments, FoldPath, RowSubset,
+    SelectionRule, ValidationFit, ValidationMetric,
 };
 pub use datafit::{
     Binomial, Datafit, DiagonalHessianDatafit, DifferentiableDatafit, Gaussian, LinkedDatafit,
@@ -115,12 +116,13 @@ pub use layout::CoefficientLayout;
 pub use link::{ConvexLink, Identity, Link, Logit, Probit, TwiceDifferentiableLink};
 pub use model::{Lasso, lasso};
 pub use normalization::{Centering, Normalization, QuantileRange, Scaling};
-#[cfg(feature = "parallel")]
-pub use path::ParallelPathOptions;
 pub use path::{
-    ErasedPathPenalty, NullModelDatafit, PathDatafit, PathFit, PathOptions, PathPenalty,
-    PathSolver, PathTermination, PenaltyMaximum, RegularizationPathSolver,
+    Automatic, ErasedPathPenalty, Explicit, NullModelDatafit, PathDatafit, PathFit, PathOptions,
+    PathPenalty, PathRequest, PathSolver, PathTermination, PenaltyMaximum,
+    RegularizationPathSolver,
 };
+#[cfg(feature = "parallel")]
+pub use path::{ParallelCoordinateDescent, ParallelPathOptions};
 pub use penalty::{
     AxisPenalty, ChainFusedLasso, ClusteredLasso, CoordinatePenalty, DisjointGroups, ElasticNet,
     FixedZeroPenalty, GraphFusedLasso, GroupLasso, GroupLinf, HypergraphTotalVariation, L1, Masked,
@@ -128,7 +130,8 @@ pub use penalty::{
     UncoveredPolicy,
 };
 pub use problem::{
-    MatrixDesign, Problem, RuntimeDesign, RuntimeMultivariateProblem, RuntimePathProblem,
+    ConfiguredProblem, DefaultPathSolver, DefaultSolverFor, MatrixDesign, PenalizedProblem,
+    Problem, RuntimeDesign, RuntimeMultivariateProblem, RuntimePathPenalty, RuntimePathProblem,
     RuntimeProblem,
 };
 pub use screening::{

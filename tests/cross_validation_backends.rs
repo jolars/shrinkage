@@ -18,8 +18,8 @@ use shrinkage::lazymatrix::{
 };
 use shrinkage::{
     Binomial, ChainFusedLasso, ClusteredLasso, CrossValidation, FoldAssignments, Gaussian,
-    HybridCoordinateDescent, L1, Lasso, Normalization, PathOptions, Problem, ProximalGradient,
-    ProximalVector, RowSubset, Slope, Termination,
+    HybridCoordinateDescent, L1, Lasso, Normalization, PathOptions, PenalizedProblem,
+    ProximalGradient, ProximalVector, RowSubset, Slope, Termination,
 };
 
 const ROWS: [[f64; 3]; 8] = [
@@ -142,10 +142,10 @@ where
     let reference_solver = HybridCoordinateDescent::<Vec<f64>>::new().tolerance(1e-8);
     macro_rules! check {
         ($family:ident, $response:expr, $penalty:expr) => {{
-            let native = Problem::new(x, $family::new($response), $penalty)
+            let native = PenalizedProblem::new(x, $family::new($response), $penalty)
                 .cross_validate_regularization_path_with(&native_solver, &options, &cv)
                 .unwrap();
-            let expected = Problem::new(&reference, $family::new($response), $penalty)
+            let expected = PenalizedProblem::new(&reference, $family::new($response), $penalty)
                 .cross_validate_regularization_path_with(&reference_solver, &options, &cv)
                 .unwrap();
             compare(native.mean_scores(), expected.mean_scores());
@@ -197,7 +197,7 @@ where
             );
             compare(actual.coefficients(), expected.coefficients());
             compare(&actual.predict(x).unwrap(), &expected.predict(x).unwrap());
-            let proximal = Problem::new(
+            let proximal = PenalizedProblem::new(
                 &selected,
                 Gaussian::new(&response).fit_intercept(intercept),
                 L1::new(0.1),

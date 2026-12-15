@@ -11,8 +11,9 @@ use faer::{
 };
 use shrinkage::{
     Binomial, ChainFusedLasso, ClusteredLasso, CoordinateDescent, Gaussian,
-    HybridCoordinateDescent, HybridFit, Irls, IrlsFit, L1, LassoFit, Normalization, Problem,
-    ProximalPenalty, Slope, SmoothDatafit, Termination, WorkingSetDiagnostics, WorkingSetPolicy,
+    HybridCoordinateDescent, HybridFit, Irls, IrlsFit, L1, LassoFit, Normalization,
+    PenalizedProblem, ProximalPenalty, Slope, SmoothDatafit, Termination, WorkingSetDiagnostics,
+    WorkingSetPolicy,
 };
 
 #[global_allocator]
@@ -299,7 +300,7 @@ fn main() {
             ($storage:literal, $x:expr) => {{
                 let x = $x;
                 let datafit = Gaussian::new(&gaussian);
-                let problem = Problem::new(x, datafit, L1::new(strength)).normalize(Normalization::None);
+                let problem = PenalizedProblem::new(x, datafit, L1::new(strength)).normalize(Normalization::None);
                 for path in [false, true] {
                     let mode = if path { "path" } else { "single" };
                     let penalties = if path { strengths.to_vec() } else { vec![L1::new(strength)] };
@@ -313,7 +314,7 @@ fn main() {
                 }
                 if !lasso_only {
                     let datafit = Binomial::new(&binomial);
-                    let problem = Problem::new(x, datafit, L1::new(strength / 4.0)).normalize(Normalization::None);
+                    let problem = PenalizedProblem::new(x, datafit, L1::new(strength / 4.0)).normalize(Normalization::None);
                     for path in [false, true] {
                         let mode = if path { "path" } else { "single" };
                         let penalties: Vec<_> = if path { strengths.iter().map(|a| L1::new(a.lambda() / 4.0)).collect() }
@@ -329,7 +330,7 @@ fn main() {
                         ($loss_name:literal, $datafit:expr, $name:literal, $penalty:expr) => {{
                             let datafit = $datafit;
                             let penalty = $penalty;
-                            let problem = Problem::new(x, datafit, penalty.clone()).normalize(Normalization::None);
+                            let problem = PenalizedProblem::new(x, datafit, penalty.clone()).normalize(Normalization::None);
                             let label = format!("{},{regime},{},{},single,{n},{p}", $storage, $loss_name, $name);
                             measure(&label, &dense, &datafit, &[penalty], repeats, true, |policy, screening| {
                                 vec![problem.fit_with(&HybridCoordinateDescent::<Col<f64>>::new().tolerance(TOLERANCE)

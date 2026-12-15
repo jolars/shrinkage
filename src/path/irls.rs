@@ -1,6 +1,8 @@
 use lazymatrix::{ColumnStats, LazyMatrix, RawColumns};
 
+use super::PathPlan;
 use crate::error::{finite, invalid};
+use crate::problem::Prepared;
 use crate::solver::irls::{Workspace, cold_intercept, iterate, validate_rows};
 use crate::{
     CoordinatePenalty, FitError, Irls, IrlsFit, NullModelDatafit, PathFit, PathOptions,
@@ -8,7 +10,7 @@ use crate::{
     RegularizationPathSolver,
 };
 
-impl<M, D, P, Q> PathSolver<Problem<&M, D, P>, Q> for Irls
+impl<M, D, Q> PathSolver<Problem<&M, D>, Q> for Irls
 where
     M: RawColumns<f64> + ColumnStats<f64> + ?Sized,
     D: QuadraticModelDatafit,
@@ -19,7 +21,7 @@ where
 
     fn solve_path(
         &self,
-        problem: &Problem<&M, D, P>,
+        problem: &Problem<&M, D>,
         penalties: Vec<Q>,
     ) -> Result<PathFit<IrlsFit, Q>, Self::Error> {
         self.validate()?;
@@ -39,23 +41,18 @@ where
             return Ok(PathFit::explicit(Vec::new(), penalties));
         }
         let prepared = problem.prepare(problem.datafit().fits_intercept())?;
-        let mut work = Workspace::new(prepared.matrix.nrows(), prepared.matrix.ncols());
-        work.intercept = intercept;
-        let solutions = super::fit_explicit(&penalties, |point| {
-            let solution = iterate(&prepared.matrix, problem.datafit(), point, self, &mut work)?;
-            let termination = solution.termination;
-            Ok::<_, FitError<M::Error>>((solution, termination))
-        })?;
-        let preprocessing = prepared.into_preprocessing();
-        let fits = solutions
-            .into_iter()
-            .map(|solution| IrlsFit::from_solution(solution, preprocessing.clone()))
-            .collect::<Result<_, _>>()?;
-        Ok(PathFit::explicit(fits, penalties))
+        fit_prepared(
+            self,
+            prepared,
+            problem.datafit(),
+            intercept,
+            PathPlan::Explicit(penalties),
+            |_| Ok(None),
+        )
     }
 }
 
-impl<M, D, P> RegularizationPathSolver<Problem<&M, D, P>> for Irls
+impl<M, D, P> RegularizationPathSolver<Problem<&M, D>, P> for Irls
 where
     M: RawColumns<f64> + ColumnStats<f64> + ?Sized,
     D: QuadraticModelDatafit + NullModelDatafit,
@@ -66,20 +63,24 @@ where
     type Penalty = P::AtStrength;
     type Error = FitError<M::Error>;
 
-    fn maximum_penalty(&self, problem: &Problem<&M, D, P>) -> Result<PenaltyMaximum, Self::Error> {
+    fn maximum_penalty(
+        &self,
+        problem: &Problem<&M, D>,
+        template: &P,
+    ) -> Result<PenaltyMaximum, Self::Error> {
         self.validate()?;
         validate_rows(problem.design().nrows(), problem.datafit())?;
         let prepared = problem.prepare(problem.datafit().fits_intercept())?;
         let (_, gradient) = null_state(&prepared.matrix, problem.datafit())?;
-        problem
-            .penalty()
+        template
             .maximum_penalty(&gradient)
             .map_err(|e| FitError::from_component(e, 0))
     }
 
     fn solve_regularization_path(
         &self,
-        problem: &Problem<&M, D, P>,
+        problem: &Problem<&M, D>,
+        template: &P,
         options: &PathOptions,
     ) -> Result<PathFit<IrlsFit, P::AtStrength>, Self::Error> {
         options.validate()?;
@@ -87,33 +88,53 @@ where
         validate_rows(problem.design().nrows(), problem.datafit())?;
         let prepared = problem.prepare(problem.datafit().fits_intercept())?;
         let (intercept, gradient) = null_state(&prepared.matrix, problem.datafit())?;
-        let mut sequence = options
+        let sequence = options
             .sequence(
-                problem.penalty(),
+                template,
                 &gradient,
                 prepared.matrix.nrows(),
                 prepared.matrix.ncols(),
             )
             .map_err(|e| FitError::from_component(e, 0))?;
-        let mut work = Workspace::new(prepared.matrix.nrows(), prepared.matrix.ncols());
-        work.intercept = intercept;
-        let null = super::null_deviance(problem.datafit(), prepared.matrix.nrows())?;
-        let solutions = sequence.fit(options, null, |point| {
-            let solution = iterate(&prepared.matrix, problem.datafit(), point, self, &mut work)?;
-            let deviance = problem
-                .datafit()
-                .deviance(&work.eta)
-                .map_err(|e| FitError::from_component(e, 0))?;
-            let termination = solution.termination;
-            Ok((solution, deviance, termination))
-        })?;
-        let preprocessing = prepared.into_preprocessing();
-        let fits = solutions
-            .into_iter()
-            .map(|solution| IrlsFit::from_solution(solution, preprocessing.clone()))
-            .collect::<Result<_, _>>()?;
-        Ok(PathFit::automatic(fits, sequence))
+        let null_deviance = super::null_deviance(problem.datafit(), prepared.matrix.nrows())?;
+        let plan = PathPlan::Automatic {
+            sequence,
+            options: *options,
+            null_deviance,
+        };
+        fit_prepared(self, prepared, problem.datafit(), intercept, plan, |eta| {
+            problem.datafit().deviance(eta)
+        })
     }
+}
+
+fn fit_prepared<M, D, P>(
+    solver: &Irls,
+    prepared: Prepared<&M>,
+    datafit: &D,
+    intercept: f64,
+    plan: PathPlan<P>,
+    deviance: impl Fn(&[f64]) -> Result<Option<f64>, FitError>,
+) -> Result<PathFit<IrlsFit, P>, FitError<M::Error>>
+where
+    M: RawColumns<f64> + lazymatrix::MatrixErrorType + ?Sized,
+    D: QuadraticModelDatafit,
+    P: CoordinatePenalty,
+{
+    let mut work = Workspace::new(prepared.matrix.nrows(), prepared.matrix.ncols());
+    work.intercept = intercept;
+    let path = plan.fit(|point, measure_deviance| {
+        let solution = iterate(&prepared.matrix, datafit, point, solver, &mut work)?;
+        let deviance = if measure_deviance {
+            deviance(&work.eta).map_err(|err| FitError::from_component(err, 0))?
+        } else {
+            None
+        };
+        let termination = solution.termination;
+        Ok((solution, deviance, termination))
+    })?;
+    let preprocessing = prepared.into_preprocessing();
+    path.try_map_fits(|solution| IrlsFit::from_solution(solution, preprocessing.clone()))
 }
 
 fn null_state<M, D, E>(matrix: &LazyMatrix<M>, datafit: &D) -> Result<(f64, Vec<f64>), FitError<E>>

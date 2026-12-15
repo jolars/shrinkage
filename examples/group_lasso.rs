@@ -23,9 +23,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         vec![2.0, 1.0],
         UncoveredPolicy::Reject,
     )?;
-    let fit = Problem::new(&x, Gaussian::new(&y), GroupLasso::new(0.5, groups))
+    let fit = Problem::new(&x, Gaussian::new(&y))
         .normalize(Normalization::None)
-        .fit_with(&ProximalGradient::<Col<f64>>::new().tolerance(1e-10))?;
+        .with_solver(&ProximalGradient::<Col<f64>>::new().tolerance(1e-10))
+        .fit(&GroupLasso::new(0.5, groups))?;
     assert_eq!(fit.termination(), Termination::Converged);
     for (&actual, expected) in fit.coefficients().iter().zip([2.4, -3.2, 0.0]) {
         assert!((actual - expected).abs() < 1e-9);

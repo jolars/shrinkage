@@ -4,9 +4,9 @@ use nalgebra::{DMatrix, DVector};
 use serde::{Deserialize, Serialize};
 use shrinkage::{
     Binomial, ClusteredLasso, CoordinateDescent, Datafit, ElasticNet, FitError, Gaussian,
-    HybridCoordinateDescent, InitialPoint, Irls, L1, Normalization, ObservedSolver, Penalty,
-    Problem, ProximalGradient, ProximalPenalty, Ridge, Slope, SmoothDatafit, SolverObserver,
-    SolverStep, StepKind, StoppingCriterion, Termination,
+    HybridCoordinateDescent, InitialPoint, Irls, L1, Normalization, ObservedSolver,
+    PenalizedProblem, Penalty, Problem, ProximalGradient, ProximalPenalty, Ridge, Slope,
+    SmoothDatafit, SolverObserver, SolverStep, StepKind, StoppingCriterion, Termination,
 };
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -238,11 +238,11 @@ fn run<'a, D, P, S>(
 where
     D: Datafit<Error = FitError>,
     P: Penalty<Error = FitError>,
-    S: ObservedSolver<Problem<&'a DMatrix<f64>, D, P>>,
+    S: ObservedSolver<Problem<&'a DMatrix<f64>, D>, P>,
     S::Fit: FitSummary,
     S::Error: std::fmt::Display,
 {
-    let problem = Problem::new(x, datafit, penalty).normalize(Normalization::None);
+    let problem = PenalizedProblem::new(x, datafit, penalty).normalize(Normalization::None);
     let mut points = Vec::new();
     let mut eta = vec![0.; x.nrows()];
     let mut observation_error = None;
@@ -404,7 +404,7 @@ fn scene_with<D: SmoothDatafit, P: ProximalPenalty>(
     datafit: D,
     penalty: P,
 ) -> Result<Scene, String> {
-    let problem = Problem::new(x, datafit, penalty).normalize(Normalization::None);
+    let problem = PenalizedProblem::new(x, datafit, penalty).normalize(Normalization::None);
     let reference = problem
         .fit_with(
             &ProximalGradient::<DVector<f64>>::new()

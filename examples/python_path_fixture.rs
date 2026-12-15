@@ -8,8 +8,8 @@ use python::{assert_close, hybrid_snapshot, policy, proximal_snapshot};
 use serde_json::{Value, json};
 use shrinkage::{
     Binomial, ChainFusedLasso, ClusteredLasso, FitError, Gaussian, HybridCoordinateDescent,
-    HybridStep, Normalization, PathFit, PathOptions, PathTermination, PenaltyMaximum, Problem,
-    ProximalGradient, Slope, WorkingSetPolicy,
+    HybridStep, Normalization, PathFit, PathOptions, PathTermination, PenalizedProblem,
+    PenaltyMaximum, ProximalGradient, Slope, WorkingSetPolicy,
 };
 
 struct Case {
@@ -183,8 +183,9 @@ impl Case {
                 let points = $points;
                 base_record = base.record();
                 points_record = json!(points.iter().map(Record::record).collect::<Vec<_>>());
-                let problem = Problem::new(x, $datafit.fit_intercept(self.intercept), base)
-                    .normalize(normalization);
+                let problem =
+                    PenalizedProblem::new(x, $datafit.fit_intercept(self.intercept), base)
+                        .normalize(normalization);
                 if self.solver == "hybrid" {
                     let path = if automatic {
                         problem.fit_regularization_path_with(&hybrid, &options)

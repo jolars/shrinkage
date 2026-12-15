@@ -21,8 +21,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let y: Vec<_> = (0..8)
         .map(|i| 2.0 + x[(i, 0)] + x[(i, 1)] - 0.5 * x[(i, 2)])
         .collect();
-    let problem = Problem::new(&x, Gaussian::new(&y), ClusteredLasso::new(0.05, 0.1));
-    let fit = problem.fit_with(&HybridCoordinateDescent::<Col<f64>>::new())?;
+    let problem = Problem::new(&x, Gaussian::new(&y));
+    let fit = problem
+        .with_solver(&HybridCoordinateDescent::<Col<f64>>::new())
+        .fit(&ClusteredLasso::new(0.05, 0.1))?;
     assert_eq!(fit.termination(), Termination::Converged);
     println!("Coefficients: {:?}", fit.coefficients());
     println!("Cluster labels: {:?}", fit.cluster_labels());
@@ -145,8 +147,9 @@ use shrinkage::{Binomial, ClusteredLasso, HybridCoordinateDescent, Problem, Term
 # fn main() -> Result<(), Box<dyn std::error::Error>> {
 let x = Mat::from_fn(8, 2, |i, j| ((i + j) % 3) as f64);
 let y = [0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 1.0];
-let fit = Problem::new(&x, Binomial::new(&y), ClusteredLasso::new(0.02, 0.03))
-    .fit_with(&HybridCoordinateDescent::<Col<f64>>::new())?;
+let fit = Problem::new(&x, Binomial::new(&y))
+    .with_solver(&HybridCoordinateDescent::<Col<f64>>::new())
+    .fit(&ClusteredLasso::new(0.02, 0.03))?;
 assert_eq!(fit.termination(), Termination::Converged);
 let logits = fit.predict(&x)?;
 # Ok(())

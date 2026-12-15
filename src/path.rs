@@ -11,7 +11,7 @@ pub(crate) use proximal::null_state;
 
 pub use datafit::{NullModelDatafit, PathDatafit};
 #[cfg(feature = "parallel")]
-pub use parallel::ParallelPathOptions;
+pub use parallel::{ParallelCoordinateDescent, ParallelPathOptions};
 pub use penalty::{ErasedPathPenalty, PathPenalty};
 
 use crate::error::{finite, invalid};
@@ -410,6 +410,50 @@ impl<P> Sequence<P> {
     }
 }
 
+pub(crate) enum PathPlan<P> {
+    Explicit(Vec<P>),
+    Automatic {
+        sequence: Sequence<P>,
+        options: PathOptions,
+        null_deviance: Option<f64>,
+    },
+}
+
+impl<P> PathPlan<P> {
+    pub(crate) fn penalties(&self) -> &[P] {
+        match self {
+            Self::Explicit(penalties) => penalties,
+            Self::Automatic { sequence, .. } => &sequence.penalties,
+        }
+    }
+
+    pub(crate) fn fit<S, E>(
+        self,
+        mut fit: impl FnMut(
+            PathPoint<'_, P>,
+            bool,
+        ) -> Result<(S, Option<f64>, Termination), FitError<E>>,
+    ) -> Result<PathFit<S, P>, FitError<E>> {
+        match self {
+            Self::Explicit(penalties) => {
+                let fits = fit_explicit(&penalties, |point| {
+                    let (solution, _, termination) = fit(point, false)?;
+                    Ok::<_, FitError<E>>((solution, termination))
+                })?;
+                Ok(PathFit::explicit(fits, penalties))
+            }
+            Self::Automatic {
+                mut sequence,
+                options,
+                null_deviance,
+            } => {
+                let fits = sequence.fit(&options, null_deviance, |point| fit(point, true))?;
+                Ok(PathFit::automatic(fits, sequence))
+            }
+        }
+    }
+}
+
 /// Owned fits and their penalty settings in path order.
 ///
 /// Parameters and diagnostics belong to each fit. Automatic paths additionally
@@ -428,6 +472,12 @@ pub struct PathFit<F, P> {
 }
 
 impl<F, P> PathFit<F, P> {
+    /// Build an explicit path from ordered pairs of complete penalties and fits.
+    pub fn from_points(points: impl IntoIterator<Item = (P, F)>) -> Self {
+        let (penalties, fits) = points.into_iter().unzip();
+        Self::explicit(fits, penalties)
+    }
+
     pub(crate) fn explicit(fits: Vec<F>, penalties: Vec<P>) -> Self {
         Self {
             fits,
@@ -453,6 +503,24 @@ impl<F, P> PathFit<F, P> {
     pub(crate) fn with_lambdas(mut self, lambdas: Vec<f64>) -> Self {
         self.lambdas = Some(lambdas);
         self
+    }
+
+    pub(crate) fn try_map_fits<G, E>(
+        self,
+        convert: impl FnMut(F) -> Result<G, E>,
+    ) -> Result<PathFit<G, P>, E> {
+        Ok(PathFit {
+            fits: self
+                .fits
+                .into_iter()
+                .map(convert)
+                .collect::<Result<_, _>>()?,
+            penalties: self.penalties,
+            lambdas: self.lambdas,
+            maximum: self.maximum,
+            start: self.start,
+            diagnostics: self.diagnostics,
+        })
     }
 
     /// Fitted models, including finite results that reached their iteration limit.
@@ -525,7 +593,7 @@ pub trait PathSolver<Problem, P> {
 }
 
 /// Generate and fit a family-specific regularization path with one preparation.
-pub trait RegularizationPathSolver<Problem> {
+pub trait RegularizationPathSolver<Problem, P> {
     /// Owned model at each point.
     type Fit;
     /// Complete penalty type retained in the result.
@@ -536,7 +604,11 @@ pub trait RegularizationPathSolver<Problem> {
     ///
     /// # Errors
     /// Reject undefined null models or invalid components and preserve backend errors.
-    fn maximum_penalty(&self, problem: &Problem) -> Result<PenaltyMaximum, Self::Error>;
+    fn maximum_penalty(
+        &self,
+        problem: &Problem,
+        template: &P,
+    ) -> Result<PenaltyMaximum, Self::Error>;
     /// Generate and fit a path, starting from the optimized null intercepts.
     /// Automatic paths may stop early according to [`PathOptions`].
     ///
@@ -545,8 +617,74 @@ pub trait RegularizationPathSolver<Problem> {
     fn solve_regularization_path(
         &self,
         problem: &Problem,
+        template: &P,
         options: &PathOptions,
     ) -> Result<PathFit<Self::Fit, Self::Penalty>, Self::Error>;
+}
+
+/// Fit these complete penalties in the supplied order.
+#[derive(Clone, Debug)]
+pub struct Explicit<P>(pub(crate) Vec<P>);
+
+impl<P> Explicit<P> {
+    /// Take ownership of the path candidates.
+    pub fn new(penalties: Vec<P>) -> Self {
+        Self(penalties)
+    }
+}
+
+/// Generate a path from a penalty template and sequence options.
+#[derive(Clone, Debug)]
+pub struct Automatic<P> {
+    pub(crate) template: P,
+    pub(crate) options: PathOptions,
+}
+
+impl<P> Automatic<P> {
+    /// Use the template to construct a complete penalty at each generated strength.
+    pub fn new(template: P, options: PathOptions) -> Self {
+        Self { template, options }
+    }
+}
+
+/// Penalty candidates for a path fitted by a particular solver.
+pub trait PathRequest<I, S> {
+    /// Owned model at each point.
+    type Fit;
+    /// Complete penalty retained at each point.
+    type Penalty;
+    /// Validation, numerical, or backend failure.
+    type Error;
+
+    /// Fit this request using the supplied problem and solver.
+    ///
+    /// # Errors
+    /// Returns validation or fitting errors without a partial path.
+    fn fit_path(
+        self,
+        problem: &I,
+        solver: &S,
+    ) -> Result<PathFit<Self::Fit, Self::Penalty>, Self::Error>;
+}
+
+impl<I, S: PathSolver<I, P>, P> PathRequest<I, S> for Explicit<P> {
+    type Fit = S::Fit;
+    type Penalty = P;
+    type Error = S::Error;
+
+    fn fit_path(self, problem: &I, solver: &S) -> Result<PathFit<S::Fit, P>, S::Error> {
+        solver.solve_path(problem, self.0)
+    }
+}
+
+impl<I, S: RegularizationPathSolver<I, P>, P> PathRequest<I, S> for Automatic<P> {
+    type Fit = S::Fit;
+    type Penalty = S::Penalty;
+    type Error = S::Error;
+
+    fn fit_path(self, problem: &I, solver: &S) -> Result<PathFit<S::Fit, S::Penalty>, S::Error> {
+        solver.solve_regularization_path(problem, &self.template, &self.options)
+    }
 }
 
 #[cfg(test)]

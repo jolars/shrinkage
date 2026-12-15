@@ -2,7 +2,8 @@
 
 use faer::{Col, Mat};
 use shrinkage::{
-    ClusteredLasso, Gaussian, HybridCoordinateDescent, Problem, ProximalGradient, Termination,
+    ClusteredLasso, Gaussian, HybridCoordinateDescent, PenalizedProblem, ProximalGradient,
+    Termination,
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -10,7 +11,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let y: Vec<_> = (0..8)
         .map(|i| 2.0 + x[(i, 0)] + x[(i, 1)] - 0.5 * x[(i, 2)])
         .collect();
-    let problem = Problem::new(&x, Gaussian::new(&y), ClusteredLasso::new(0.05, 0.1));
+    let problem = PenalizedProblem::new(&x, Gaussian::new(&y), ClusteredLasso::new(0.05, 0.1));
     let fit = problem.fit_with(&HybridCoordinateDescent::<Col<f64>>::new().tolerance(1e-9))?;
     let baseline = problem.fit_with(&ProximalGradient::<Col<f64>>::new().tolerance(1e-9))?;
     assert_eq!(fit.termination(), Termination::Converged);

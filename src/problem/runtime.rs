@@ -9,9 +9,9 @@ use crate::problem::{prepare_normalization, validate_matrix};
 use crate::screening::ScreeningDesign;
 use crate::solver::proximal::{NativeDesign, SelectedColumns, iterate, iterate_path};
 use crate::{
-    BackendError, CoordinateDescent, FitError, LassoFit, Normalization, Preprocessing, Problem,
-    ProximalDesign, ProximalFit, ProximalGradient, ProximalPenalty, ProximalVector, SmoothDatafit,
-    Solver,
+    BackendError, CoordinateDescent, FitError, LassoFit, Normalization, PenalizedProblem,
+    Preprocessing, Problem, ProximalDesign, ProximalFit, ProximalGradient, ProximalPenalty,
+    ProximalVector, SmoothDatafit, Solver,
 };
 
 /// A problem whose design, smooth datafit, and complete proximal term are
@@ -65,7 +65,7 @@ use crate::{
 /// # }
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-pub type RuntimeProblem<'a> = Problem<
+pub type RuntimeProblem<'a> = PenalizedProblem<
     Box<dyn RuntimeDesign + 'a>,
     Box<dyn SmoothDatafit + 'a>,
     Box<dyn ProximalPenalty + 'a>,
@@ -75,18 +75,29 @@ pub type RuntimeProblem<'a> = Problem<
 ///
 /// Box a [`crate::PathDatafit`] and an [`crate::ErasedPathPenalty`] before
 /// erasure. Explicit paths still support the broader [`RuntimeProblem`].
-pub type RuntimePathProblem<'a> = Problem<
+pub type RuntimePathProblem<'a> = PenalizedProblem<
     Box<dyn RuntimeDesign + 'a>,
     Box<dyn crate::PathDatafit + 'a>,
-    Box<dyn crate::PathPenalty<AtStrength = Box<dyn ProximalPenalty>> + 'a>,
+    Box<dyn RuntimePathPenalty + 'a>,
 >;
+
+/// A runtime objective penalty that can also generate a proximal path.
+pub trait RuntimePathPenalty:
+    ProximalPenalty + crate::PathPenalty<AtStrength = Box<dyn ProximalPenalty>>
+{
+}
+
+impl<P> RuntimePathPenalty for P where
+    P: ProximalPenalty + crate::PathPenalty<AtStrength = Box<dyn ProximalPenalty>>
+{
+}
 
 /// Multivariate Gaussian fitting with a runtime-selected design and penalty.
 ///
 /// [`crate::AxisPenalty`] specifies the coefficient layout and penalty axis.
 /// Each response has its own unpenalized intercept. The shared proximal solver
 /// fits all responses jointly, including penalties that couple them.
-pub type RuntimeMultivariateProblem<'a> = Problem<
+pub type RuntimeMultivariateProblem<'a> = PenalizedProblem<
     Box<dyn RuntimeDesign + 'a>,
     crate::MultivariateGaussian<'a>,
     crate::AxisPenalty<Box<dyn ProximalPenalty + 'a>>,
@@ -315,7 +326,7 @@ impl ProximalGradient<Vec<f64>> {
     }
 }
 
-impl<D: SmoothDatafit, P: ProximalPenalty> Solver<Problem<Box<dyn RuntimeDesign + '_>, D, P>>
+impl<D: SmoothDatafit, P: ProximalPenalty> Solver<Problem<Box<dyn RuntimeDesign + '_>, D>, P>
     for ProximalGradient<Vec<f64>>
 {
     type Fit = ProximalFit;
@@ -323,10 +334,11 @@ impl<D: SmoothDatafit, P: ProximalPenalty> Solver<Problem<Box<dyn RuntimeDesign 
 
     fn solve(
         &self,
-        problem: &Problem<Box<dyn RuntimeDesign + '_>, D, P>,
+        problem: &Problem<Box<dyn RuntimeDesign + '_>, D>,
+        penalty: &P,
     ) -> Result<Self::Fit, Self::Error> {
         let threshold = self.stopping_threshold(problem.datafit())?;
-        self.validate_gap_penalty(problem.penalty())?;
+        self.validate_gap_penalty(penalty)?;
         if problem.datafit().n_obs() != problem.design().nrows() {
             return Err(invalid(
                 "datafit observation count must match training rows",
@@ -338,22 +350,22 @@ impl<D: SmoothDatafit, P: ProximalPenalty> Solver<Problem<Box<dyn RuntimeDesign 
             problem.scales(),
             problem.datafit().fits_intercept(),
         )?;
-        let solution = iterate(
-            design.as_mut(),
-            problem.datafit(),
-            problem.penalty(),
-            self,
-            threshold,
-        )?;
+        let solution = iterate(design.as_mut(), problem.datafit(), penalty, self, threshold)?;
         ProximalFit::from_solution(solution, design.into_preprocessing())
     }
 }
 
-impl Solver<RuntimeProblem<'_>> for CoordinateDescent {
+impl<D: SmoothDatafit, P: ProximalPenalty> Solver<Problem<Box<dyn RuntimeDesign + '_>, D>, P>
+    for CoordinateDescent
+{
     type Fit = LassoFit;
     type Error = FitError<BackendError>;
 
-    fn solve(&self, _problem: &RuntimeProblem<'_>) -> Result<Self::Fit, Self::Error> {
+    fn solve(
+        &self,
+        _: &Problem<Box<dyn RuntimeDesign + '_>, D>,
+        _: &P,
+    ) -> Result<Self::Fit, Self::Error> {
         Err(unsupported(
             "CoordinateDescent",
             "runtime proximal oracles do not expose Gaussian/L1 coordinate updates or a dual certificate",

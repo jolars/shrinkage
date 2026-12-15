@@ -87,15 +87,16 @@ accuracy.
 
 ## Paths and storage
 
-`Problem::fit_path_with` accepts explicit penalties in caller order and reuses
-solver storage. `fit_regularization_path_with` additionally requires a
+`Problem::fit_path` accepts an `Explicit` request with penalties in caller order
+or an `Automatic` request with a penalty template and sequence options. Both
+reuse solver storage. Automatic paths require a null-model calculation and a
 penalty-specific maximum-strength and scaling capability. Built-in automatic
-paths support L1, ridge, elastic net, SLOPE, and compatible axis penalties.
-Ridge has no finite zero-coefficient threshold for a nonzero null gradient; its
-default starting anchor is the maximum absolute null gradient divided by
-`0.001`. Elastic net with zero L1 mixing uses the same ridge convention. SLOPE
-paths multiply the supplied rank weights by a scalar strength. Fusion, group,
-scaled, and masked penalties do not currently provide automatic paths.
+paths support L1, ridge, elastic net, SLOPE, fusion penalties, group
+infinity-norm penalties, and compatible axis penalties. Ridge has no finite
+zero-coefficient threshold for a nonzero null gradient; its default starting
+anchor is the maximum absolute null gradient divided by `0.001`. Elastic net
+with zero L1 mixing uses the same ridge convention. SLOPE paths multiply the
+supplied rank weights by a scalar strength.
 
 No solver forms a Gram matrix or materializes the normalized design by default.
 Hybrid solvers can retain cluster aggregates as large as the dense design.

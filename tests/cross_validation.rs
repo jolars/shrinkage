@@ -5,9 +5,10 @@ mod matrix;
 
 use matrix::Matrix;
 use shrinkage::{
-    Binomial, ChainFusedLasso, ClusteredLasso, CrossValidation, CrossValidationError,
-    FoldAssignments, Gaussian, HybridCoordinateDescent, L1, Lasso, Normalization, PathOptions,
-    Problem, RowSubset, SelectionRule, Slope, Termination, ValidationMetric,
+    Automatic, Binomial, ChainFusedLasso, ClusteredLasso, CrossValidation, CrossValidationError,
+    Explicit, FoldAssignments, Gaussian, HybridCoordinateDescent, L1, Lasso, Normalization,
+    PathOptions, PenalizedProblem, Problem, RowSubset, SelectionRule, Slope, Termination,
+    ValidationMetric,
 };
 
 #[test]
@@ -36,9 +37,10 @@ fn gaussian_paths_match_independent_training_fits_and_refit_selection() {
     let cv = CrossValidation::new(folds).selection_rule(SelectionRule::OneStandardError);
     let solver = shrinkage::CoordinateDescent::new().tolerance(1e-10);
     let penalties = vec![L1::new(5.0), L1::new(0.3), L1::new(0.05)];
-    let problem = Problem::new(&x, Gaussian::new(&y), L1::new(1.0));
+    let problem = Problem::new(&x, Gaussian::new(&y));
     let result = problem
-        .cross_validate_path_with(&solver, penalties, &cv)
+        .with_solver(&solver)
+        .cross_validate_path(Explicit::new(penalties), &cv)
         .unwrap();
     assert_eq!(result.metric(), ValidationMetric::MeanSquaredError);
     assert_eq!(result.refit_path().len(), 3);
@@ -58,7 +60,7 @@ fn gaussian_paths_match_independent_training_fits_and_refit_selection() {
         );
         let train_y = training_rows.iter().map(|&i| y[i]).collect::<Vec<_>>();
         for (j, (penalty, fit)) in fold.path().iter().enumerate() {
-            let cold = Problem::new(&train_x, Gaussian::new(&train_y), *penalty)
+            let cold = PenalizedProblem::new(&train_x, Gaussian::new(&train_y), *penalty)
                 .fit_with(&solver)
                 .unwrap();
             close(fit.intercept(), cold.intercept());
@@ -102,16 +104,18 @@ fn gaussian_paths_match_independent_training_fits_and_refit_selection() {
         .unwrap();
     assert_eq!(result.minimum_index(), min);
     assert_eq!(result.selected_index(), selected);
-    let cold = Problem::new(&x, Gaussian::new(&y), *result.penalty())
+    let cold = PenalizedProblem::new(&x, Gaussian::new(&y), *result.penalty())
         .fit_with(&solver)
         .unwrap();
     close(result.fit().intercept(), cold.intercept());
     close(result.fit().coefficients()[0], cold.coefficients()[0]);
 
     let automatic = problem
-        .cross_validate_regularization_path_with(
-            &solver,
-            &PathOptions::new().nlambda(4).lambda_min_ratio(0.1),
+        .cross_validate_path(
+            Automatic::new(
+                L1::new(1.0),
+                PathOptions::new().nlambda(4).lambda_min_ratio(0.1),
+            ),
             &cv,
         )
         .unwrap();
@@ -242,8 +246,9 @@ fn automatic_grid_and_preprocessing_ignore_held_out_data() {
     let cv = CrossValidation::new(FoldAssignments::new(vec![0, 1, 2, 0, 1, 2]).unwrap());
     let options = PathOptions::new().nlambda(4).lambda_min_ratio(0.1);
     let model = Lasso::new(1.0).tolerance(1e-8);
-    let original = model
-        .cross_validate_regularization_path(&x, &y, &options, &cv)
+    let original = Problem::new(&x, Gaussian::new(&y))
+        .with_solver(&shrinkage::CoordinateDescent::new().tolerance(1e-8))
+        .cross_validate_path(Automatic::new(L1::new(1.0), options), &cv)
         .unwrap();
     let changed = model
         .cross_validate_regularization_path(&changed_x, &changed_y, &options, &cv)
@@ -279,7 +284,7 @@ fn errors_identify_invalid_inputs_degenerate_training_and_nonconvergence() {
     let folds = FoldAssignments::new(vec![0, 0, 1, 1]).unwrap();
     let cv = CrossValidation::new(folds);
     let solver = HybridCoordinateDescent::<Vec<f64>>::new();
-    let problem = Problem::new(
+    let problem = PenalizedProblem::new(
         &x,
         Binomial::new(&[0.0, 0.0, 1.0, 1.0]),
         Slope::new(vec![1.0]),
@@ -292,7 +297,7 @@ fn errors_identify_invalid_inputs_degenerate_training_and_nonconvergence() {
         problem.cross_validate_regularization_path_with(&solver, &PathOptions::new(), &cv),
         Err(CrossValidationError::Fold { fold: 0, .. })
     ));
-    let fixed = Problem::new(
+    let fixed = PenalizedProblem::new(
         &x,
         Binomial::new(&[0.0, 0.0, 1.0, 1.0]).fit_intercept(false),
         Slope::new(vec![1.0]),
@@ -342,7 +347,7 @@ fn errors_identify_invalid_inputs_degenerate_training_and_nonconvergence() {
             .cross_validate_path(&x, &y, &[0.1], &mismatched)
             .is_err()
     );
-    let wrong_penalty = Problem::new(&x, Gaussian::new(&y), Slope::new(vec![1.0]));
+    let wrong_penalty = PenalizedProblem::new(&x, Gaussian::new(&y), Slope::new(vec![1.0]));
     assert!(matches!(
         wrong_penalty.cross_validate_path_with(&solver, vec![Slope::new(vec![0.1, 0.05])], &cv),
         Err(CrossValidationError::Fold { fold: 0, .. })
@@ -353,14 +358,15 @@ fn errors_identify_invalid_inputs_degenerate_training_and_nonconvergence() {
         .unwrap();
     assert_eq!(ties.minimum_index(), 0);
     assert_eq!(ties.one_standard_error_index(), 0);
-    let limited = Problem::new(&x, Gaussian::new(&y), L1::new(0.1)).cross_validate_path_with(
-        &shrinkage::ProximalGradient::<Vec<f64>>::new()
-            .max_iterations(1)
-            .initial_step(0.001)
-            .tolerance(1e-15),
-        vec![L1::new(0.1)],
-        &cv,
-    );
+    let limited = PenalizedProblem::new(&x, Gaussian::new(&y), L1::new(0.1))
+        .cross_validate_path_with(
+            &shrinkage::ProximalGradient::<Vec<f64>>::new()
+                .max_iterations(1)
+                .initial_step(0.001)
+                .tolerance(1e-15),
+            vec![L1::new(0.1)],
+            &cv,
+        );
     assert!(matches!(
         limited,
         Err(CrossValidationError::NonConverged {
@@ -393,8 +399,8 @@ fn every_hybrid_penalty_and_family_matches_independent_fits() {
     macro_rules! check {
         ($family:ident, $y:expr, $penalty:expr, $candidates:expr) => {{
             let response = $y;
-            let problem =
-                Problem::new(&x, $family::new(response), $penalty).normalize(Normalization::Auto);
+            let problem = PenalizedProblem::new(&x, $family::new(response), $penalty)
+                .normalize(Normalization::Auto);
             for rule in [SelectionRule::MinimumError, SelectionRule::OneStandardError] {
                 let cv = cv.clone().selection_rule(rule);
                 let result = problem
@@ -412,9 +418,13 @@ fn every_hybrid_penalty_and_family_matches_independent_fits() {
                     let train_x = x.select_rows(&train).unwrap();
                     let train_y = train.iter().map(|&i| response[i]).collect::<Vec<_>>();
                     for (j, (penalty, fit)) in fold.path().iter().enumerate() {
-                        let cold = Problem::new(&train_x, $family::new(&train_y), penalty.clone())
-                            .fit_with(&solver)
-                            .unwrap();
+                        let cold = PenalizedProblem::new(
+                            &train_x,
+                            $family::new(&train_y),
+                            penalty.clone(),
+                        )
+                        .fit_with(&solver)
+                        .unwrap();
                         assert_eq!(fit.termination(), Termination::Converged);
                         close(fit.objective(), cold.objective());
                         let held = x.select_rows(fold.validation_rows()).unwrap();
@@ -433,9 +443,10 @@ fn every_hybrid_penalty_and_family_matches_independent_fits() {
                         );
                     }
                 }
-                let cold = Problem::new(&x, $family::new(response), result.penalty().clone())
-                    .fit_with(&solver)
-                    .unwrap();
+                let cold =
+                    PenalizedProblem::new(&x, $family::new(response), result.penalty().clone())
+                        .fit_with(&solver)
+                        .unwrap();
                 for (&a, b) in result
                     .fit()
                     .predict(&x)
@@ -466,7 +477,7 @@ fn every_hybrid_penalty_and_family_matches_independent_fits() {
                     .collect::<Vec<_>>();
                 let train_x = x.select_rows(&train).unwrap();
                 let train_y = train.iter().map(|&i| response[i]).collect::<Vec<_>>();
-                let independent = Problem::new(&train_x, $family::new(&train_y), $penalty)
+                let independent = PenalizedProblem::new(&train_x, $family::new(&train_y), $penalty)
                     .fit_regularization_path_with(&solver, &options.early_stopping(false))
                     .unwrap();
                 assert_eq!(fold.path().lambdas(), independent.lambdas());
@@ -566,7 +577,7 @@ fn binomial_irls_scores_fractional_responses_with_both_metrics() {
     let x = Matrix::from_rows(&[&[0.0], &[1.0], &[2.0], &[3.0], &[4.0], &[5.0]]);
     let y = [0.1, 0.6, 0.3, 0.7, 0.9, 0.5];
     let folds = FoldAssignments::kfold(6, 3, 42).unwrap();
-    let problem = Problem::new(&x, Binomial::new(&y), L1::new(1.0));
+    let problem = PenalizedProblem::new(&x, Binomial::new(&y), L1::new(1.0));
     let solver = shrinkage::Irls::new().tolerance(1e-9);
     for metric in [
         ValidationMetric::LogLoss,
@@ -599,7 +610,7 @@ fn binomial_irls_scores_fractional_responses_with_both_metrics() {
 
 struct RefitFailure(bool);
 
-impl<M, P> shrinkage::PathSolver<Problem<&M, Gaussian<'_>, P>, L1> for RefitFailure
+impl<M> shrinkage::PathSolver<Problem<&M, Gaussian<'_>>, L1> for RefitFailure
 where
     M: shrinkage::lazymatrix::RawColumns<f64>
         + shrinkage::lazymatrix::ColumnStats<f64>
@@ -610,7 +621,7 @@ where
     type Error = shrinkage::FitError<M::Error>;
     fn solve_path(
         &self,
-        problem: &Problem<&M, Gaussian<'_>, P>,
+        problem: &Problem<&M, Gaussian<'_>>,
         penalties: Vec<L1>,
     ) -> Result<shrinkage::PathFit<Self::Fit, L1>, Self::Error> {
         let mut solver = shrinkage::ProximalGradient::new().tolerance(1e-8);
@@ -632,7 +643,7 @@ fn refit_failures_and_iteration_limits_return_no_selected_model() {
     let x = Matrix::from_rows(&[&[0.0], &[1.0], &[2.0], &[3.0], &[4.0], &[5.0]]);
     let y = [0.0, 1.0, 1.0, 3.0, 5.0, 4.0];
     let cv = CrossValidation::new(FoldAssignments::kfold(6, 3, 42).unwrap());
-    let problem = Problem::new(&x, Gaussian::new(&y), L1::new(1.0));
+    let problem = PenalizedProblem::new(&x, Gaussian::new(&y), L1::new(1.0));
     assert!(matches!(
         problem.cross_validate_path_with(&RefitFailure(true), vec![L1::new(0.1)], &cv),
         Err(CrossValidationError::Refit {

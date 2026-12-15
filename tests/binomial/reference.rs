@@ -2,8 +2,8 @@
 
 use super::matrix::Matrix;
 use shrinkage::{
-    Binomial, ElasticNet, MatrixDesign, Normalization, Problem, ProximalFit, ProximalGradient,
-    RuntimeProblem, Termination,
+    Binomial, ElasticNet, MatrixDesign, Normalization, PenalizedProblem, ProximalFit,
+    ProximalGradient, RuntimeProblem, Termination,
 };
 
 const X: [[f64; 3]; 8] = [
@@ -119,7 +119,7 @@ fn typed_and_runtime_fits_match_independent_decimal_fixtures() {
             .collect();
         let penalty = ElasticNet::new(values[0], values[1]);
         let datafit = Binomial::new(response).fit_intercept(intercept);
-        let typed = Problem::new(&x, datafit, penalty)
+        let typed = PenalizedProblem::new(&x, datafit, penalty)
             .normalize(normalization)
             .fit_with(&solver)
             .unwrap();

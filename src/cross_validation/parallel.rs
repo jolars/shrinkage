@@ -6,9 +6,12 @@ use super::{
     CrossValidation, CrossValidationDatafit, CrossValidationError, CrossValidationFit, FoldPath,
     RowSubset, ValidationFit, explicit_count, finish,
 };
-use crate::{FitError, PathOptions, PathPenalty, PathSolver, Problem, RegularizationPathSolver};
+use crate::{
+    FitError, PathOptions, PathPenalty, PathSolver, PenalizedProblem, Problem,
+    RegularizationPathSolver,
+};
 
-impl<M, D, P> Problem<&M, D, P>
+impl<'m, M, D, P> PenalizedProblem<&'m M, D, P>
 where
     M: RowSubset + Sync + ?Sized,
     M::Error: Send,
@@ -32,9 +35,9 @@ where
     where
         Q: Clone + Send,
         F: ValidationFit + Send,
-        S: PathSolver<Self, Q, Fit = F, Error = FitError<M::Error>> + Sync,
+        S: PathSolver<Problem<&'m M, D>, Q, Fit = F, Error = FitError<M::Error>> + Sync,
         for<'a> S: PathSolver<
-                Problem<&'a M::Subset, D::WithResponse<'a>, ()>,
+                Problem<&'a M::Subset, D::WithResponse<'a>>,
                 Q,
                 Fit = F,
                 Error = FitError<M::Error>,
@@ -47,18 +50,13 @@ where
         let count = explicit_count(&penalties)?;
         let penalties = Mutex::new(penalties);
         let folds = fit_folds(cv, |fold| {
-            validation.fit_fold(
-                fold,
-                count,
-                || (),
-                |problem| {
-                    let candidates = penalties.lock().unwrap().clone();
-                    solver.solve_path(problem, candidates)
-                },
-            )
+            validation.fit_fold(fold, count, |problem| {
+                let candidates = penalties.lock().unwrap().clone();
+                solver.solve_path(problem, candidates)
+            })
         })?;
         finish(cv, validation.metric, folds, None, || {
-            solver.solve_path(self, penalties.into_inner().unwrap())
+            solver.solve_path(&**self, penalties.into_inner().unwrap())
         })
     }
 
@@ -83,13 +81,15 @@ where
         P::AtStrength: Send,
         F: ValidationFit + Send,
         S: RegularizationPathSolver<
-                Self,
+                Problem<&'m M, D>,
+                P,
                 Fit = F,
                 Penalty = P::AtStrength,
                 Error = FitError<M::Error>,
             > + Sync,
         for<'a> S: RegularizationPathSolver<
-                Problem<&'a M::Subset, D::WithResponse<'a>, P>,
+                Problem<&'a M::Subset, D::WithResponse<'a>>,
+                P,
                 Fit = F,
                 Penalty = P::AtStrength,
                 Error = FitError<M::Error>,
@@ -103,15 +103,13 @@ where
         // Clone under the lock so penalties with interior scratch storage need only Send.
         let penalty = Mutex::new(self.penalty().clone());
         let folds = fit_folds(cv, |fold| {
-            validation.fit_fold(
-                fold,
-                fractions.len(),
-                || penalty.lock().unwrap().clone(),
-                |problem| solver.solve_regularization_path(problem, &options),
-            )
+            validation.fit_fold(fold, fractions.len(), |problem| {
+                let template = penalty.lock().unwrap().clone();
+                solver.solve_regularization_path(problem, &template, &options)
+            })
         })?;
         finish(cv, validation.metric, folds, Some(fractions), || {
-            solver.solve_regularization_path(self, &options)
+            solver.solve_regularization_path(&**self, self.penalty(), &options)
         })
     }
 }
@@ -125,7 +123,7 @@ fn fit_folds<F: Send, P: Send, E: Send>(
     results.into_iter().collect()
 }
 
-impl<M, P> Problem<&M, crate::Gaussian<'_>, P>
+impl<M, P> PenalizedProblem<&M, crate::Gaussian<'_>, P>
 where
     M: RowSubset + Sync + ?Sized,
     M::Subset: Sync,
@@ -153,12 +151,9 @@ where
         let count = explicit_count(&penalties)?;
         let spare = crate::path::parallel::SpareWorkers::for_folds(cv.folds.nfolds());
         let folds = fit_folds(cv, |fold| {
-            let result = validation.fit_fold(
-                fold,
-                count,
-                || (),
-                |problem| problem.fit_intervals(solver, penalties.clone(), parallel, &spare),
-            );
+            let result = validation.fit_fold(fold, count, |problem| {
+                problem.fit_intervals(solver, penalties.clone(), parallel, &spare)
+            });
             spare.fold_finished();
             result
         })?;
@@ -168,7 +163,7 @@ where
     }
 }
 
-impl<M> Problem<&M, crate::Gaussian<'_>, crate::L1>
+impl<M> PenalizedProblem<&M, crate::Gaussian<'_>, crate::L1>
 where
     M: RowSubset + Sync + ?Sized,
     M::Subset: Sync,
@@ -196,12 +191,9 @@ where
         let penalty = *self.penalty();
         let spare = crate::path::parallel::SpareWorkers::for_folds(cv.folds.nfolds());
         let folds = fit_folds(cv, |fold| {
-            let result = validation.fit_fold(
-                fold,
-                fractions.len(),
-                || penalty,
-                |problem| problem.fit_regularization_intervals(solver, &options, parallel, &spare),
-            );
+            let result = validation.fit_fold(fold, fractions.len(), |problem| {
+                problem.fit_regularization_intervals(solver, &penalty, &options, parallel, &spare)
+            });
             spare.fold_finished();
             result
         })?;

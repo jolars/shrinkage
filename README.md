@@ -60,27 +60,33 @@ returned coefficients and intercept use the original input scale. Prediction
 uses the preprocessing learned during fitting. Check `termination()` to see
 whether the solver converged or reached its iteration limit.
 
-Compose a loss, a penalty, and a compatible solver for other models. For
-Gaussian elastic net:
+Use `Problem` to fit other loss and penalty combinations. Gaussian elastic net
+defaults to IRLS.
 
 ```rust
-use faer::{Col, Mat};
-use shrinkage::{ElasticNet, Gaussian, Problem, ProximalGradient};
+use faer::Mat;
+use shrinkage::{Automatic, ElasticNet, Gaussian, PathOptions, Problem};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let x = Mat::from_fn(3, 1, |i, _| i as f64);
     let y = [1.0, 3.0, 5.0];
 
-    let fit = Problem::new(&x, Gaussian::new(&y), ElasticNet::new(0.1, 0.2))
-        .fit_with(&ProximalGradient::<Col<f64>>::new())?;
+    let problem = Problem::new(&x, Gaussian::new(&y));
+    let fit = problem.fit(&ElasticNet::new(0.1, 0.2))?;
+    let path = problem.fit_path(Automatic::new(
+        ElasticNet::from_alpha(1.0, 0.5),
+        PathOptions::new().nlambda(5),
+    ))?;
 
     println!("Coefficients: {:?}", fit.coefficients());
+    println!("Path strengths: {:?}", path.lambdas());
     Ok(())
 }
 ```
 
-The [examples](examples) cover more models, sparse input, and regularization
-paths. Run one from a checkout with:
+Use `problem.with_solver(&solver)` to select an explicit solver for either
+operation. The [examples](examples) cover more models, sparse input, and
+regularization paths. Run one from a checkout with the following command.
 
 ```console
 cargo run --locked --example regularization_path --features faer

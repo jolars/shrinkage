@@ -9,7 +9,7 @@
 
 use shrinkage::lazymatrix::{ColumnStats, RawColumns};
 use shrinkage::{
-    Binomial, Centering, ElasticNet, Irls, Normalization, PathOptions, Problem, Scaling,
+    Binomial, Centering, ElasticNet, Irls, Normalization, PathOptions, PenalizedProblem, Scaling,
     Termination,
 };
 
@@ -68,11 +68,11 @@ where
         ] {
             let datafit = datafit(intercept);
             let penalty = ElasticNet::new(0.03, 0.1);
-            let first = Problem::new(a, datafit, penalty)
+            let first = PenalizedProblem::new(a, datafit, penalty)
                 .normalize(normalization)
                 .fit_with(&solver)
                 .unwrap();
-            let second = Problem::new(b, datafit, penalty)
+            let second = PenalizedProblem::new(b, datafit, penalty)
                 .normalize(normalization)
                 .fit_with(&solver)
                 .unwrap();
@@ -97,10 +97,10 @@ where
         let datafit = datafit(intercept);
         let penalty = ElasticNet::from_alpha(0.0, 0.5);
         let options = PathOptions::new().nlambda(4).lambda_min_ratio(0.05);
-        let first = Problem::new(a, datafit, penalty)
+        let first = PenalizedProblem::new(a, datafit, penalty)
             .fit_regularization_path_with(&solver, &options)
             .unwrap();
-        let second = Problem::new(b, datafit, penalty)
+        let second = PenalizedProblem::new(b, datafit, penalty)
             .fit_regularization_path_with(&solver, &options)
             .unwrap();
         for (a, b) in first.fits().iter().zip(second.fits()) {

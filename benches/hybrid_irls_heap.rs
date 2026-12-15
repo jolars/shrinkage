@@ -2,8 +2,8 @@
 
 use faer::Col;
 use shrinkage::{
-    Binomial, ChainFusedLasso, ClusteredLasso, HybridCoordinateDescent, Normalization, Problem,
-    Slope, Termination,
+    Binomial, ChainFusedLasso, ClusteredLasso, HybridCoordinateDescent, Normalization,
+    PenalizedProblem, Slope, Termination,
 };
 
 #[path = "common/hybrid_irls.rs"]
@@ -19,7 +19,7 @@ fn main() {
         macro_rules! profile {
             ($name:literal, $penalty:expr) => {{
                 let penalty = $penalty;
-                let problem = Problem::new(&x, Binomial::new(&y), penalty.clone())
+                let problem = PenalizedProblem::new(&x, Binomial::new(&y), penalty.clone())
                     .normalize(Normalization::None);
                 let profiler = dhat::Profiler::builder().testing().build();
                 let fit = problem

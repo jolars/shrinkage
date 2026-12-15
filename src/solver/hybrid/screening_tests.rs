@@ -1,5 +1,6 @@
 use super::tests::matrix::Matrix;
 use super::*;
+use crate::PenalizedProblem;
 use crate::{Binomial, Datafit, Normalization, Penalty};
 
 fn fixture() -> Matrix {
@@ -16,7 +17,8 @@ fn fixture() -> Matrix {
 fn compare_gaussian<P: ReducedCoordinatePenalty + Clone>(penalty: P) {
     let x = fixture();
     let y = [-3.0, 3.0, -3.0, 3.0, -3.0, 3.0];
-    let problem = Problem::new(&x, Gaussian::new(&y), penalty).normalize(Normalization::None);
+    let problem =
+        PenalizedProblem::new(&x, Gaussian::new(&y), penalty).normalize(Normalization::None);
     let options = HybridCoordinateDescent::<Vec<f64>>::new()
         .tolerance(1e-10)
         .check_every(1);
@@ -24,9 +26,17 @@ fn compare_gaussian<P: ReducedCoordinatePenalty + Clone>(penalty: P) {
         coefficients: &[2.5, 0.0, 0.0, 0.0],
         intercept: 0.0,
     };
-    let fit = solve_observed(&problem, &options, Some(initial), &mut NoObserver).unwrap();
+    let fit = solve_observed(
+        &problem,
+        problem.penalty(),
+        &options,
+        Some(initial),
+        &mut NoObserver,
+    )
+    .unwrap();
     let reference = solve_observed(
         &problem,
+        problem.penalty(),
         &options.screening(false),
         Some(initial),
         &mut NoObserver,
@@ -71,7 +81,8 @@ fn gaussian_screening_retains_complete_penalties_and_full_diagnostics() {
 fn compare_binomial<P: ReducedCoordinatePenalty + Clone>(penalty: P) {
     let x = fixture();
     let y = [0.1, 0.9, 0.1, 0.9, 0.1, 0.9];
-    let problem = Problem::new(&x, Binomial::new(&y), penalty).normalize(Normalization::None);
+    let problem =
+        PenalizedProblem::new(&x, Binomial::new(&y), penalty).normalize(Normalization::None);
     let options = HybridCoordinateDescent::<Vec<f64>>::new()
         .tolerance(1e-9)
         .check_every(1);
@@ -103,7 +114,8 @@ fn binomial_gap_stopping_checks_the_full_accepted_outer_iterate() {
     let y = [0.0, 1.0, 0.0, 1.0, 0.0, 0.0];
     let datafit = Binomial::new(&y);
     let penalty = ClusteredLasso::new(0.03, 0.001);
-    let problem = Problem::new(&x, datafit, penalty.clone()).normalize(Normalization::None);
+    let problem =
+        PenalizedProblem::new(&x, datafit, penalty.clone()).normalize(Normalization::None);
     let mean: f64 = 1.0 / 3.0;
     let null_loss = -mean * mean.ln() - (1.0 - mean) * (1.0 - mean).ln();
     let relative = 1e-7;
@@ -145,7 +157,7 @@ fn binomial_gap_stopping_checks_the_full_accepted_outer_iterate() {
 #[test]
 fn binomial_gap_stopping_retains_stationary_fits_with_loose_certificates() {
     let x = Matrix::from_rows(&[&[0.0, 0.0], &[0.0, 0.0]]);
-    let problem = Problem::new(
+    let problem = PenalizedProblem::new(
         &x,
         Binomial::new(&[0.0, 1.0]),
         ClusteredLasso::new(0.0, 0.1),
@@ -165,7 +177,7 @@ fn binomial_gap_stopping_retains_stationary_fits_with_loose_certificates() {
 #[test]
 fn binomial_boundary_responses_have_zero_null_loss_with_an_intercept() {
     let x = Matrix::from_rows(&[&[0.0], &[0.0], &[0.0]]);
-    let problem = Problem::new(&x, Binomial::new(&[1.0; 3]), Slope::new(vec![0.1]));
+    let problem = PenalizedProblem::new(&x, Binomial::new(&[1.0; 3]), Slope::new(vec![0.1]));
     let solver = HybridCoordinateDescent::<Vec<f64>>::new().max_outer_iterations(3);
     for (absolute, termination) in [
         (0.0, Termination::IterationLimit),
@@ -192,7 +204,7 @@ fn full_hybrid_check_uses_narrow_working_set_for_predictor_and_scores_every_feat
     let y = [1.0, 7.0];
     let datafit = Gaussian::new(&y);
     let problem =
-        Problem::new(&x, datafit, Slope::new(vec![0.1; 8])).normalize(Normalization::None);
+        PenalizedProblem::new(&x, datafit, Slope::new(vec![0.1; 8])).normalize(Normalization::None);
     let mut design = NativeDesign::<_, Vec<f64>>::new_screenable(problem.prepare(true).unwrap());
     let mut work = Workspace::<Slope>::new(y.len(), 8);
     work.coefficients[0] = 2.0;
@@ -242,7 +254,7 @@ fn screened_hybrid_products_and_aggregates_skip_matrix_entries() {
     let y = [-3.0, 3.0, -3.0, 3.0, -3.0, 3.0];
     let penalty = ClusteredLasso::new(0.3, 0.01);
     let datafit = Gaussian::new(&y).fit_intercept(false);
-    let problem = Problem::new(&x, datafit, penalty).normalize(Normalization::None);
+    let problem = PenalizedProblem::new(&x, datafit, penalty).normalize(Normalization::None);
     let mut design = NativeDesign::<_, Vec<f64>>::new_screenable(problem.prepare(false).unwrap());
     let mut work = Workspace::<ClusteredLasso>::new(y.len(), 4);
     let (objective, _) = work

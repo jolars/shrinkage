@@ -1,6 +1,6 @@
 //! Gaussian lasso convenience configuration.
 
-use crate::{CoordinateDescent, Gaussian, L1, Normalization, Problem, WorkingSetPolicy};
+use crate::{CoordinateDescent, Gaussian, L1, Normalization, PenalizedProblem, WorkingSetPolicy};
 pub use crate::{
     error::FitError as LassoError,
     fit::{LassoFit, Preprocessing, Termination},
@@ -449,8 +449,12 @@ impl Lasso {
         solver
     }
 
-    fn problem<'a, M: ?Sized>(&self, x: &'a M, y: &'a [f64]) -> Problem<&'a M, Gaussian<'a>, L1> {
-        let mut problem = Problem::new(
+    fn problem<'a, M: ?Sized>(
+        &self,
+        x: &'a M,
+        y: &'a [f64],
+    ) -> PenalizedProblem<&'a M, Gaussian<'a>, L1> {
+        let mut problem = PenalizedProblem::new(
             x,
             Gaussian::new(y).fit_intercept(self.fit_intercept),
             L1::new(self.lambda),

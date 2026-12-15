@@ -13,9 +13,9 @@ mod matrix;
 use shrinkage::lazymatrix::{ColumnStats, MatTransposeVecInto, MatVecInto, RawColumns};
 use shrinkage::{
     AxisPenalty, Centering, CoefficientLayout, DisjointGroups, ElasticNet, Gaussian, GroupLasso,
-    MatrixDesign, MultivariateGaussian, Normalization, PenaltyAxis, Problem, ProximalGradient,
-    ProximalVector, RuntimeMultivariateProblem, RuntimeProblem, Scaling, Termination,
-    UncoveredPolicy,
+    MatrixDesign, MultivariateGaussian, Normalization, PenalizedProblem, PenaltyAxis,
+    ProximalGradient, ProximalVector, RuntimeMultivariateProblem, RuntimeProblem, Scaling,
+    Termination, UncoveredPolicy,
 };
 use shrinkage::{ErasedPathPenalty, PathOptions, RuntimePathProblem};
 
@@ -122,7 +122,7 @@ where
             for (l1, l2) in [(0.1, 0.0), (0.0, 0.3), (0.1, 0.3)] {
                 let datafit = Gaussian::new(&Y).fit_intercept(intercept);
                 let penalty = ElasticNet::new(l1, l2);
-                let actual = Problem::new(design, datafit, penalty)
+                let actual = PenalizedProblem::new(design, datafit, penalty)
                     .normalize(normalization)
                     .fit_with(
                         &ProximalGradient::<V>::new()
@@ -134,7 +134,7 @@ where
                     .tolerance(1e-9)
                     .max_iterations(200_000)
                     .solve_path(
-                        &Problem::new(design, datafit, penalty).normalize(normalization),
+                        &PenalizedProblem::new(design, datafit, penalty).normalize(normalization),
                         &[ElasticNet::new(l1 + 0.1, l2 + 0.1), penalty],
                     )
                     .unwrap();
@@ -214,7 +214,7 @@ where
                         | Normalization::Center
                         | Normalization::Standardize
                 ) {
-                    let expected = Problem::new(&reference, datafit, penalty)
+                    let expected = PenalizedProblem::new(&reference, datafit, penalty)
                         .normalize(normalization)
                         .fit_with(
                             &ProximalGradient::<Vec<f64>>::new()
@@ -254,7 +254,7 @@ where
     let penalty = ChainFusedLasso::new(0.03, 0.07).with_weights(vec![0.0, 2.0]);
     for free_intercept in [false, true] {
         let datafit = Gaussian::new(&Y).fit_intercept(free_intercept);
-        let fit = Problem::new(design, datafit, penalty.clone())
+        let fit = PenalizedProblem::new(design, datafit, penalty.clone())
             .normalize(Normalization::None)
             .fit_with(
                 &ProximalGradient::<V>::new()
@@ -262,7 +262,7 @@ where
                     .max_iterations(200_000),
             )
             .unwrap();
-        let expected = Problem::new(&reference, datafit, penalty.clone())
+        let expected = PenalizedProblem::new(&reference, datafit, penalty.clone())
             .normalize(Normalization::None)
             .fit_with(
                 &ProximalGradient::<Vec<f64>>::new()
@@ -317,7 +317,7 @@ where
                 .unwrap();
                 let penalty = GroupLasso::new(0.1, groups);
                 let datafit = Gaussian::new(&Y).fit_intercept(intercept);
-                let actual = Problem::new(design, datafit, penalty.clone())
+                let actual = PenalizedProblem::new(design, datafit, penalty.clone())
                     .normalize(normalization)
                     .fit_with(&ProximalGradient::<V>::new().tolerance(1e-9))
                     .unwrap();
@@ -329,7 +329,7 @@ where
                 .normalize(normalization)
                 .fit_with(&ProximalGradient::new().tolerance(1e-9))
                 .unwrap();
-                let expected = Problem::new(&reference, datafit, penalty)
+                let expected = PenalizedProblem::new(&reference, datafit, penalty)
                     .normalize(normalization)
                     .fit_with(&ProximalGradient::<Vec<f64>>::new().tolerance(1e-9))
                     .unwrap();
@@ -366,7 +366,7 @@ where
     for intercept in [false, true] {
         for normalization in [Normalization::None, Normalization::Standardize] {
             let datafit = Gaussian::new(&Y).fit_intercept(intercept);
-            let typed = Problem::new(design, datafit, penalty)
+            let typed = PenalizedProblem::new(design, datafit, penalty)
                 .normalize(normalization)
                 .fit_regularization_path_with(
                     &ProximalGradient::<V>::new().tolerance(1e-9),
@@ -381,7 +381,7 @@ where
             .normalize(normalization)
             .fit_regularization_path_with(&ProximalGradient::new().tolerance(1e-9), &options)
             .unwrap();
-            let expected = Problem::new(&reference, datafit, penalty)
+            let expected = PenalizedProblem::new(&reference, datafit, penalty)
                 .normalize(normalization)
                 .fit_regularization_path_with(&ProximalGradient::new().tolerance(1e-9), &options)
                 .unwrap();
@@ -425,23 +425,27 @@ where
             ] {
                 let datafit = MultivariateGaussian::new(&y, 5, 2).fit_intercept(intercept);
                 let penalty = ElasticNet::new(0.1, 0.3);
-                let actual = Problem::new(design, datafit, AxisPenalty::new(layout, axis, penalty))
-                    .normalize(normalization)
-                    .fit_with(
-                        &ProximalGradient::<V>::new()
-                            .tolerance(1e-9)
-                            .max_iterations(200_000),
-                    )
-                    .unwrap();
-                let expected =
-                    Problem::new(&reference, datafit, AxisPenalty::new(layout, axis, penalty))
+                let actual =
+                    PenalizedProblem::new(design, datafit, AxisPenalty::new(layout, axis, penalty))
                         .normalize(normalization)
                         .fit_with(
-                            &ProximalGradient::<Vec<f64>>::new()
+                            &ProximalGradient::<V>::new()
                                 .tolerance(1e-9)
                                 .max_iterations(200_000),
                         )
                         .unwrap();
+                let expected = PenalizedProblem::new(
+                    &reference,
+                    datafit,
+                    AxisPenalty::new(layout, axis, penalty),
+                )
+                .normalize(normalization)
+                .fit_with(
+                    &ProximalGradient::<Vec<f64>>::new()
+                        .tolerance(1e-9)
+                        .max_iterations(200_000),
+                )
+                .unwrap();
                 let runtime = RuntimeMultivariateProblem::new(
                     Box::new(MatrixDesign::<_, V>::new(design)),
                     datafit,

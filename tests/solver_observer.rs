@@ -5,13 +5,14 @@
 use nalgebra::{DMatrix, DVector};
 use shrinkage::{
     Binomial, ChainFusedLasso, ClusteredLasso, CoordinateDescent, Datafit, ElasticNet, Gaussian,
-    HybridCoordinateDescent, Irls, L1, Normalization, Penalty, Problem, ProximalGradient, Ridge,
-    Slope, SolverStep, StepKind,
+    HybridCoordinateDescent, Irls, L1, Normalization, PenalizedProblem, Penalty, ProximalGradient,
+    Ridge, Slope, SolverStep, StepKind,
 };
 
 macro_rules! check_trace {
     ($matrix:expr, $datafit:expr, $penalty:expr, $solver:expr) => {{
-        let problem = Problem::new(&$matrix, $datafit, $penalty).normalize(Normalization::None);
+        let problem =
+            PenalizedProblem::new(&$matrix, $datafit, $penalty).normalize(Normalization::None);
         let solver = $solver;
         let expected = problem.fit_with(&solver).unwrap();
         let mut steps = Vec::new();
@@ -157,7 +158,7 @@ fn initially_optimal_and_iteration_limited_fits_have_final_events() {
 fn observations_use_optimization_scale_and_include_intercept_updates() {
     let x = DMatrix::from_row_slice(4, 2, &[2., 5., 4., 7., 6., 4., 8., 8.]);
     let y = [3., 7., 11., 15.];
-    let problem = Problem::new(&x, Gaussian::new(&y), L1::new(0.1));
+    let problem = PenalizedProblem::new(&x, Gaussian::new(&y), L1::new(0.1));
     let mut final_state = None;
     let mut intercept_updates = 0;
     let fit = problem
@@ -186,7 +187,7 @@ fn observations_use_optimization_scale_and_include_intercept_updates() {
 
 macro_rules! check_initial {
     ($matrix:expr, $datafit:expr, $penalty:expr, $solver:expr, $normalization:expr) => {{
-        let problem = Problem::new(&$matrix, $datafit, $penalty).normalize($normalization);
+        let problem = PenalizedProblem::new(&$matrix, $datafit, $penalty).normalize($normalization);
         let solver = $solver;
         let expected = problem.fit_with(&solver).unwrap();
         let initial = shrinkage::InitialPoint {
@@ -289,7 +290,7 @@ fn explicit_initial_points_reach_the_same_optimum_in_every_kernel() {
 fn explicit_nonzero_intercepts_are_rejected_when_disabled() {
     let x = DMatrix::identity(2, 2);
     let y = [1., -1.];
-    let problem = Problem::new(&x, Gaussian::new(&y).fit_intercept(false), L1::new(0.1))
+    let problem = PenalizedProblem::new(&x, Gaussian::new(&y).fit_intercept(false), L1::new(0.1))
         .normalize(Normalization::None);
     let error = problem
         .fit_from_with_observer(
@@ -341,7 +342,8 @@ impl shrinkage::SolverObserver for InnerTrace {
 
 macro_rules! check_inner_trace {
     ($matrix:expr, $datafit:expr, $penalty:expr, $solver:expr, $kind:pat) => {{
-        let problem = Problem::new(&$matrix, $datafit, $penalty).normalize(Normalization::None);
+        let problem =
+            PenalizedProblem::new(&$matrix, $datafit, $penalty).normalize(Normalization::None);
         let solver = $solver;
         let expected = problem.fit_with(&solver).unwrap();
         let mut trace = InnerTrace::default();

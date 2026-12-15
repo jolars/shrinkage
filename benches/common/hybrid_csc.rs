@@ -4,8 +4,8 @@ use faer::sparse::{SparseColMat, Triplet};
 use faer::{Col, Mat};
 use shrinkage::lazymatrix::MatrixErrorType;
 use shrinkage::{
-    FitError, Gaussian, HybridCoordinateDescent, HybridFit, Normalization, Problem,
-    ProximalPenalty, Solver, Termination,
+    FitError, Gaussian, HybridCoordinateDescent, HybridFit, Normalization, PenalizedProblem,
+    Problem, ProximalPenalty, Solver, Termination,
 };
 
 const TOLERANCE: f64 = 1e-8;
@@ -54,9 +54,9 @@ impl Design {
         M: MatrixErrorType,
         M::Error: Debug,
         HybridCoordinateDescent<Col<f64>>:
-            Solver<Problem<&'a M, Gaussian<'a>, P>, Fit = HybridFit, Error = FitError<M::Error>>,
+            Solver<Problem<&'a M, Gaussian<'a>>, P, Fit = HybridFit, Error = FitError<M::Error>>,
     {
-        Problem::new(x, Gaussian::new(&self.y), penalty)
+        PenalizedProblem::new(x, Gaussian::new(&self.y), penalty)
             .normalize(Normalization::Standardize)
             .fit_with(
                 &HybridCoordinateDescent::<Col<f64>>::new()

@@ -14,7 +14,7 @@ model's name.
   | [Clustered lasso](clustered-lasso.md)      | Gaussian or binomial with ClusteredLasso  | Response mean or logit            |
   | [Chain fused lasso](chain-fused-lasso.md)  | Gaussian or binomial with ChainFusedLasso | Response mean or logit            |
 
-Use `Problem::new(&x, datafit, penalty).fit_with(&solver)` for typed
+Use `Problem::new(&x, datafit).with_solver(&solver).fit(&penalty)` for typed
 composition. The type system checks supported combinations. Runtime problems
 permit dynamic selection with explicit capability checks; see the [solver
 compatibility table](../reference/solvers/index.md).

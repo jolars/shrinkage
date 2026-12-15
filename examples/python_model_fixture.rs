@@ -9,7 +9,7 @@ use faer::{Col, Mat, MatRef};
 use serde_json::{Value, json};
 use shrinkage::{
     Binomial, ChainFusedLasso, ClusteredLasso, Gaussian, GraphFusedLasso, GroupLinf,
-    HybridCoordinateDescent, HybridStep, HypergraphTotalVariation, Normalization, Problem,
+    HybridCoordinateDescent, HybridStep, HypergraphTotalVariation, Normalization, PenalizedProblem,
     ProximalGradient, Slope, WorkingSetPolicy,
 };
 
@@ -241,7 +241,7 @@ impl Case {
             .screening(self.screening);
         macro_rules! solve {
             ($datafit:expr, $penalty:expr) => {{
-                let problem = Problem::new(x, $datafit, $penalty).normalize(normalization);
+                let problem = PenalizedProblem::new(x, $datafit, $penalty).normalize(normalization);
                 if self.solver == "hybrid" {
                     hybrid_snapshot(&problem.fit_with(&hybrid)?, predict_x)?
                 } else {

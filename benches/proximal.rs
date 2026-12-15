@@ -6,8 +6,8 @@ use criterion::{Criterion, criterion_group, criterion_main};
 use faer::Col;
 use shrinkage::{
     AxisPenalty, CoefficientLayout, DisjointGroups, ElasticNet, Gaussian, GroupLasso, L1,
-    MatrixDesign, MultivariateGaussian, PenaltyAxis, Problem, ProximalGradient, ProximalPenalty,
-    Ridge, RuntimeProblem, Termination, UncoveredPolicy,
+    MatrixDesign, MultivariateGaussian, PenalizedProblem, PenaltyAxis, ProximalGradient,
+    ProximalPenalty, Ridge, RuntimeProblem, Termination, UncoveredPolicy,
 };
 
 #[path = "common/fixture.rs"]
@@ -20,8 +20,8 @@ fn benchmark_penalty<P: ProximalPenalty + Clone + 'static>(
 ) {
     let (dense, sparse, y) = fixture::dataset(1_024, 64);
     let solver = ProximalGradient::<Col<f64>>::new();
-    let dense_problem = Problem::new(&dense, Gaussian::new(&y), penalty.clone());
-    let sparse_problem = Problem::new(&sparse, Gaussian::new(&y), penalty.clone());
+    let dense_problem = PenalizedProblem::new(&dense, Gaussian::new(&y), penalty.clone());
+    let sparse_problem = PenalizedProblem::new(&sparse, Gaussian::new(&y), penalty.clone());
     let runtime_solver = ProximalGradient::new();
     let runtime_dense = RuntimeProblem::new(
         Box::new(MatrixDesign::<_, Col<f64>>::new(&dense)),
@@ -111,12 +111,12 @@ fn benchmark_multivariate(c: &mut Criterion) {
         (PenaltyAxis::Features, "features"),
         (PenaltyAxis::Responses, "responses"),
     ] {
-        let dense_problem = Problem::new(
+        let dense_problem = PenalizedProblem::new(
             &dense,
             datafit,
             AxisPenalty::new(layout, axis, ElasticNet::new(0.03, 0.1)),
         );
-        let sparse_problem = Problem::new(
+        let sparse_problem = PenalizedProblem::new(
             &sparse,
             datafit,
             AxisPenalty::new(layout, axis, ElasticNet::new(0.03, 0.1)),

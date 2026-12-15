@@ -3,7 +3,7 @@
 use super::*;
 use crate::{Binomial, Datafit, DiagonalHessianDatafit, DifferentiableDatafit};
 
-impl<M, V, P> Solver<Problem<&M, Binomial<'_>, P>> for HybridCoordinateDescent<V>
+impl<M, V, P> Solver<Problem<&M, Binomial<'_>>, P> for HybridCoordinateDescent<V>
 where
     M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<V> + MatTransposeVecInto<V> + ?Sized,
     V: ProximalVector,
@@ -12,7 +12,11 @@ where
     type Fit = HybridFit;
     type Error = FitError<M::Error>;
 
-    fn solve(&self, problem: &Problem<&M, Binomial<'_>, P>) -> Result<HybridFit, Self::Error> {
+    fn solve(
+        &self,
+        problem: &Problem<&M, Binomial<'_>>,
+        penalty: &P,
+    ) -> Result<HybridFit, Self::Error> {
         let threshold = self.validate(problem.datafit())?;
         if self.max_outer_iterations == 0 || self.max_inner_iterations == 0 {
             return Err(invalid(
@@ -31,25 +35,17 @@ where
         datafit
             .value(&inner.residual)
             .map_err(|e| FitError::from_component(e, 0))?;
-        problem
-            .penalty()
+        penalty
             .validate_input(&inner.coefficients)
             .map_err(|e| FitError::from_component(e, 0))?;
         let prepared = problem.prepare(datafit.fits_intercept())?;
         let mut design = NativeDesign::<_, V>::new_screenable(prepared);
-        let solution = iterate(
-            &mut design,
-            datafit,
-            problem.penalty(),
-            self,
-            threshold,
-            &mut inner,
-        )?;
+        let solution = iterate(&mut design, datafit, penalty, self, threshold, &mut inner)?;
         HybridFit::from_solution(solution, design.into_preprocessing())
     }
 }
 
-impl<M, V, P> ObservedSolver<Problem<&M, Binomial<'_>, P>> for HybridCoordinateDescent<V>
+impl<M, V, P> ObservedSolver<Problem<&M, Binomial<'_>>, P> for HybridCoordinateDescent<V>
 where
     M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<V> + MatTransposeVecInto<V> + ?Sized,
     V: ProximalVector,
@@ -57,7 +53,8 @@ where
 {
     fn solve_from_with_observer<O: SolverObserver + ?Sized>(
         &self,
-        problem: &Problem<&M, Binomial<'_>, P>,
+        problem: &Problem<&M, Binomial<'_>>,
+        penalty: &P,
         initial: Option<crate::InitialPoint<'_>>,
         observer: &mut O,
     ) -> Result<HybridFit, Self::Error> {
@@ -79,8 +76,7 @@ where
         datafit
             .value(&inner.residual)
             .map_err(|e| FitError::from_component(e, 0))?;
-        problem
-            .penalty()
+        penalty
             .validate_input(&inner.coefficients)
             .map_err(|e| FitError::from_component(e, 0))?;
         let prepared = problem.prepare(datafit.fits_intercept())?;
@@ -95,7 +91,7 @@ where
         let solution = iterate_observed(
             &mut design,
             datafit,
-            problem.penalty(),
+            penalty,
             self,
             threshold,
             &mut inner,

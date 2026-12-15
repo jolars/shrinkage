@@ -1,20 +1,29 @@
 //! Composition and validated preparation of training problems.
 
+mod default_solver;
+mod penalized;
 pub mod runtime;
+pub use default_solver::{DefaultPathSolver, DefaultSolverFor};
+pub use penalized::PenalizedProblem;
 pub use runtime::{
-    MatrixDesign, RuntimeDesign, RuntimeMultivariateProblem, RuntimePathProblem, RuntimeProblem,
+    MatrixDesign, RuntimeDesign, RuntimeMultivariateProblem, RuntimePathPenalty,
+    RuntimePathProblem, RuntimeProblem,
 };
 
 use crate::error::{finite, invalid};
 use crate::solver::{ObservedSolver, Solver, SolverObserver, coordinate};
-use crate::{LassoError, LassoFit, Normalization, Preprocessing};
+use crate::{
+    LassoError, LassoFit, Normalization, PathFit, PathPenalty, PathRequest, PenaltyMaximum,
+    Preprocessing, RegularizationPathSolver,
+};
 pub use crate::{datafit::Gaussian, penalty::L1, solver::CoordinateDescent};
 use lazymatrix::{
     ColumnNormalizationFitError, ColumnNormalizationOverrides, ColumnStats, LazyMatrix, RawColumn,
     RawColumns,
 };
 
-/// A typed design, datafit, and penalty with training normalization settings.
+/// A typed design and datafit with training normalization settings.
+/// Supply the penalty or path request when fitting.
 ///
 /// [`CoordinateDescent`] supports a borrowed [`RawColumns`] design with
 /// [`Gaussian`] and [`L1`], returning [`LassoFit`]. [`crate::ProximalGradient`]
@@ -39,30 +48,29 @@ use lazymatrix::{
 ///
 /// let x = Mat::from_fn(3, 1, |i, _| i as f64);
 /// let y = [1.0, 3.0, 5.0];
-/// let fit = Problem::new(&x, Gaussian::new(&y), L1::new(0.1))
-///     .normalize(Normalization::Standardize)
-///     .fit_with(&CoordinateDescent::new())?;
+/// let problem = Problem::new(&x, Gaussian::new(&y)).normalize(Normalization::Standardize);
+/// let fit = problem.fit(&L1::new(0.1))?;
+/// let tighter = problem.with_solver(&CoordinateDescent::new().tolerance(1e-8))
+///     .fit(&L1::new(0.1))?;
 /// let predictions = fit.predict(&x)?;
 /// # }
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Debug)]
-pub struct Problem<X, D, P> {
+pub struct Problem<X, D> {
     design: X,
     datafit: D,
-    penalty: P,
     normalization: Normalization,
     supplied_centers: Option<Vec<f64>>,
     supplied_scales: Option<Vec<f64>>,
 }
 
-impl<X, D, P> Problem<X, D, P> {
-    /// Compose a design, datafit, and penalty.
-    pub fn new(design: X, datafit: D, penalty: P) -> Self {
+impl<X, D> Problem<X, D> {
+    /// Compose a design and predictor datafit.
+    pub fn new(design: X, datafit: D) -> Self {
         Self {
             design,
             datafit,
-            penalty,
             normalization: Normalization::Auto,
             supplied_centers: None,
             supplied_scales: None,
@@ -79,11 +87,6 @@ impl<X, D, P> Problem<X, D, P> {
         &self.datafit
     }
 
-    /// Borrow the complete penalty.
-    pub fn penalty(&self) -> &P {
-        &self.penalty
-    }
-
     /// Selected training normalization policy.
     pub fn normalization(&self) -> Normalization {
         self.normalization
@@ -97,80 +100,6 @@ impl<X, D, P> Problem<X, D, P> {
     /// Explicit training scales, if supplied.
     pub fn scales(&self) -> Option<&[f64]> {
         self.supplied_scales.as_deref()
-    }
-
-    /// Fit with a solver that supports this composition.
-    ///
-    /// # Errors
-    /// Forwards validation and numerical failures from the selected solver.
-    pub fn fit_with<S: Solver<Self>>(&self, solver: &S) -> Result<S::Fit, S::Error> {
-        solver.solve(self)
-    }
-
-    /// Fit a supported typed problem while observing accepted optimization states.
-    ///
-    /// Observations use optimization-scale parameters, before back-transformation.
-    ///
-    /// # Errors
-    /// Returns the same validation, numerical, and backend errors as fitting.
-    pub fn fit_with_observer<S: ObservedSolver<Self>, O: SolverObserver + ?Sized>(
-        &self,
-        solver: &S,
-        observer: &mut O,
-    ) -> Result<S::Fit, S::Error> {
-        solver.solve_with_observer(self, observer)
-    }
-
-    /// Fit from an explicit optimization-scale point while observing updates.
-    ///
-    /// # Errors
-    /// Forwards fitting errors and rejects invalid initial parameters.
-    pub fn fit_from_with_observer<S: ObservedSolver<Self>, O: SolverObserver + ?Sized>(
-        &self,
-        solver: &S,
-        initial: crate::InitialPoint<'_>,
-        observer: &mut O,
-    ) -> Result<S::Fit, S::Error> {
-        solver.solve_from_with_observer(self, Some(initial), observer)
-    }
-
-    /// Fit an owned explicit penalty sequence in caller order.
-    ///
-    /// # Errors
-    /// Forwards fitting errors without a partial path. Iteration-limit fits
-    /// remain available and initialize the next point.
-    pub fn fit_path_with<S, Q>(
-        &self,
-        solver: &S,
-        penalties: Vec<Q>,
-    ) -> Result<crate::PathFit<S::Fit, Q>, S::Error>
-    where
-        S: crate::PathSolver<Self, Q>,
-    {
-        crate::PathSolver::solve_path(solver, self, penalties)
-    }
-
-    /// Generate and fit a regularization sequence with one data preparation.
-    ///
-    /// # Errors
-    /// Forwards invalid options, undefined null models, and fitting errors.
-    pub fn fit_regularization_path_with<S: crate::RegularizationPathSolver<Self>>(
-        &self,
-        solver: &S,
-        options: &crate::PathOptions,
-    ) -> Result<crate::PathFit<S::Fit, S::Penalty>, S::Error> {
-        solver.solve_regularization_path(self, options)
-    }
-
-    /// Calculate the zero-coefficient threshold on the optimization scale.
-    ///
-    /// # Errors
-    /// Forwards null-model, component, and backend validation failures.
-    pub fn maximum_penalty_with<S: crate::RegularizationPathSolver<Self>>(
-        &self,
-        solver: &S,
-    ) -> Result<crate::PenaltyMaximum, S::Error> {
-        solver.maximum_penalty(self)
     }
 
     /// Select lazy training-column normalization.
@@ -190,64 +119,180 @@ impl<X, D, P> Problem<X, D, P> {
         self.supplied_scales = Some(scales);
         self
     }
+
+    /// Bind an explicit solver for one or more fits.
+    pub fn with_solver<'a, S>(&'a self, solver: &'a S) -> ConfiguredProblem<'a, X, D, S> {
+        ConfiguredProblem {
+            problem: self,
+            solver,
+        }
+    }
+
+    /// Bind a penalty to the problem for APIs that take a complete objective.
+    pub fn with_penalty<P>(self, penalty: P) -> PenalizedProblem<X, D, P> {
+        PenalizedProblem {
+            problem: self,
+            penalty,
+        }
+    }
+
+    /// Fit one model using the default solver for the datafit and penalty.
+    ///
+    /// # Errors
+    /// Returns validation, numerical, or backend failures.
+    pub fn fit<P, S>(&self, penalty: &P) -> Result<S::Fit, S::Error>
+    where
+        D: DefaultSolverFor<P, Solver = S>,
+        S: Default + Solver<Self, P>,
+    {
+        self.with_solver(&S::default()).fit(penalty)
+    }
+
+    /// Fit explicit or automatic candidates using their default solver.
+    ///
+    /// # Errors
+    /// Returns validation, numerical, or backend failures without a partial path.
+    pub fn fit_path<R, S>(&self, request: R) -> Result<PathFit<R::Fit, R::Penalty>, R::Error>
+    where
+        R: DefaultPathSolver<Self, Solver = S> + PathRequest<Self, S>,
+        S: Default,
+    {
+        self.with_solver(&S::default()).fit_path(request)
+    }
+
+    /// Calculate the zero-coefficient threshold using the default solver.
+    ///
+    /// # Errors
+    /// Forwards null-model, component, and backend validation failures.
+    pub fn maximum_penalty<P, S>(&self, template: &P) -> Result<PenaltyMaximum, S::Error>
+    where
+        P: PathPenalty,
+        D: DefaultSolverFor<P::AtStrength, Solver = S>,
+        S: Default + RegularizationPathSolver<Self, P>,
+    {
+        self.with_solver(&S::default()).maximum_penalty(template)
+    }
 }
 
-impl<M> Solver<Problem<&M, Gaussian<'_>, L1>> for CoordinateDescent
+/// A problem with an explicitly selected solver.
+#[derive(Debug)]
+pub struct ConfiguredProblem<'a, X, D, S> {
+    pub(crate) problem: &'a Problem<X, D>,
+    pub(crate) solver: &'a S,
+}
+
+impl<X, D, S> ConfiguredProblem<'_, X, D, S> {
+    /// Fit one model with this solver.
+    ///
+    /// # Errors
+    /// Returns validation, numerical, or backend failures.
+    pub fn fit<P>(&self, penalty: &P) -> Result<S::Fit, S::Error>
+    where
+        S: Solver<Problem<X, D>, P>,
+    {
+        self.solver.solve(self.problem, penalty)
+    }
+
+    /// Fit one model while observing accepted optimization states.
+    ///
+    /// # Errors
+    /// Returns the same validation, numerical, and backend errors as fitting.
+    pub fn fit_observed<P, O>(&self, penalty: &P, observer: &mut O) -> Result<S::Fit, S::Error>
+    where
+        S: ObservedSolver<Problem<X, D>, P>,
+        O: SolverObserver + ?Sized,
+    {
+        self.solver
+            .solve_with_observer(self.problem, penalty, observer)
+    }
+
+    /// Fit from an explicit optimization-scale point while observing updates.
+    ///
+    /// # Errors
+    /// Forwards fitting errors and rejects invalid initial parameters.
+    pub fn fit_from_with_observer<P, O>(
+        &self,
+        penalty: &P,
+        initial: crate::InitialPoint<'_>,
+        observer: &mut O,
+    ) -> Result<S::Fit, S::Error>
+    where
+        S: ObservedSolver<Problem<X, D>, P>,
+        O: SolverObserver + ?Sized,
+    {
+        self.solver
+            .solve_from_with_observer(self.problem, penalty, Some(initial), observer)
+    }
+
+    /// Fit explicit or automatic candidates with this solver.
+    ///
+    /// # Errors
+    /// Returns validation, numerical, or backend failures without a partial path.
+    pub fn fit_path<R>(&self, request: R) -> Result<PathFit<R::Fit, R::Penalty>, R::Error>
+    where
+        R: PathRequest<Problem<X, D>, S>,
+    {
+        request.fit_path(self.problem, self.solver)
+    }
+
+    /// Calculate the zero-coefficient threshold on the optimization scale.
+    ///
+    /// # Errors
+    /// Forwards null-model, component, and backend validation failures.
+    pub fn maximum_penalty<P>(&self, template: &P) -> Result<PenaltyMaximum, S::Error>
+    where
+        S: RegularizationPathSolver<Problem<X, D>, P>,
+    {
+        self.solver.maximum_penalty(self.problem, template)
+    }
+}
+
+impl<M> Solver<Problem<&M, Gaussian<'_>>, L1> for CoordinateDescent
 where
     M: RawColumns<f64> + ColumnStats<f64> + ?Sized,
 {
     type Fit = LassoFit;
     type Error = LassoError<M::Error>;
 
-    fn solve(&self, problem: &Problem<&M, Gaussian<'_>, L1>) -> Result<Self::Fit, Self::Error> {
-        problem.fit_coordinate(self)
+    fn solve(
+        &self,
+        problem: &Problem<&M, Gaussian<'_>>,
+        penalty: &L1,
+    ) -> Result<Self::Fit, Self::Error> {
+        penalty.validate()?;
+        self.validate(self.criterion(*penalty))?;
+        let datafit = *problem.datafit();
+        datafit.validate(problem.design.nrows())?;
+        let prepared = problem.prepare(datafit.fit_intercept)?;
+        let solution = coordinate::solve(&prepared.matrix, datafit, *penalty, self)?;
+        LassoFit::from_solution(solution, prepared.into_preprocessing())
     }
 }
 
-impl<M> ObservedSolver<Problem<&M, Gaussian<'_>, L1>> for CoordinateDescent
+impl<M> ObservedSolver<Problem<&M, Gaussian<'_>>, L1> for CoordinateDescent
 where
     M: RawColumns<f64> + ColumnStats<f64> + ?Sized,
 {
     fn solve_from_with_observer<O: SolverObserver + ?Sized>(
         &self,
-        problem: &Problem<&M, Gaussian<'_>, L1>,
+        problem: &Problem<&M, Gaussian<'_>>,
+        penalty: &L1,
         initial: Option<crate::InitialPoint<'_>>,
         observer: &mut O,
     ) -> Result<Self::Fit, Self::Error> {
-        problem.fit_coordinate_observed(self, initial, observer)
-    }
-}
-
-impl<M> Problem<&M, Gaussian<'_>, L1>
-where
-    M: RawColumns<f64> + ColumnStats<f64> + ?Sized,
-{
-    fn fit_coordinate(&self, solver: &CoordinateDescent) -> Result<LassoFit, LassoError<M::Error>> {
-        self.penalty.validate()?;
-        solver.validate(solver.criterion(self.penalty))?;
-        self.datafit.validate(self.design.nrows())?;
-        let prepared = self.prepare(self.datafit.fit_intercept)?;
-        let solution = coordinate::solve(&prepared.matrix, self.datafit, self.penalty, solver)?;
-        LassoFit::from_solution(solution, prepared.into_preprocessing())
-    }
-    fn fit_coordinate_observed<O: SolverObserver + ?Sized>(
-        &self,
-        solver: &CoordinateDescent,
-        initial: Option<crate::InitialPoint<'_>>,
-        observer: &mut O,
-    ) -> Result<LassoFit, LassoError<M::Error>> {
-        self.penalty.validate()?;
-        solver.validate(solver.criterion(self.penalty))?;
-        self.datafit.validate(self.design.nrows())?;
-        let prepared = self.prepare(self.datafit.fit_intercept)?;
+        penalty.validate()?;
+        self.validate(self.criterion(*penalty))?;
+        let datafit = *problem.datafit();
+        datafit.validate(problem.design.nrows())?;
+        let prepared = problem.prepare(datafit.fit_intercept)?;
         if let Some(initial) = initial {
-            initial.validate(prepared.matrix.ncols(), self.datafit.fit_intercept)?;
+            initial.validate(prepared.matrix.ncols(), datafit.fit_intercept)?;
         }
         let solution = coordinate::solve_observed(
             &prepared.matrix,
-            self.datafit,
-            self.penalty,
-            solver,
+            datafit,
+            *penalty,
+            self,
             initial,
             observer,
         )?;
@@ -255,7 +300,7 @@ where
     }
 }
 
-impl<M, D, P> Problem<&M, D, P>
+impl<M, D> Problem<&M, D>
 where
     M: RawColumns<f64> + ColumnStats<f64> + ?Sized,
 {
@@ -272,7 +317,7 @@ where
     }
 }
 
-impl<M, D, P> Problem<&M, D, P>
+impl<M, D> Problem<&M, D>
 where
     M: lazymatrix::MatrixShape + ColumnStats<f64> + ?Sized,
 {
