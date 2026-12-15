@@ -10,6 +10,7 @@ for (tool in c(cargo, rustc)) {
   ) {
     stop("Shrinkage requires Cargo and rustc >= 1.84, found ", version)
   }
+  cat(version, sep = "\n")
 }
 windows <- .Platform$OS.type == "windows"
 template <- if (windows) "src/Makevars.win.in" else "src/Makevars.in"

@@ -1,12 +1,16 @@
+use std::num::NonZeroUsize;
+
 use extendr_api::Result;
 use extendr_api::prelude::*;
 use faer::Col;
-use shrinkage_core::lazymatrix::{MatTransposeVecInto, MatVecInto};
+use shrinkage_core::lazymatrix::{MatTransposeVecInto, MatVecInto, ParallelColumnStats};
+use shrinkage_core::parallel::Execution;
 use shrinkage_core::{
     Binomial, CoefficientLayout, CoordinateDescent, CrossValidation, CrossValidationDatafit,
     FitError, FoldAssignments, Gaussian, HybridCoordinateDescent, Irls, MultivariateGaussian,
-    Normalization, PathOptions, PathPenalty, PathSolver, Probit, Problem, ProximalGradient,
-    RegularizationPathSolver, RowSubset, SelectionRule, Solver, ValidationFit, ValidationMetric,
+    Normalization, PathOptions, PathPenalty, PathSolver, PenalizedProblem, Probit, Problem,
+    ProximalGradient, RegularizationPathSolver, RowSubset, SelectionRule, Solver, ValidationFit,
+    ValidationMetric,
 };
 
 use crate::penalty::{self, Proximal, string};
@@ -38,6 +42,7 @@ pub(crate) struct Request {
     normalization: Normalization,
     tolerance: Option<f64>,
     max_iterations: usize,
+    n_threads: NonZeroUsize,
 }
 
 fn cv_options(y: &[f64], cv: List, loss: Loss) -> Result<CrossValidation> {
@@ -171,14 +176,37 @@ impl Request {
             normalization,
             tolerance: field(options, "tolerance")?.as_real(),
             max_iterations: field(options, "max_iterations")?.try_into()?,
+            n_threads: NonZeroUsize::new(field(options, "n_threads")?.try_into()?)
+                .ok_or_else(|| error("n_threads must be positive"))?,
         })
     }
 
     pub(crate) fn fit<M>(&self, x: &M, y: &[f64]) -> Result<List>
     where
-        M: RowSubset + MatVecInto<Col<f64>> + MatTransposeVecInto<Col<f64>>,
+        M: RowSubset
+            + MatVecInto<Col<f64>>
+            + MatTransposeVecInto<Col<f64>>
+            + ParallelColumnStats<f64>
+            + Sync,
+        M::Subset:
+            MatVecInto<Col<f64>> + MatTransposeVecInto<Col<f64>> + ParallelColumnStats<f64> + Sync,
+        M::Error: std::fmt::Display + Send,
+    {
+        Execution::with_pool(
+            Some(self.n_threads),
+            x.nrows(),
+            x.ncols(),
+            self.cv.as_ref().map(|cv| cv.folds().nfolds()),
+            |execution| self.fit_with_execution(&execution.matrix(x), y, execution),
+        )
+        .map_err(error)?
+    }
+
+    fn fit_with_execution<M>(&self, x: &M, y: &[f64], execution: &Execution<'_>) -> Result<List>
+    where
+        M: RowSubset + MatVecInto<Col<f64>> + MatTransposeVecInto<Col<f64>> + Sync,
         M::Subset: MatVecInto<Col<f64>> + MatTransposeVecInto<Col<f64>>,
-        M::Error: std::fmt::Display,
+        M::Error: std::fmt::Display + Send,
     {
         let name = string(&self.penalties[0], "name")?;
         let mixed = self.penalties[1..]
@@ -236,8 +264,8 @@ impl Request {
         macro_rules! canonical {
             ($solver:expr, $points:expr) => {
                 match self.loss {
-                    Loss::Gaussian => self.solve(x, gaussian, $points, &$solver),
-                    Loss::Logit => self.solve(x, binomial, $points, &$solver),
+                    Loss::Gaussian => self.solve(x, gaussian, $points, &$solver, execution),
+                    Loss::Logit => self.solve(x, binomial, $points, &$solver, execution),
                     _ => Err(mismatch()),
                 }
             };
@@ -272,7 +300,7 @@ impl Request {
             "l1" => {
                 let points = self.points(penalty::l1)?;
                 if solver == "coordinate_descent" && self.loss == Loss::Gaussian {
-                    self.solve(x, gaussian, points, &coordinate())
+                    self.solve(x, gaussian, points, &coordinate(), execution)
                 } else {
                     coordinate_penalty!(points)
                 }
@@ -296,28 +324,32 @@ impl Request {
         datafit: D,
         points: Vec<P>,
         solver: &S,
+        execution: &Execution<'_>,
     ) -> Result<List>
     where
-        M: RowSubset,
-        M::Error: std::fmt::Display,
-        D: CrossValidationDatafit,
-        P: PathPenalty<AtStrength = P> + PenaltyRecord + Clone,
-        F: FitRecord + ValidationFit,
-        S: Solver<Problem<&'m M, D, P>, Fit = F, Error = FitError<M::Error>>
-            + PathSolver<Problem<&'m M, D, P>, P, Fit = F, Error = FitError<M::Error>>
+        M: RowSubset + Sync,
+        M::Error: std::fmt::Display + Send,
+        D: CrossValidationDatafit + Send + Sync,
+        P: PathPenalty<AtStrength = P> + PenaltyRecord + Clone + Send,
+        F: FitRecord + ValidationFit + Send,
+        S: Sync
+            + Solver<Problem<&'m M, D>, P, Fit = F, Error = FitError<M::Error>>
+            + PathSolver<Problem<&'m M, D>, P, Fit = F, Error = FitError<M::Error>>
             + RegularizationPathSolver<
-                Problem<&'m M, D, P>,
+                Problem<&'m M, D>,
+                P,
                 Fit = F,
                 Penalty = P,
                 Error = FitError<M::Error>,
             >,
         for<'a> S: PathSolver<
-                Problem<&'a M::Subset, D::WithResponse<'a>, ()>,
+                Problem<&'a M::Subset, D::WithResponse<'a>>,
                 P,
                 Fit = F,
                 Error = FitError<M::Error>,
             > + RegularizationPathSolver<
-                Problem<&'a M::Subset, D::WithResponse<'a>, P>,
+                Problem<&'a M::Subset, D::WithResponse<'a>>,
+                P,
                 Fit = F,
                 Penalty = P,
                 Error = FitError<M::Error>,
@@ -326,16 +358,24 @@ impl Request {
         let Some(cv) = &self.cv else {
             return self.solve_without_cv(x, datafit, points, solver);
         };
-        let problem = Problem::new(x, datafit, points[0].clone()).normalize(self.normalization);
-        let result = match self.operation {
-            Operation::Automatic(options) => {
-                problem.cross_validate_regularization_path_with(solver, &options, cv)
-            }
-            Operation::Single | Operation::Explicit => {
-                problem.cross_validate_path_with(solver, points, cv)
-            }
-        }
-        .map_err(error)?;
+        let problem =
+            PenalizedProblem::new(x, datafit, points[0].clone()).normalize(self.normalization);
+        let automatic = match self.operation {
+            Operation::Automatic(options) => Some(options),
+            _ => None,
+        };
+        let result = execution
+            .install(move || match (automatic, execution.is_parallel()) {
+                (Some(options), true) => {
+                    problem.cross_validate_regularization_path_parallel_with(solver, &options, cv)
+                }
+                (None, true) => problem.cross_validate_path_parallel_with(solver, points, cv),
+                (Some(options), false) => {
+                    problem.cross_validate_regularization_path_with(solver, &options, cv)
+                }
+                (None, false) => problem.cross_validate_path_with(solver, points, cv),
+            })
+            .map_err(error)?;
         Ok(cv_result(&result))
     }
 
@@ -349,14 +389,15 @@ impl Request {
     where
         P: PenaltyRecord + Clone,
         F: FitRecord,
-        S: Solver<Problem<&'m M, D, P>, Fit = F>
-            + PathSolver<Problem<&'m M, D, P>, P, Fit = F>
-            + RegularizationPathSolver<Problem<&'m M, D, P>, Fit = F, Penalty = P>,
-        <S as Solver<Problem<&'m M, D, P>>>::Error: std::fmt::Display,
-        <S as PathSolver<Problem<&'m M, D, P>, P>>::Error: std::fmt::Display,
-        <S as RegularizationPathSolver<Problem<&'m M, D, P>>>::Error: std::fmt::Display,
+        S: Solver<Problem<&'m M, D>, P, Fit = F>
+            + PathSolver<Problem<&'m M, D>, P, Fit = F>
+            + RegularizationPathSolver<Problem<&'m M, D>, P, Fit = F, Penalty = P>,
+        <S as Solver<Problem<&'m M, D>, P>>::Error: std::fmt::Display,
+        <S as PathSolver<Problem<&'m M, D>, P>>::Error: std::fmt::Display,
+        <S as RegularizationPathSolver<Problem<&'m M, D>, P>>::Error: std::fmt::Display,
     {
-        let problem = Problem::new(x, datafit, points[0].clone()).normalize(self.normalization);
+        let problem =
+            PenalizedProblem::new(x, datafit, points[0].clone()).normalize(self.normalization);
         match self.operation {
             Operation::Single => {
                 let fit = problem.fit_with(solver).map_err(error)?;

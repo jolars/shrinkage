@@ -78,12 +78,15 @@ impl PyLasso {
         let data = Inputs::from_python(x, y, copy)?;
         // All buffer exports have ended, and the closure reads only Rust-owned data.
         let fit = py.detach(|| {
-            with_matrix!(&data.design, |matrix| self
-                .model
-                .fit(matrix, &data.response))
+            data.design.with_execution(None, |execution| {
+                with_matrix!(&data.design, |matrix| self
+                    .model
+                    .fit(&execution.matrix(matrix), &data.response)
+                    .map_err(DetachedError::from))
+            })
         });
         fit.map(|fit| PyLassoFit { fit: Arc::new(fit) })
-            .map_err(fit_error)
+            .map_err(DetachedError::into_python)
     }
 
     #[pyo3(signature = (x, y, *, lambdas = None, options = None, copy = true))]
@@ -103,25 +106,28 @@ impl PyLasso {
             data.design.validate_dense_values()?;
         }
         py.detach(|| {
-            with_matrix!(&data.design, |matrix| {
-                let path = match &request {
-                    Request::Explicit(lambdas) => {
-                        self.model.fit_path(matrix, &data.response, lambdas)
+            data.design.with_execution(None, |execution| {
+                with_matrix!(&data.design, |matrix| {
+                    let matrix = &execution.matrix(matrix);
+                    let path = match &request {
+                        Request::Explicit(lambdas) => {
+                            self.model.fit_path(matrix, &data.response, lambdas)
+                        }
+                        Request::Automatic(options) => {
+                            self.model
+                                .fit_regularization_path(matrix, &data.response, options)
+                        }
                     }
-                    Request::Automatic(options) => {
-                        self.model
-                            .fit_regularization_path(matrix, &data.response, options)
-                    }
-                }
-                .map_err(DetachedError::from)?;
-                Ok(path::collect(
-                    path,
-                    Family::Gaussian,
-                    "coordinate_descent",
-                    matrix.ncols(),
-                    point,
-                    penalty,
-                ))
+                    .map_err(DetachedError::from)?;
+                    Ok(path::collect(
+                        path,
+                        Family::Gaussian,
+                        "coordinate_descent",
+                        matrix.ncols(),
+                        point,
+                        penalty,
+                    ))
+                })
             })
         })
         .map_err(DetachedError::into_python)
@@ -144,29 +150,52 @@ impl PyLasso {
         let data = Inputs::from_python(x, y, copy)?;
         py.detach(|| {
             let cv = cv.build(&data.response)?;
-            with_matrix!(&data.design, |matrix| {
-                let result = match &request {
-                    Request::Explicit(lambdas) => {
-                        self.model
-                            .cross_validate_path(matrix, &data.response, lambdas, &cv)
-                    }
-                    Request::Automatic(options) => self.model.cross_validate_regularization_path(
-                        matrix,
-                        &data.response,
-                        options,
-                        &cv,
-                    ),
-                }
-                .map_err(DetachedError::from)?;
-                Ok(cross_validation::collect(
-                    result,
-                    Family::Gaussian,
-                    "coordinate_descent",
-                    matrix.ncols(),
-                    point,
-                    penalty,
-                ))
-            })
+            data.design
+                .with_execution(Some(cv.folds().nfolds()), |execution| {
+                    execution.install(|| {
+                        with_matrix!(&data.design, |matrix| {
+                            let matrix = &execution.matrix(matrix);
+                            let result = match (&request, execution.is_parallel()) {
+                                (Request::Explicit(lambdas), true) => {
+                                    self.model.cross_validate_path_parallel(
+                                        matrix,
+                                        &data.response,
+                                        lambdas,
+                                        &cv,
+                                    )
+                                }
+                                (Request::Automatic(options), true) => {
+                                    self.model.cross_validate_regularization_path_parallel(
+                                        matrix,
+                                        &data.response,
+                                        options,
+                                        &cv,
+                                    )
+                                }
+                                (Request::Explicit(lambdas), false) => self
+                                    .model
+                                    .cross_validate_path(matrix, &data.response, lambdas, &cv),
+                                (Request::Automatic(options), false) => {
+                                    self.model.cross_validate_regularization_path(
+                                        matrix,
+                                        &data.response,
+                                        options,
+                                        &cv,
+                                    )
+                                }
+                            }
+                            .map_err(DetachedError::from)?;
+                            Ok(cross_validation::collect(
+                                result,
+                                Family::Gaussian,
+                                "coordinate_descent",
+                                matrix.ncols(),
+                                point,
+                                penalty,
+                            ))
+                        })
+                    })
+                })
         })
         .map_err(DetachedError::into_python)
     }

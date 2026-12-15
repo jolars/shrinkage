@@ -54,6 +54,26 @@ impl Design {
         Ok(())
     }
 
+    pub(crate) fn with_execution<T>(
+        &self,
+        folds: Option<usize>,
+        fit: impl FnOnce(&shrinkage::parallel::Execution<'_>) -> Result<T, crate::common::DetachedError>,
+    ) -> Result<T, crate::common::DetachedError> {
+        use crate::common::DetachedError;
+        use shrinkage::{lazymatrix::MatrixShape, parallel::Execution};
+        use std::{env, num::NonZeroUsize};
+
+        let invalid = || DetachedError::value("SHRINKAGE_NUM_THREADS must be a positive integer");
+        let requested = match env::var("SHRINKAGE_NUM_THREADS") {
+            Ok(value) => Some(value.parse::<NonZeroUsize>().map_err(|_| invalid())?),
+            Err(env::VarError::NotPresent) => None,
+            Err(env::VarError::NotUnicode(_)) => return Err(invalid()),
+        };
+        // Match the shape before moving the callback into the pool's scope.
+        let (rows, cols) = with_matrix!(self, |matrix| (matrix.nrows(), matrix.ncols()));
+        Execution::with_pool(requested, rows, cols, folds, fit).map_err(DetachedError::runtime)?
+    }
+
     fn nrows(&self) -> usize {
         use shrinkage::lazymatrix::MatrixShape;
         with_matrix!(self, |matrix| matrix.nrows())

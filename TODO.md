@@ -638,3 +638,25 @@ record package versions.
 Distributed execution, general symbolic optimization, out-of-core coefficient
 vectors, and global optimization of arbitrary nonconvex objectives remain
 outside the initial scope.
+
+## Automatic parallel fitting
+
+- [ ] Benchmark the break-even points for parallel normalization and CV on dense
+  and CSC inputs. Measure peak memory from concurrent fold copies. Use the
+  results to refine the automatic worker budget and limit fold concurrency
+  where copying the training designs would use too much memory.
+- [ ] Schedule Gaussian lasso path intervals automatically where they beat
+  sequential warm starts at matched accuracy. Share idle workers across
+  eligible CV folds, including when every worker started on a fold. Reuse
+  the worker budget for the full-data refit.
+- [ ] Parallelize independent full residual correlations and KKT scans when they
+  dominate coordinate fits. Preserve sequential residual updates within each
+  sweep.
+- [ ] Add parallel forward and transpose products to supported LazyMatrix
+  backends for large proximal-gradient fits. Measure dense and sparse
+  products and keep all kernels within the fit's thread budget.
+- [ ] Measure pool startup cost and evaluate fork-safe reuse and worker sharing
+  across independent calls from the same process.
+- [ ] Vendor registry crates in the R release archive and verify installation
+  with an empty Cargo cache. Recent R checks flag downloads during source
+  installation.

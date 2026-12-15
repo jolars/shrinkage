@@ -434,14 +434,16 @@ impl PySolver {
         // their mutable scratch nor borrowed Python storage crosses this boundary.
         let fit = py
             .detach(move || {
-                with_matrix!(&data.design, |matrix| method.solve(
-                    matrix,
-                    &data.response,
-                    family,
-                    fit_intercept,
-                    normalization,
-                    penalty
-                ))
+                data.design.with_execution(None, |execution| {
+                    with_matrix!(&data.design, |matrix| method.solve(
+                        &execution.matrix(matrix),
+                        &data.response,
+                        family,
+                        fit_intercept,
+                        normalization,
+                        penalty
+                    ))
+                })
             })
             .map_err(DetachedError::into_python)?;
         Ok(PyModelFit {
@@ -476,16 +478,18 @@ impl PySolver {
             data.design.validate_dense_values()?;
         }
         py.detach(move || {
-            with_matrix!(&data.design, |matrix| path::solve(
-                method,
-                matrix,
-                &data.response,
-                family,
-                fit_intercept,
-                normalization,
-                penalty,
-                request,
-            ))
+            data.design.with_execution(None, |execution| {
+                with_matrix!(&data.design, |matrix| path::solve(
+                    method,
+                    &execution.matrix(matrix),
+                    &data.response,
+                    family,
+                    fit_intercept,
+                    normalization,
+                    penalty,
+                    request,
+                ))
+            })
         })
         .map_err(DetachedError::into_python)
     }
@@ -515,17 +519,23 @@ impl PySolver {
         let data = Inputs::from_python(x, y, copy)?;
         py.detach(move || {
             let cv = cv.build(&data.response)?;
-            with_matrix!(&data.design, |matrix| cross_validation::solve(
-                method,
-                matrix,
-                &data.response,
-                family,
-                fit_intercept,
-                normalization,
-                penalty,
-                request,
-                &cv,
-            ))
+            data.design
+                .with_execution(Some(cv.folds().nfolds()), |execution| {
+                    execution.install(|| {
+                        with_matrix!(&data.design, |matrix| cross_validation::solve(
+                            method,
+                            &execution.matrix(matrix),
+                            &data.response,
+                            family,
+                            fit_intercept,
+                            normalization,
+                            penalty,
+                            request,
+                            &cv,
+                            execution.is_parallel(),
+                        ))
+                    })
+                })
         })
         .map_err(DetachedError::into_python)
     }

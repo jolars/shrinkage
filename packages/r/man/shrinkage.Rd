@@ -16,7 +16,8 @@ shrinkage(
   normalization = c("auto", "none", "standardize", "center", "min_max", "max_abs", "l1",
     "l2"),
   tolerance = NULL,
-  max_iterations = 10000L
+  max_iterations = 10000L,
+  n_threads = NULL
 )
 }
 \arguments{
@@ -46,6 +47,10 @@ population standard deviations and center when fitting an intercept.}
 depend on the solver.}
 
 \item{max_iterations}{Positive iteration limit.}
+
+\item{n_threads}{Maximum number of fitting threads. The default uses half
+of the available cores, capped at eight. R check limits also apply to
+explicit requests. Use 1 for serial fitting.}
 }
 \value{
 A \code{shrinkage_fit} for one penalty, a \code{shrinkage_path} for a path

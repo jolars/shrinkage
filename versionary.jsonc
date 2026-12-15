@@ -9,7 +9,14 @@
   "release-reference-comments": "best-effort",
   "packages": {
     ".": {
-      "exclude-paths": ["packages", "docs"]
+      "exclude-paths": ["packages", "docs"],
+      "extra-files": [
+        {
+          "type": "regex",
+          "path": "packages/r/src/rust/Cargo.lock",
+          "pattern": "name = \"shrinkage\"\\r?\\nversion = \"([^\"]+)\""
+        }
+      ]
     },
     "packages/r": {
       "release-type": "r",

@@ -6,6 +6,7 @@ rust-version = "1.84"
 publish = false
 
 [workspace]
+exclude = ["core"]
 resolver = "3"
 
 [lib]
@@ -19,8 +20,7 @@ path = "document.rs"
 [dependencies]
 extendr-api = "0.9.0"
 faer = { version = "0.24", default-features = false, features = ["std", "linalg"] }
-# Keep the published dependency independent of Versionary's Rust release bumps.
-shrinkage-core = { package = "shrinkage", version = "=0.4.0", features = ["faer_v0_24"] }
+shrinkage-core = { package = "shrinkage", path = "../../../..", default-features = false, features = ["faer_v0_24", "parallel"] }
 
 [lints.rust]
 unsafe_code = "forbid"

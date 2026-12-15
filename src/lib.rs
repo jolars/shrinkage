@@ -91,6 +91,8 @@ pub mod layout;
 pub mod link;
 pub mod model;
 pub mod normalization;
+#[cfg(feature = "parallel")]
+pub mod parallel;
 pub mod path;
 pub mod penalty;
 pub mod problem;

@@ -141,6 +141,20 @@ impl<E: Display> From<CrossValidationError<E>> for DetachedError {
 }
 
 impl DetachedError {
+    pub(crate) fn runtime(message: impl ToString) -> Self {
+        Self {
+            kind: ErrorKind::Runtime,
+            message: message.to_string(),
+        }
+    }
+
+    pub(crate) fn value(message: impl Into<String>) -> Self {
+        Self {
+            kind: ErrorKind::Value,
+            message: message.into(),
+        }
+    }
+
     pub(crate) fn into_python(self) -> PyErr {
         match self.kind {
             ErrorKind::Value => PyValueError::new_err(self.message),

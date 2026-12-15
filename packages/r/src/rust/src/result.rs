@@ -1,8 +1,9 @@
 use extendr_api::prelude::*;
 use shrinkage_core::{
-    AxisPenalty, ChainFusedLasso, ClusteredLasso, CrossValidationFit, ElasticNet, HybridFit,
-    IrlsFit, L1, LassoFit, MultivariateFit, PathFit, PathTermination, PenaltyAxis, ProximalFit,
-    Ridge, SelectionRule, Slope, StoppingCriterion, Termination, ValidationMetric,
+    AxisPenalty, ChainFusedLasso, ClusteredLasso, CrossValidationFit, ElasticNet, GroupLasso,
+    HybridFit, IrlsFit, L1, LassoFit, Masked, MultivariateFit, PathFit, PathTermination,
+    PenaltyAxis, ProximalFit, RestrictedProximalPenalty, Ridge, Scaled, SelectionRule, Slope,
+    StoppingCriterion, Termination, UncoveredPolicy, ValidationMetric,
 };
 
 use crate::optional;
@@ -61,6 +62,53 @@ impl PenaltyRecord for ChainFusedLasso {
 impl PenaltyRecord for Slope {
     fn record(&self) -> List {
         list!(name = "slope", weights = self.weights())
+    }
+}
+
+impl PenaltyRecord for GroupLasso {
+    fn record(&self) -> List {
+        let group = self.groups();
+        let indices: List = group
+            .groups()
+            .iter()
+            .map(|members| {
+                members
+                    .iter()
+                    .map(|&index| index as i32 + 1)
+                    .collect::<Vec<_>>()
+                    .into_robj()
+            })
+            .collect();
+        list!(
+            name = "group_lasso",
+            lambda = self.lambda(),
+            groups = indices,
+            weights = group.weights(),
+            uncovered = match group.uncovered_policy() {
+                UncoveredPolicy::Reject => "reject",
+                UncoveredPolicy::Unpenalized => "unpenalized",
+            }
+        )
+    }
+}
+
+impl<P: PenaltyRecord> PenaltyRecord for Scaled<P> {
+    fn record(&self) -> List {
+        list!(
+            name = "scaled",
+            penalty = self.penalty().record(),
+            scale = self.scale()
+        )
+    }
+}
+
+impl<P: PenaltyRecord + RestrictedProximalPenalty> PenaltyRecord for Masked<P> {
+    fn record(&self) -> List {
+        list!(
+            name = "masked",
+            penalty = self.penalty().record(),
+            unpenalized = self.unpenalized().to_vec()
+        )
     }
 }
 

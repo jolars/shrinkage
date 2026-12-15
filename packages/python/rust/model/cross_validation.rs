@@ -154,10 +154,11 @@ pub(super) fn solve<M>(
     base: Penalty,
     request: Request,
     cv: &CrossValidation,
+    parallel: bool,
 ) -> Result<Output, DetachedError>
 where
-    M: ModelMatrix + RowSubset,
-    M::Subset: ModelMatrix,
+    M: ModelMatrix + RowSubset + Sync,
+    M::Subset: ModelMatrix + Sync,
 {
     let solver_name = method.name();
     macro_rules! solve {
@@ -167,11 +168,18 @@ where
                 ($datafit:expr, $solver:expr, $wrap:expr) => {{
                     let problem =
                         PenalizedProblem::new(matrix, $datafit, base).normalize(normalization);
-                    let result = match $request {
-                        Request::Explicit(points) => {
+                    let result = match ($request, parallel) {
+                        (Request::Explicit(points), true) => {
+                            problem.cross_validate_path_parallel_with(&$solver, points, cv)
+                        }
+                        (Request::Automatic(options), true) => problem
+                            .cross_validate_regularization_path_parallel_with(
+                                &$solver, &options, cv,
+                            ),
+                        (Request::Explicit(points), false) => {
                             problem.cross_validate_path_with(&$solver, points, cv)
                         }
-                        Request::Automatic(options) => {
+                        (Request::Automatic(options), false) => {
                             problem.cross_validate_regularization_path_with(&$solver, &options, cv)
                         }
                     }

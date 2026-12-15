@@ -50,6 +50,11 @@ penalizing it. Returned coefficients and the intercept use the original input
 scale. Check `fit.termination` to see whether the solver converged or reached
 its iteration limit.
 
+Cross-validation fits folds concurrently, and large designs use parallel feature
+normalization. By default, Shrinkage uses up to eight available CPUs. Set
+`SHRINKAGE_NUM_THREADS` to a positive integer to set the thread budget, or to
+`1` for serial fitting.
+
 ## Composable regression
 
 Use `PenalizedRegressor` to configure the penalty and solver before passing

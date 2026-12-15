@@ -17,6 +17,9 @@
 #' @param tolerance Positive convergence tolerance. The default and criterion
 #'   depend on the solver.
 #' @param max_iterations Positive iteration limit.
+#' @param n_threads Maximum number of fitting threads. The default uses half
+#'   of the available cores, capped at eight. R check limits also apply to
+#'   explicit requests. Use 1 for serial fitting.
 #' @return
 #' A `shrinkage_fit` for one penalty, a `shrinkage_path` for a path
 #' specification, or a `shrinkage_cv` when requesting cross-validation.
@@ -74,7 +77,8 @@ shrinkage <- function(
     "l2"
   ),
   tolerance = NULL,
-  max_iterations = 10000L
+  max_iterations = 10000L,
+  n_threads = NULL
 ) {
   matrix <- design(x)
   if (!inherits(loss, "shrinkage_loss")) {
@@ -124,6 +128,7 @@ shrinkage <- function(
     intercept = flag(intercept, "intercept"),
     tolerance = tolerance,
     max_iterations = count(max_iterations, "max_iterations"),
+    n_threads = thread_budget(n_threads),
     nresponses = if (multivariate) ncol(y) else 1L
   )
   result <- shrinkage_fit_native(

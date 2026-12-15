@@ -1,11 +1,8 @@
-use std::rc::Rc;
-
 use extendr_api::{Result, prelude::*};
 use shrinkage_core::{
     AxisPenalty, ChainFusedLasso, ClusteredLasso, CoefficientLayout, DisjointGroups, ElasticNet,
     FitError, GapSafePenalty, GroupLasso, L1, Masked, PathPenalty, Penalty, PenaltyAxis,
-    PenaltyMaximum, ProximalPenalty, RestrictedProximalPenalty, Ridge, Scaled, Slope,
-    UncoveredPolicy,
+    PenaltyMaximum, ProximalPenalty, Ridge, Scaled, Slope, UncoveredPolicy,
 };
 
 use crate::result::PenaltyRecord;
@@ -58,7 +55,24 @@ pub(crate) fn slope(p: &List) -> Result<Slope> {
     Ok(Slope::new(weights(p, "weights")?))
 }
 
-trait PathShape {
+trait RecordedProximal: ProximalPenalty + PenaltyRecord + Send {
+    fn clone_penalty(&self) -> Box<dyn RecordedProximal>;
+}
+
+impl<P: ProximalPenalty + PenaltyRecord + Clone + Send + 'static> RecordedProximal for P {
+    fn clone_penalty(&self) -> Box<dyn RecordedProximal> {
+        Box::new(self.clone())
+    }
+}
+
+impl Clone for Box<dyn RecordedProximal> {
+    fn clone(&self) -> Self {
+        self.clone_penalty()
+    }
+}
+
+trait PathShape: Send {
+    fn clone_shape(&self) -> Box<dyn PathShape>;
     fn maximum_penalty(&self, gradient: &[f64]) -> std::result::Result<PenaltyMaximum, FitError>;
     fn path_anchor(&self, gradient: &[f64]) -> std::result::Result<f64, FitError>;
     fn at_strength(&self, lambda: f64) -> std::result::Result<Proximal, FitError>;
@@ -66,9 +80,13 @@ trait PathShape {
 
 impl<P> PathShape for P
 where
-    P: PathPenalty + PenaltyRecord + 'static,
-    P::AtStrength: PenaltyRecord + 'static,
+    P: PathPenalty + Clone + Send + 'static,
+    P::AtStrength: ProximalPenalty + PenaltyRecord + Clone + Send + 'static,
 {
+    fn clone_shape(&self) -> Box<dyn PathShape> {
+        Box::new(self.clone())
+    }
+
     fn maximum_penalty(&self, gradient: &[f64]) -> std::result::Result<PenaltyMaximum, FitError> {
         PathPenalty::maximum_penalty(self, gradient)
     }
@@ -78,48 +96,40 @@ where
     }
 
     fn at_strength(&self, lambda: f64) -> std::result::Result<Proximal, FitError> {
-        let penalty = PathPenalty::at_strength(self, lambda)?;
-        let spec = penalty.record();
-        let lambda = penalty.lambda();
-        Ok(Proximal {
-            lambda,
-            ..Proximal::fixed(penalty, spec)
-        })
+        PathPenalty::at_strength(self, lambda).map(Proximal::fixed)
     }
 }
 
-/// A complete proximal penalty that can be cloned into training folds.
+impl Clone for Box<dyn PathShape> {
+    fn clone(&self) -> Self {
+        self.clone_shape()
+    }
+}
+
+/// A complete proximal penalty with independent scratch in each training fold.
+/// R objects are created only when recording the result on the caller thread.
 #[derive(Clone)]
 pub(crate) struct Proximal {
-    inner: Rc<dyn ProximalPenalty>,
-    spec: List,
-    lambda: Option<f64>,
-    path: Option<Rc<dyn PathShape>>,
+    inner: Box<dyn RecordedProximal>,
+    path: Option<Box<dyn PathShape>>,
 }
 
 impl Proximal {
-    fn fixed(penalty: impl ProximalPenalty + 'static, spec: List) -> Self {
+    fn fixed(penalty: impl RecordedProximal + 'static) -> Self {
         Self {
-            inner: Rc::new(penalty),
-            spec,
-            lambda: None,
+            inner: Box::new(penalty),
             path: None,
         }
     }
 
     fn scalable<P>(penalty: P) -> Self
     where
-        P: PathPenalty + PenaltyRecord + 'static,
-        P::AtStrength: PenaltyRecord + 'static,
+        P: ProximalPenalty + PathPenalty + PenaltyRecord + Clone + Send + 'static,
+        P::AtStrength: ProximalPenalty + PenaltyRecord + Clone + Send + 'static,
     {
-        let spec = penalty.record();
-        let lambda = penalty.lambda();
-        let penalty = Rc::new(penalty);
         Self {
-            inner: penalty.clone(),
-            spec,
-            lambda,
-            path: Some(penalty),
+            inner: Box::new(penalty.clone()),
+            path: Some(Box::new(penalty)),
         }
     }
 
@@ -166,32 +176,27 @@ impl Proximal {
                     uncovered,
                 )
                 .map_err(error)?;
-                Self::fixed(
-                    GroupLasso::new(number(spec, "lambda")?, groups),
-                    spec.clone(),
-                )
+                Self::fixed(GroupLasso::new(number(spec, "lambda")?, groups))
             }
             "scaled" => {
                 let inner = List::try_from(field(spec, "penalty")?)?;
                 let penalty = Self::parse(&inner, ncoefficients)?;
-                Self::fixed(Scaled::new(number(spec, "scale")?, penalty), spec.clone())
+                Self::fixed(Scaled::new(number(spec, "scale")?, penalty))
             }
             "masked" => {
                 let unpenalized = field(spec, "unpenalized")?;
                 let mask: Vec<bool> = unpenalized.try_into()?;
                 let inner = List::try_from(field(spec, "penalty")?)?;
-                let penalty: Box<dyn RestrictedProximalPenalty> =
-                    match string(&inner, "name")?.as_str() {
-                        "l1" => Box::new(l1(&inner)?),
-                        "ridge" => Box::new(ridge(&inner)?),
-                        "elastic_net" => Box::new(elastic_net(&inner)?),
-                        _ => {
-                            return Err(error(
-                                "masking requires an L1, ridge, or elastic-net penalty",
-                            ));
-                        }
-                    };
-                Self::fixed(Masked::new(mask, penalty), spec.clone())
+                match string(&inner, "name")?.as_str() {
+                    "l1" => Self::fixed(Masked::new(mask, l1(&inner)?)),
+                    "ridge" => Self::fixed(Masked::new(mask, ridge(&inner)?)),
+                    "elastic_net" => Self::fixed(Masked::new(mask, elastic_net(&inner)?)),
+                    _ => {
+                        return Err(error(
+                            "masking requires an L1, ridge, or elastic-net penalty",
+                        ));
+                    }
+                }
             }
             "axis" => return Err(error("an axis penalty requires a multivariate loss")),
             name => return Err(error(format!("unknown penalty '{name}'"))),
@@ -201,11 +206,11 @@ impl Proximal {
 
 impl PenaltyRecord for Proximal {
     fn record(&self) -> List {
-        self.spec.clone()
+        self.inner.record()
     }
 
     fn lambda(&self) -> Option<f64> {
-        self.lambda
+        self.inner.lambda()
     }
 }
 

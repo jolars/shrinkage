@@ -59,6 +59,19 @@ package <- function(mode, stage_dir = NULL) {
     ),
     rust
   )
+  # Bundle the same core used by development builds for standalone installs.
+  core <- file.path(rust, "core")
+  dir.create(core)
+  copy(c("LICENSE", "README.md", "src"), core)
+  core_manifest <- readLines("Cargo.toml")
+  sections <- cumsum(startsWith(core_manifest, "["))
+  omitted <- sections[core_manifest %in% c("[[example]]", "[[bench]]")]
+  writeLines(core_manifest[!sections %in% omitted], file.path(core, "Cargo.toml"))
+  manifest <- file.path(rust, "Cargo.toml")
+  writeLines(
+    sub('path = "../../../.."', 'path = "core"', readLines(manifest), fixed = TRUE),
+    manifest
+  )
   if (mode == "stage") {
     return(invisible(source))
   }

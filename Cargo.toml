@@ -34,7 +34,7 @@ zarrs_0_23 = { package = "zarrs", version = "0.23.14", optional = true, default-
 
 [features]
 default = []
-parallel = ["dep:rayon"]
+parallel = ["dep:rayon", "lazymatrix/parallel"]
 experimental-block-reader = []
 zarrs = ["zarrs_v0_22"]
 zarrs_v0_22 = ["zarrs_all", "dep:zarrs", "lazymatrix/zarrs_v0_22"]
