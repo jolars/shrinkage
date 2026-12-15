@@ -16,15 +16,23 @@ from statistics import median, quantiles
 ROOT = Path(__file__).resolve().parents[3]
 PACKAGE = ROOT / "packages/python"
 OUTPUT = PACKAGE / "docs/figures"
-METHODS = ("shrinkage", "scikit-learn", "skglm")
+METHODS = ("shrinkage", "scikit-learn", "skglm", "celer")
+DATASETS = {
+    "brca1": "BRCA1",
+    "koussounadis2014": "Koussounadis2014",
+    "aqsoldb": "AqSolDB",
+    "rhee2006": "Rhee2006",
+}
 
 
-def candidate(snapshot, method):
+def candidate(snapshot, dataset, method):
     selected = [
-        row for row in snapshot["candidates"] if row["implementation"] == method
+        row
+        for row in snapshot["candidates"]
+        if row["dataset"] == dataset and row["implementation"] == method
     ]
     if len(selected) != 1:
-        raise ValueError(f"Expected one configuration for {method}.")
+        raise ValueError(f"Expected one configuration for {dataset} and {method}.")
     return selected[0]
 
 
@@ -34,14 +42,19 @@ def collect_observations(snapshot):
     rows = [
         row for row in snapshot["observations"] if row["selected"] and not row["warmup"]
     ]
-    if {row["implementation"] for row in rows} != set(METHODS):
-        raise ValueError("Expected measurements for all lasso implementations.")
-    hashes = {
-        snapshot["provenance"][row["provenance_id"]]["dataset"]["output"]["sha256"]
-        for row in rows
-    }
-    if len(hashes) != 1:
-        raise ValueError("All measurements must use the same dataset.")
+    expected = {(dataset, method) for dataset in DATASETS for method in METHODS}
+    if {(row["dataset"], row["implementation"]) for row in rows} != expected:
+        raise ValueError("Expected all lasso implementations on every dataset.")
+    for dataset in DATASETS:
+        hashes = {
+            snapshot["provenance"][row["provenance_id"]]["dataset"]["output"]["sha256"]
+            for row in rows
+            if row["dataset"] == dataset
+        }
+        if len(hashes) != 1:
+            raise ValueError(
+                f"Measurements for {dataset} must use the same materialization."
+            )
     for row in rows:
         if row["timing_scope"] != "execute_only":
             raise ValueError("Expected execute_only measurements.")
@@ -65,9 +78,14 @@ def run_comparison(executable: str):
     environment["PATH"] = (
         str(Path(sys.executable).parent) + os.pathsep + environment["PATH"]
     )
+    cache = ROOT / ".build/datamonger-python"
+    cache.mkdir(parents=True, exist_ok=True)
+    runtime = directory / "runtime.json"
+    runtime.write_text(json.dumps({"version": 1, "caches": {"datamonger": str(cache)}}))
+    common = ["--manifest", str(manifest), "--runtime-config", str(runtime)]
     commands = (
-        ["check", "--manifest", str(manifest), "--workers"],
-        ["run", "--manifest", str(manifest), "--output-dir", str(directory / "run")],
+        ["check", *common, "--workers"],
+        ["run", *common, "--output-dir", str(directory / "run")],
         [
             "export",
             "--output-dir",
@@ -83,19 +101,22 @@ def run_comparison(executable: str):
         subprocess.run([executable, *command], cwd=ROOT, env=environment, check=True)
     source = directory / "analysis/results.json"
     snapshot = json.loads(source.read_text())
-    for method in METHODS:
-        convergence_points(snapshot, method)
+    for dataset in DATASETS:
+        for method in METHODS:
+            convergence_points(snapshot, dataset, method)
     OUTPUT.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(source, OUTPUT / "lasso.json")
     print(f"Retained Metewand run: {directory.relative_to(ROOT)}", flush=True)
     return snapshot
 
 
-def convergence_points(snapshot, method):
+def convergence_points(snapshot, dataset, method):
     rows = [
-        row for row in collect_observations(snapshot) if row["implementation"] == method
+        row
+        for row in collect_observations(snapshot)
+        if row["dataset"] == dataset and row["implementation"] == method
     ]
-    repetitions = candidate(snapshot, method)["measurement_repetitions"]
+    repetitions = candidate(snapshot, dataset, method)["measurement_repetitions"]
     points = []
 
     def control(row):
@@ -118,8 +139,8 @@ def convergence_points(snapshot, method):
                 "time_ms": median(times),
                 "time_lower_ms": lower,
                 "time_upper_ms": upper,
-                "duality_gap": median(
-                    row["metrics"]["duality_gap"] for row in selected
+                "relative_gap": median(
+                    row["metrics"]["relative_gap"] for row in selected
                 ),
             }
         )
@@ -134,72 +155,65 @@ def render(snapshot):
     import numpy as np
 
     observations = collect_observations(snapshot)
-    with plt.rc_context({"font.family": "DejaVu Sans", "font.size": 11}):
-        figure, ax = plt.subplots(figsize=(7.2, 4.6), layout="constrained")
-        colors = ("#2563a6", "#bb5725", "#328252")
-        for method, color in zip(METHODS, colors, strict=True):
-            points = convergence_points(snapshot, method)
-            times = np.array([point["time_ms"] for point in points])
-            gaps = np.array([point["duality_gap"] for point in points])
-            version = next(
-                row["statistics"]["version"]
-                for row in observations
-                if row["implementation"] == method
-            )
-            ax.plot(
-                times,
-                gaps,
-                "o-",
-                color=color,
-                linewidth=2,
-                markersize=4.5,
-                label=f"{method} {version}",
-            )
-            errors = np.array(
-                [
+    with plt.rc_context({"font.family": "DejaVu Sans", "font.size": 10}):
+        figure, axes = plt.subplots(
+            2, 2, figsize=(9.4, 6.5), sharey=True, layout="constrained"
+        )
+        colors = ("#2563a6", "#bb5725", "#328252", "#794b96")
+        for ax, (dataset, title) in zip(axes.flat, DATASETS.items(), strict=True):
+            rows = [row for row in observations if row["dataset"] == dataset]
+            n, p = rows[0]["statistics"]["matrix_shape"]
+            for method, color in zip(METHODS, colors, strict=True):
+                points = convergence_points(snapshot, dataset, method)
+                times = np.array([point["time_ms"] for point in points])
+                gaps = np.maximum(
+                    [point["relative_gap"] for point in points], np.finfo(float).eps
+                )
+                version = next(
+                    row["statistics"]["version"]
+                    for row in rows
+                    if row["implementation"] == method
+                )
+                ax.plot(
+                    times,
+                    gaps,
+                    "o-",
+                    color=color,
+                    linewidth=1.6,
+                    markersize=3.5,
+                    label=f"{method} {version}",
+                )
+                errors = [
                     [point["time_ms"] - point["time_lower_ms"] for point in points],
                     [point["time_upper_ms"] - point["time_ms"] for point in points],
                 ]
-            )
-            ax.errorbar(
-                times,
-                gaps,
-                xerr=errors,
-                fmt="none",
-                ecolor=color,
-                alpha=0.35,
-                capsize=2,
-                linewidth=1,
-            )
-        ax.set_xscale("linear")
-        ax.set_yscale("log")
-        ax.set_xlim(left=0, right=ax.get_xlim()[1] * 1.05)
-        ax.set_xlabel("Python fit time (ms)")
-        ax.set_ylabel("Duality gap")
-        ax.set_title(
-            "Lasso convergence at one regularization strength",
-            loc="left",
-            weight="bold",
-            pad=30,
+                ax.errorbar(
+                    times,
+                    gaps,
+                    xerr=errors,
+                    fmt="none",
+                    ecolor=color,
+                    alpha=0.35,
+                    capsize=2,
+                    linewidth=1,
+                )
+            target = candidate(snapshot, dataset, METHODS[0])["observation_policy"][
+                "profile"
+            ]["policy"]["threshold"]
+            ax.axhline(target, color="#666666", linestyle="--", linewidth=1)
+            ax.set_yscale("log")
+            ax.set_xlim(left=0, right=ax.get_xlim()[1] * 1.05)
+            ax.set_title(f"{title} · {n:,} x {p:,}", loc="left", weight="bold")
+            ax.grid(color="#e5e7eb")
+            ax.set_axisbelow(True)
+            for spine in ("top", "right", "left"):
+                ax.spines[spine].set_visible(False)
+        handles, labels = axes[0, 0].get_legend_handles_labels()
+        figure.legend(
+            handles, labels, loc="outside upper center", ncols=4, frameon=False
         )
-        settings = candidate(snapshot, METHODS[0])
-        parameters = settings["parameters"]["dataset"]
-        repetitions = settings["measurement_repetitions"]
-        ax.text(
-            0,
-            1.04,
-            f"{parameters['n_samples']:,} samples · "
-            f"{parameters['n_features']:,} features · "
-            f"{repetitions} profiles · one thread",
-            transform=ax.transAxes,
-            fontsize=10,
-            color="#4b5563",
-        )
-        ax.grid(color="#e5e7eb")
-        ax.set_axisbelow(True)
-        ax.legend(frameon=False)
-        for spine in ("top", "right", "left"):
-            ax.spines[spine].set_visible(False)
+        figure.supxlabel("Python fit time (ms)")
+        figure.supylabel("Duality gap relative to null-model loss")
         buffer = io.BytesIO()
         figure.savefig(buffer, format="png", dpi=180)
         plt.close(figure)

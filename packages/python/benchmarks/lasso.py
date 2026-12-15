@@ -1,4 +1,4 @@
-"""Metewand workers for one dense, single-alpha Python lasso comparison."""
+"""Metewand workers for a dense, single-alpha Python lasso comparison."""
 
 from __future__ import annotations
 
@@ -23,6 +23,8 @@ for variable in THREAD_VARIABLES:
     os.environ[variable] = "1"
 
 import numpy as np  # noqa: E402
+import pandas as pd  # noqa: E402
+from datamonger import Registry, data_info, fetch_data  # noqa: E402
 from metewand import (  # noqa: E402
     Artifact,
     Dataset,
@@ -33,19 +35,55 @@ from metewand import (  # noqa: E402
     serve_implementation,
 )
 
+REGISTRY = Registry(
+    release="1.14.0",
+    index_sha256="932d216fcff11de7b29b798e968d02bfc9875d9024f7344ce2cd73389cdf7513",
+    index_url="https://github.com/jolars/datamonger/releases/download/registry-v1.14.0/index.json",
+)
+
 
 def materialize(context):
-    rng = np.random.default_rng(context.parameters["dataset_seed"])
-    n, p = context.parameters["n_samples"], context.parameters["n_features"]
-    x = np.asfortranarray(rng.standard_normal((n, p)))
-    beta = np.zeros(p)
-    beta[:20] = np.tile([1.0, -1.0], 10)
-    y = x @ beta + rng.standard_normal(n)
+    reference = context.parameters["dataset_ref"]
+    cache = context.runtime["caches"].get("datamonger")
+    entry = data_info(reference, registry=REGISTRY, cache_dir=cache)
+    (task,) = [
+        task
+        for task in entry.tasks
+        if task["name"] == "default" and task["type"] == "regression"
+    ]
+    fetched = fetch_data(
+        reference, registry=REGISTRY, cache_dir=cache, return_info=True
+    )
+    data = fetched.data
+    if not isinstance(data, pd.DataFrame):
+        raise ValueError(f"{reference} must provide a tabular regression dataset.")
+    x = np.array(data[list(task["features"])], dtype=np.float64, order="F", copy=True)
+    y = data[task["target"]].to_numpy(dtype=np.float64, copy=True)
+    if not np.isfinite(x).all() or not np.isfinite(y).all():
+        raise ValueError(f"{reference} contains nonfinite features or responses.")
     x -= x.mean(axis=0)
+    scales = x.std(axis=0)
+    x /= np.where(scales > 0, scales, 1)
     y -= y.mean()
-    alpha = context.parameters["alpha_fraction"] * np.max(np.abs(x.T @ y)) / n
+    alpha = context.parameters["alpha_fraction"] * np.max(np.abs(x.T @ y)) / len(y)
+    if not np.isfinite(alpha) or alpha <= 0:
+        raise ValueError(f"{reference} has no positive finite lasso anchor.")
     np.savez(context.output_dir / "data.npz", x=x, y=y, alpha=alpha)
-    return Dataset(files=[Artifact("data.npz", "application/octet-stream")])
+    info = fetched.info
+    return Dataset(
+        data={
+            "dataset_id": info.dataset_id,
+            "registry_release": info.registry_release,
+            "registry_index_sha256": info.registry_index_sha256,
+            "artifact_digests": dict(info.artifact_digests),
+            "verification": info.verification,
+            "canonical_digest": info.canonical_digest,
+            "citations": list(info.citations),
+            "n_samples": len(y),
+            "n_features": x.shape[1],
+        },
+        files=[Artifact("data.npz", "application/octet-stream")],
+    )
 
 
 def load_data(directory: Path):
@@ -122,6 +160,13 @@ class LassoWorker:
             # Truncated fits supply the intermediate convergence points.
             warnings.filterwarnings("ignore", category=ConvergenceWarning)
             self.model = Lasso
+        elif implementation == "celer":
+            from celer import Lasso
+            from sklearn.exceptions import ConvergenceWarning
+
+            warnings.filterwarnings("ignore", category=ConvergenceWarning)
+            self.model = Lasso
+            self.software["packages"]["scikit-learn"] = version("scikit-learn")
         elif implementation == "skglm":
             from skglm import Lasso
             from sklearn.exceptions import ConvergenceWarning
@@ -135,7 +180,9 @@ class LassoWorker:
             raise ValueError(f"Unknown implementation: {implementation}")
 
     def prepare(self, context):
-        return load_data(context.dataset_dir)
+        x, y, alpha = load_data(context.dataset_dir)
+        self.matrix_shape = list(x.shape)
+        return x, y, alpha
 
     def execute(self, state, context):
         x, y, alpha = state
@@ -147,6 +194,20 @@ class LassoWorker:
                 normalization="none",
                 stopping=self.stopping,
                 max_iterations=iterations,
+                n_threads=1,
+            ).fit(x, y)
+        if self.implementation == "celer":
+            # The profile supplies the outer budget. Pruning keeps the
+            # adaptive tolerance for each working-set subproblem.
+            return self.model(
+                alpha=alpha,
+                fit_intercept=False,
+                tol=0.0,
+                max_iter=iterations,
+                max_epochs=50_000,
+                p0=10,
+                prune=True,
+                warm_start=False,
             ).fit(x, y)
         if self.implementation == "skglm":
             # skglm stops on a subdifferential norm; the evaluator checks the gap.
@@ -192,6 +253,7 @@ class LassoWorker:
             ),
             "iteration_limit": context.observation_control["iterations"],
             "threadpools": threadpool_info(),
+            "matrix_shape": self.matrix_shape,
         }
 
     def reset(self, state, context):

@@ -45,6 +45,8 @@ dev = [
     "scipy>=1.13",
 ]
 benchmark = [
+    "celer>=0.7.4",
+    "datamonger>=0.10.0",
     "matplotlib>=3.10",
     "metewand>=0.4.0",
     "scikit-learn>=1.7",

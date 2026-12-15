@@ -1,8 +1,9 @@
 version: 1
 name: python-lasso
+worker-timeouts: { materialize: 5 min }
 
 datasets:
-  gaussian:
+  brca1: &dataset
     output-schema: { type: object }
     runner: python
     protocol-transport: socket
@@ -10,10 +11,23 @@ datasets:
     args: [dataset]
     sources: [benchmarks/lasso.py, pyproject.toml, uv.lock]
     parameters:
-      n_samples: { type: integer, minimum: 1, default: 5000 }
-      n_features: { type: integer, minimum: 20, default: 1000 }
-      alpha_fraction: { type: number, exclusiveMinimum: 0, default: 0.1 }
-      dataset_seed: { type: integer, minimum: 0, default: 7363749798296254 }
+      alpha_fraction: &alpha { type: number, exclusiveMinimum: 0, maximum: 1, default: 0.1 }
+      dataset_ref: { type: string, default: "datamonger:brca1@1" }
+  koussounadis2014:
+    <<: *dataset
+    parameters:
+      alpha_fraction: *alpha
+      dataset_ref: { type: string, default: "datamonger:koussounadis2014@1" }
+  aqsoldb:
+    <<: *dataset
+    parameters:
+      alpha_fraction: *alpha
+      dataset_ref: { type: string, default: "harvard-dataverse:aqsoldb@1" }
+  rhee2006:
+    <<: *dataset
+    parameters:
+      alpha_fraction: *alpha
+      dataset_ref: { type: string, default: "datamonger:rhee2006@1" }
 
 problems:
   lasso:
@@ -30,9 +44,9 @@ problems:
     semantics:
       objective: "||y - X beta||^2 / (2 n) + alpha ||beta||_1"
       preprocessing:
-        shared_materialization: centered_float64_fortran_order
+        shared_materialization: standardized_float64_fortran_order
         allowed_outside_timed_scope: [load_arrays]
-        scaling: false
+        scaling: population_standard_deviation
         intercept: false
       validity: { coefficients: finite_vector_matching_feature_count }
       one_shot_completion: { relative_gap: 1.0e-8 }
@@ -84,12 +98,15 @@ implementations:
   skglm:
     <<: *implementation
     args: [skglm]
+  celer:
+    <<: *implementation
+    args: [celer]
 
 experiments:
   - name: single-alpha
     problem: lasso
-    datasets: [gaussian]
-    implementations: [shrinkage, scikit-learn, skglm]
+    datasets: [brca1, koussounadis2014, aqsoldb, rhee2006]
+    implementations: [shrinkage, scikit-learn, skglm, celer]
     execution-policy: repeated
     observation-policy: convergence
     measurement-repetitions: 5
@@ -110,21 +127,22 @@ observation-policies:
     metric: relative_gap
     direction: at_most
     threshold: 1.0e-8
-    max-observations: 40
-    max-active-time: 10 s
+    max-observations: 15
+    max-active-time: 1 min
     implementations:
       shrinkage: &sweeps
         delivery: fresh_sequence
         control-schema:
           type: object
-          properties: { iterations: { type: integer, minimum: 1, maximum: 40 } }
+          properties: { iterations: { type: integer, minimum: 1, maximum: 16384 } }
           required: [iterations]
           additionalProperties: false
         schedule:
-          kind: linear
+          kind: geometric
           field: iterations
           start: 1
-          step: 1
-          count: 40
+          ratio: 2
+          count: 15
       scikit-learn: *sweeps
       skglm: *sweeps
+      celer: *sweeps
