@@ -232,7 +232,7 @@ tasks:
   python:bench:
     desc: Plot Python lasso convergence at one regularization strength
     cmds:
-      - uv sync --locked --project packages/python --group benchmark --reinstall-package shrinkage --config-settings-package 'shrinkage:build-args=--profile release'
+      - uv sync --locked --inexact --project packages/python --group benchmark --reinstall-package shrinkage --config-settings-package 'shrinkage:build-args=--profile release'
       - uv run --no-sync --project packages/python pytest packages/python/benchmarks
       - uv run --no-sync --project packages/python python packages/python/benchmarks/report.py --run
 

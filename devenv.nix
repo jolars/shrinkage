@@ -28,6 +28,10 @@ in
     pkgs.samply
     pkgs.hyperfine
     pkgs.llvmPackages.bintools
+    (inputs.metewand.packages.${pkgs.stdenv.hostPlatform.system}.default.overrideAttrs (old: {
+      buildInputs = (old.buildInputs or [ ]) ++ [ pkgs.sqlite ];
+      nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [ pkgs.pkg-config ];
+    }))
     (inputs.diplodocus.packages.${pkgs.stdenv.hostPlatform.system}.default.overrideAttrs (old: {
       patches = (old.patches or [ ]) ++ [
         ./docs/diplodocus-generated-inputs.patch

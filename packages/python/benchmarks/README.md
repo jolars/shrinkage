@@ -9,19 +9,10 @@ independently computed duality gap. Metewand runs the methods, evaluates their
 answers, and retains the measurements. The authored Python documentation uses a
 plot generated from a JSON snapshot of the completed run.
 
-Install the Metewand CLI separately, using a revision that supports
-`export --format json --require-complete`. The `benchmark` dependency group
-installs the Metewand worker package from PyPI. Both use binding API version 1.
-
-```sh
-rustup toolchain install 1.98.0 --profile minimal
-rustup run 1.98.0 cargo install --locked --git https://github.com/jolars/metewand \
-  metewand
-```
-
-The CLI needs its own Rust 1.98 toolchain when built from source. Keep
-shrinkage's pinned toolchain for the Python extension. An existing compatible
-CLI also works: set `METEWAND=/absolute/path/to/metewand` to select it.
+The devenv shell supplies the Metewand CLI, and the `benchmark` dependency group
+installs the Python worker package from PyPI. Both use binding API version 1.
+Set `METEWAND=/absolute/path/to/metewand` to use another compatible CLI that
+supports `export --format json --require-complete`.
 
 From the shrinkage repository root:
 

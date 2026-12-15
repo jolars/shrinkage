@@ -73,6 +73,30 @@
         "type": "github"
       }
     },
+    "metewand": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ],
+        "rust-overlay": [
+          "rust-overlay"
+        ]
+      },
+      "locked": {
+        "lastModified": 1796421251,
+        "narHash": "sha256-ZY3dQyLu4yV2FZtrV18XWo7awXOBaSEVL5xxB/gSgcA=",
+        "owner": "jolars",
+        "repo": "metewand",
+        "rev": "8656fec671125c39e64384b755c7cef497f53a36",
+        "type": "github"
+      },
+      "original": {
+        "owner": "jolars",
+        "ref": "v0.13.0",
+        "repo": "metewand",
+        "type": "github"
+      }
+    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1791956154,
@@ -130,6 +154,7 @@
         "devenv": "devenv",
         "diplodocus": "diplodocus",
         "git-hooks": "git-hooks",
+        "metewand": "metewand",
         "nixpkgs": "nixpkgs_2",
         "rust-overlay": "rust-overlay_2"
       }
