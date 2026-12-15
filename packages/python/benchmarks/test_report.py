@@ -3,7 +3,13 @@
 from copy import deepcopy
 
 import pytest
-from report import DATASETS, METHODS, collect_observations, convergence_points, render
+from report import (
+    DATASETS,
+    METHODS,
+    collect_observations,
+    convergence_points,
+    plot_data,
+)
 
 
 def snapshot():
@@ -115,13 +121,18 @@ def test_reject_multiple_threads():
         collect_observations(result)
 
 
-def test_render_creates_a_figure_from_distinct_datasets():
+def test_plot_data_keeps_separate_curves_by_dataset_and_method():
     result = snapshot()
-    for row in result["observations"]:
-        row["statistics"]["matrix_shape"] = [20, 10]
     for entry in result["candidates"]:
         entry["observation_policy"] = {"profile": {"policy": {"threshold": 1e-8}}}
-    assert render(result).startswith(b"\x89PNG\r\n\x1a\n")
+    curves = plot_data(result)
+    assert list(curves) == list(DATASETS)
+    for dataset, title in DATASETS.items():
+        assert curves[dataset]["title"] == title
+        assert curves[dataset]["target"] == 1e-8
+        series = curves[dataset]["series"]
+        assert [curve["method"] for curve in series] == list(METHODS)
+        assert series[0]["points"] == convergence_points(result, dataset, METHODS[0])
 
 
 def test_censored_repetition_hides_incomplete_tail():

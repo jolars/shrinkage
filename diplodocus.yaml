@@ -178,6 +178,11 @@ components:
     path: "docs/widget/dist"
     module: "index.js"
     stylesheets: ["style.css"]
+  - id: "lasso-benchmark"
+    repository: "shrinkage"
+    path: "docs/widget/benchmark-dist"
+    module: "lasso-benchmark.js"
+    stylesheets: ["lasso-benchmark.css"]
 
 packages:
   - id: "rust"

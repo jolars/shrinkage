@@ -25,8 +25,9 @@ The task rebuilds Shrinkage in release mode, runs the benchmark tests and
 analytic references, measures all implementations, and exports the results. The
 full run and its attempt history stay in a new directory under
 `.build/python-lasso/`. The report retains the Metewand analysis export at
-`docs/figures/lasso.json` and plots the median time and relative gap with
-interquartile timing bars in `docs/figures/lasso.png`.
+`docs/figures/lasso.json`. It writes median times, median relative gaps, and
+interquartile timing ranges to `docs/figures/lasso-curves.json` for the
+documentation plots.
 
 Each curve uses one-thread fits from zero at iteration limits 1, 2, 4, and so on
 through 16,384. The evaluator computes an independent duality gap and stops a
@@ -37,11 +38,11 @@ coordinate sweeps. Use the gap and fit time to compare methods.
 Metewand calibrates a time budget separately for each dataset. It uses 11 times
 the fastest pilot that reaches the independent gap target, with a one-minute
 ceiling. The budget counts cumulative executor wall time across the fresh fits
-in each repetition. The plot uses individual fit times and shows censoring
+in each repetition. The plots use individual fit times and show censoring
 counts. Controls with missing repetitions due to censoring are omitted from the
 curve.
 
-Redraw or check the saved figure without taking new timings:
+Refresh or check the saved curves without taking new timings.
 
 ```sh
 uv run --locked --project packages/python --group benchmark python packages/python/benchmarks/report.py

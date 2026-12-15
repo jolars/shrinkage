@@ -2090,7 +2090,6 @@ plot = [
 benchmark = [
     { name = "celer" },
     { name = "datamonger" },
-    { name = "matplotlib" },
     { name = "metewand" },
     { name = "scikit-learn" },
     { name = "skglm" },
@@ -2122,7 +2121,6 @@ provides-extras = ["plot"]
 benchmark = [
     { name = "celer", specifier = ">=0.7.4" },
     { name = "datamonger", specifier = ">=0.10.0" },
-    { name = "matplotlib", specifier = ">=3.10" },
     { name = "metewand", specifier = ">=0.4.0" },
     { name = "scikit-learn", specifier = ">=1.7" },
     { name = "skglm", specifier = ">=0.5" },

@@ -3,13 +3,46 @@
 This comparison measures how quickly Shrinkage, scikit-learn, skglm, and Celer
 reduce the lasso duality gap on four regression datasets from Datamonger.
 
-![Four panels showing lasso convergence on BRCA1, Koussounadis2014, AqSolDB, and
-Rhee2006. Each compares Shrinkage, scikit-learn, skglm, and Celer by fit time
-and relative duality gap.](figures/lasso.png)
-
 Each marker shows the median fit time and relative duality gap of five fits at
 the same iteration limit. Horizontal error bars span the middle half of the fit
-times. The dashed line marks the common accuracy target.
+times. The plots share a logarithmic gap scale, and the dashed line marks the
+common accuracy target.
+
+## Convergence by dataset
+
+### BRCA1
+
+::: {.component name="lasso-benchmark" props='{"dataset":"brca1"}'}
+
+[Download the curve data](figures/lasso-curves.json) for the BRCA1 comparison.
+
+:::
+
+### Koussounadis2014
+
+::: {.component name="lasso-benchmark" props='{"dataset":"koussounadis2014"}'}
+
+[Download the curve data](figures/lasso-curves.json) for the Koussounadis2014
+comparison.
+
+:::
+
+### AqSolDB
+
+::: {.component name="lasso-benchmark" props='{"dataset":"aqsoldb"}'}
+
+[Download the curve data](figures/lasso-curves.json) for the AqSolDB comparison.
+
+:::
+
+### Rhee2006
+
+::: {.component name="lasso-benchmark" props='{"dataset":"rhee2006"}'}
+
+[Download the curve data](figures/lasso-curves.json) for the Rhee2006
+comparison.
+
+:::
 
 ## Datasets and objective
 
@@ -61,10 +94,11 @@ skglm's Numba compilation outside the measured fits.
 
 Metewand censors profiles after 11 times the fastest verified pilot on the same
 dataset, up to one minute. The limit applies to cumulative executor wall time
-across fits in each repetition. The plot shows each fit's time. All five
+across fits in each repetition. The plots show each fit's time. All five
 scikit-learn profiles on BRCA1 reached the time limit. The other 75 profiles
 reached the gap target.
 
+The [curve data](figures/lasso-curves.json) contains the plotted summary values.
 The [retained Metewand export](figures/lasso.json) records individual timings
 and accuracy metrics, effective settings, dataset hashes, and software versions.
 Documentation builds use the saved results. To reproduce the comparison from the

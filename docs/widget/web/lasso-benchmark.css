@@ -1,0 +1,13 @@
+.lasso-convergence {
+  --lasso-shrinkage: light-dark(#176694, #8ecbff);
+  --lasso-scikit-learn: light-dark(#a44920, #ffae79);
+  --lasso-skglm: light-dark(#246b48, #8cdea9);
+  --lasso-celer: light-dark(#784393, #dbadf3);
+  color: var(--ink);
+  margin: 0 0 1.75rem;
+}
+
+.lasso-convergence figcaption {
+  color: var(--muted);
+  text-align: left;
+}

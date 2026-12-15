@@ -1,9 +1,8 @@
-"""Run the Metewand comparison or redraw its retained documentation figure."""
+"""Run the Metewand comparison or summarize its retained convergence curves."""
 
 from __future__ import annotations
 
 import argparse
-import io
 import json
 import os
 import shutil
@@ -213,99 +212,34 @@ def convergence_points(snapshot, dataset, method):
     return points
 
 
-def render(snapshot):
-    import matplotlib
-
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-    import numpy as np
-
-    observations = collect_observations(snapshot)
-    with plt.rc_context({"font.family": "DejaVu Sans", "font.size": 10}):
-        figure, axes = plt.subplots(
-            2, 2, figsize=(9.4, 6.5), sharey=True, layout="constrained"
-        )
-        colors = ("#2563a6", "#bb5725", "#328252", "#794b96")
-        for ax, (dataset, title) in zip(axes.flat, DATASETS.items(), strict=True):
-            rows = [row for row in observations if row["dataset"] == dataset]
-            shape = rows[0]["statistics"]["matrix_shape"] if rows else None
-            censored = []
-            for method, color in zip(METHODS, colors, strict=True):
-                points = convergence_points(snapshot, dataset, method)
-                times = np.array([point["time_ms"] for point in points])
-                gaps = np.maximum(
-                    [point["relative_gap"] for point in points], np.finfo(float).eps
-                )
-                settings = candidate(snapshot, dataset, method)
-                count = len(censored_repetitions(snapshot, settings))
-                if count:
-                    censored.append(
-                        f"{method} ({count}/{settings['measurement_repetitions']})"
-                    )
-                version = next(
-                    (
-                        row["statistics"]["version"]
-                        for row in observations
-                        if row["implementation"] == method
-                    ),
-                    None,
-                )
-                ax.plot(
-                    times,
-                    gaps,
-                    "o-",
-                    color=color,
-                    linewidth=1.6,
-                    markersize=3.5,
-                    label=f"{method} {version}" if version else method,
-                )
-                errors = [
-                    [point["time_ms"] - point["time_lower_ms"] for point in points],
-                    [point["time_upper_ms"] - point["time_ms"] for point in points],
-                ]
-                ax.errorbar(
-                    times,
-                    gaps,
-                    xerr=errors,
-                    fmt="none",
-                    ecolor=color,
-                    alpha=0.35,
-                    capsize=2,
-                    linewidth=1,
-                )
-            target = candidate(snapshot, dataset, METHODS[0])["observation_policy"][
-                "profile"
-            ]["policy"]["threshold"]
-            ax.axhline(target, color="#666666", linestyle="--", linewidth=1)
-            ax.set_yscale("log")
-            ax.set_xlim(left=0, right=ax.get_xlim()[1] * 1.05)
-            if shape:
-                n, p = shape
-                title = f"{title} · {n:,} x {p:,}"
-            ax.set_title(title, loc="left", weight="bold")
-            if censored:
-                ax.text(
-                    0.98,
-                    0.02,
-                    "Censored: " + ", ".join(censored),
-                    transform=ax.transAxes,
-                    ha="right",
-                    fontsize=8,
-                )
-            ax.grid(color="#e5e7eb")
-            ax.set_axisbelow(True)
-            for spine in ("top", "right", "left"):
-                ax.spines[spine].set_visible(False)
-        handles, labels = axes[0, 0].get_legend_handles_labels()
-        figure.legend(
-            handles, labels, loc="outside upper center", ncols=4, frameon=False
-        )
-        figure.supxlabel("Python fit time (ms)")
-        figure.supylabel("Duality gap relative to null-model loss")
-        buffer = io.BytesIO()
-        figure.savefig(buffer, format="png", dpi=180)
-        plt.close(figure)
-    return buffer.getvalue()
+def plot_data(snapshot):
+    versions = {
+        row["implementation"]: row["statistics"]["version"]
+        for row in collect_observations(snapshot)
+    }
+    datasets = {}
+    for dataset, title in DATASETS.items():
+        series = []
+        for method in METHODS:
+            settings = candidate(snapshot, dataset, method)
+            series.append(
+                {
+                    "method": method,
+                    "version": versions.get(method),
+                    "repetitions": settings["measurement_repetitions"],
+                    "censored": len(censored_repetitions(snapshot, settings)),
+                    "points": convergence_points(snapshot, dataset, method),
+                }
+            )
+        policy = candidate(snapshot, dataset, METHODS[0])["observation_policy"][
+            "profile"
+        ]
+        datasets[dataset] = {
+            "title": title,
+            "target": policy["policy"]["threshold"],
+            "series": series,
+        }
+    return datasets
 
 
 def main():
@@ -314,7 +248,7 @@ def main():
         "--run", action="store_true", help="Run a new comparison first."
     )
     parser.add_argument(
-        "--check", action="store_true", help="Check the retained figure."
+        "--check", action="store_true", help="Check the retained curves."
     )
     args = parser.parse_args()
     if args.run and args.check:
@@ -326,14 +260,14 @@ def main():
         snapshot = run_comparison(executable)
     else:
         snapshot = json.loads((OUTPUT / "lasso.json").read_text())
-    figure = render(snapshot)
-    destination = OUTPUT / "lasso.png"
+    curves = json.dumps(plot_data(snapshot), indent=2, allow_nan=False) + "\n"
+    destination = OUTPUT / "lasso-curves.json"
     if args.check:
-        if destination.read_bytes() != figure:
-            raise ValueError("Regenerate the lasso figure from its retained results.")
-        print("Lasso benchmark figure matches the retained results.")
+        if destination.read_text() != curves:
+            raise ValueError("Regenerate the lasso curves from their retained results.")
+        print("Lasso benchmark curves match the retained results.")
     else:
-        destination.write_bytes(figure)
+        destination.write_text(curves)
         print(f"Wrote {destination.relative_to(ROOT)}")
 
 

@@ -11,10 +11,11 @@
     "check:fallback": "node fallback.mjs --check"
   },
   "dependencies": {
+    "@observablehq/plot": "0.6.19",
     "d3-contour": "4.0.2"
   },
   "devDependencies": {
-    "esbuild": "0.25.12",
-    "@playwright/test": "1.61.1"
+    "@playwright/test": "1.61.1",
+    "esbuild": "0.25.12"
   }
 }

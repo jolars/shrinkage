@@ -40,6 +40,7 @@ result-*
 /docs/widget/target/
 /docs/widget/pkg/
 /docs/widget/dist/
+/docs/widget/benchmark-dist/
 /docs/widget/node_modules/
 /docs/widget/artifacts/
 /packages/r/src/Makevars
