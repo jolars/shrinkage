@@ -37,6 +37,12 @@ workspace with maintained Python source and native stubs. Keep it out of the
 root Rust dependency graph. `docs` contains the shared Diplodocus site and
 Cloudflare Worker configuration.
 
+## Project Status
+
+The project is in an early alpha stage. The public API is still evolving and
+breaking changes are fine before we hit 1.0.0. The priority is a consistent,
+modular, and robust design.
+
 ## Architecture
 
 - Reuse LazyMatrix's matrix capabilities and normalization algebra. Solver
