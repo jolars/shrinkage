@@ -747,6 +747,8 @@ impl<M: RawColumns<f64>, T: SolverObserver + ?Sized> Kernel for CoordinateKernel
     type Error = NumericalFailure;
     type Diagnostics = Diagnostics;
 
+    const RESTRICTED_PROGRESS_FRACTION: f64 = point::COORDINATE_PROGRESS_FRACTION;
+
     fn full_check_due(&self, iteration: usize, moved: bool) -> bool {
         !self.small_working_set() && (!moved || iteration % CHECK_INTERVAL == 0)
     }

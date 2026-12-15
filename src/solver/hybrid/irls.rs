@@ -438,9 +438,10 @@ where
     type Error = FitError<M::Error>;
     type Diagnostics = f64;
 
-    fn full_check_due(&self, iteration: usize, _moved: bool) -> bool {
+    const RESTRICTED_PROGRESS_FRACTION: f64 = point::COORDINATE_PROGRESS_FRACTION;
+
+    fn full_check_due(&self, _iteration: usize, _moved: bool) -> bool {
         self.inner.working.active.len() == self.inner.coefficients.len()
-            || (self.options.criterion.uses_gap() && iteration % self.options.check_every == 0)
     }
 
     fn budget_exhausted(&self) -> bool {

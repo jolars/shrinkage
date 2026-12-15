@@ -40,8 +40,9 @@ pub trait Solver<I, P> {
 
 /// Cyclic coordinate descent settings for Gaussian lasso.
 ///
-/// Small working sets use restricted KKT checks to decide when to widen the
-/// search. Full checks refresh the residuals and establish convergence.
+/// Small working sets use restricted KKT checks to widen the search when the
+/// violation reaches 30% of the last wider check's violation or the KKT
+/// tolerance if larger. Full checks refresh residuals and establish convergence.
 #[derive(Clone, Copy, Debug)]
 pub struct CoordinateDescent {
     stopping_criterion: Option<StoppingCriterion>,

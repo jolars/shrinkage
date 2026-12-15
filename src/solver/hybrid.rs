@@ -160,6 +160,9 @@ impl Default for HybridStep {
 /// Binomial problems use IRLS with weighted hybrid inner solves and Armijo
 /// backtracking on the original objective. Convergence checks use the accepted
 /// logistic iterates. Predictions remain linear predictors.
+/// A restricted mapping check requests wider verification when its violation
+/// reaches 30% of the last wider check's violation, or the stationarity tolerance
+/// if larger. Stalled updates and iteration limits can also request verification.
 /// Dynamic Gap Safe zero screening is enabled by default. Restrictions retain
 /// the complete original penalty, and certificates always use the original
 /// loss. Working sets are independently enabled through [`Self::working_set_policy`].
@@ -268,10 +271,9 @@ impl<V> HybridCoordinateDescent<V> {
     }
 
     /// Set the check interval for Gaussian sweeps and weighted inner solves.
-    /// Gap stopping also checks the original logistic loss at this interval
-    /// in outer iterations.
-    /// Gaussian fits with restricted sets widen checks when local progress
-    /// reaches its target or when updates stall.
+    /// With a restricted working set, Gaussian fits use this interval to check
+    /// the working-set mapping. Logistic fits check the original-loss mapping
+    /// after outer updates.
     pub fn check_every(mut self, count: usize) -> Self {
         self.check_every = count;
         self
@@ -1009,13 +1011,13 @@ where
     type Error = FitError<M::Error>;
     type Diagnostics = f64;
 
+    const RESTRICTED_PROGRESS_FRACTION: f64 = point::COORDINATE_PROGRESS_FRACTION;
+
     fn full_check_due(&self, iteration: usize, moved: bool) -> bool {
         if self.fixed_working_set && !moved {
             return true;
         }
-        (self.fixed_working_set
-            || self.options.criterion.uses_gap()
-            || self.work.working.active.len() == self.work.coefficients.len())
+        (self.fixed_working_set || self.work.working.active.len() == self.work.coefficients.len())
             && iteration % self.options.check_every == 0
     }
 

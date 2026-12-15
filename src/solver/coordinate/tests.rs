@@ -586,6 +586,41 @@ fn automatic_initial_set_includes_the_initial_kkt_violators() {
 }
 
 #[test]
+fn restricted_kkt_progress_admits_an_excluded_feature_before_the_sweep_limit() {
+    let orthogonal = 0.19_f64.sqrt();
+    let raw = Sparse {
+        nrows: 3,
+        columns: vec![
+            vec![(0, 1.0)],
+            vec![(0, -0.9), (1, orthogonal)],
+            vec![(2, 1.0)],
+            vec![],
+        ],
+        visits: Cell::new(0),
+    };
+    let matrix = LazyMatrix::from_column_parts(&raw, None, None);
+    let y = [1.0, 1.9 / orthogonal, 0.5];
+    let fit = solve(
+        &matrix,
+        Gaussian::new(&y).fit_intercept(false),
+        L1::new(0.01),
+        &CoordinateDescent::new()
+            .screening(false)
+            .working_set_policy(WorkingSetPolicy::Adaptive {
+                initial_size: 2,
+                prune: false,
+            })
+            .max_iterations(CHECK_INTERVAL + 1),
+    )
+    .unwrap();
+    // At the first restricted check, the maximum violation is between 10%
+    // and 30% of its initial value, and the third predictor is still excluded.
+    assert_eq!(fit.termination, Termination::IterationLimit);
+    assert_eq!(fit.working_set.full_checks, 3);
+    assert!(fit.coefficients[2] > 0.0);
+}
+
+#[test]
 fn restricted_progress_expands_the_working_set_until_all_violations_are_resolved() {
     let raw = Sparse {
         nrows: 24,

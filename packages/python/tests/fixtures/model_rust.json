@@ -8874,7 +8874,7 @@
           "block_visits": 72,
           "expansions": 0,
           "feature_visits": 110,
-          "full_checks": 8,
+          "full_checks": 9,
           "peak_active_dimension": 4,
           "policy": {
             "initial_size": 10,

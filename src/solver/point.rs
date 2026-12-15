@@ -2,6 +2,8 @@
 
 use crate::Termination;
 
+pub(super) const COORDINATE_PROGRESS_FRACTION: f64 = 0.3;
+
 pub(super) struct Limits {
     pub iterations: usize,
     pub tolerance: f64,
@@ -31,6 +33,9 @@ pub(super) struct Outcome<T> {
 pub(super) trait Kernel {
     type Error;
     type Diagnostics;
+
+    /// Portion of the last wider check's violation allowed on the working set.
+    const RESTRICTED_PROGRESS_FRACTION: f64 = 0.1;
 
     fn initial_check(&mut self) -> Result<bool, Self::Error> {
         Ok(true)
@@ -88,7 +93,9 @@ pub(super) fn solve<K: Kernel>(
             request_check || exhausted || kernel.full_check_due(iteration, moved_step);
         if request_check && restricted_done && moved && !exhausted {
             if let Some(stationarity) = kernel.expand_strong(iteration)? {
-                target = limits.stationarity.max(0.1 * stationarity);
+                target = limits
+                    .stationarity
+                    .max(K::RESTRICTED_PROGRESS_FRACTION * stationarity);
                 moved = false;
                 check_full = false;
             }
@@ -119,7 +126,9 @@ pub(super) fn solve<K: Kernel>(
                     check,
                 });
             }
-            target = limits.stationarity.max(0.1 * check.stationarity);
+            target = limits
+                .stationarity
+                .max(K::RESTRICTED_PROGRESS_FRACTION * check.stationarity);
             moved = false;
         }
 
