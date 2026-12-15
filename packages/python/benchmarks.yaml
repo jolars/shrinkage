@@ -129,6 +129,7 @@ observation-policies:
     threshold: 1.0e-8
     max-observations: 15
     max-active-time: 1 min
+    adaptive-budget: { multiplier: 11 }
     implementations:
       shrinkage: &sweeps
         delivery: fresh_sequence

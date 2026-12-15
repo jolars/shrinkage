@@ -34,6 +34,13 @@ profile when the gap divided by the null-model loss reaches `1e-8`. Celer and
 skglm count working-set subproblems, while Shrinkage and scikit-learn count
 coordinate sweeps. Use the gap and fit time to compare methods.
 
+Metewand calibrates a time budget separately for each dataset. It uses 11 times
+the fastest pilot that reaches the independent gap target, with a one-minute
+ceiling. The budget counts cumulative executor wall time across the fresh fits
+in each repetition. The plot uses individual fit times and shows censoring
+counts. Controls with missing repetitions due to censoring are omitted from the
+curve.
+
 Redraw or check the saved figure without taking new timings:
 
 ```sh

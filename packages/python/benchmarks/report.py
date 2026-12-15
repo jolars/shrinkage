@@ -36,22 +36,40 @@ def candidate(snapshot, dataset, method):
     return selected[0]
 
 
+def censored_repetitions(snapshot, settings):
+    return {
+        profile["measurement_index"]
+        for profile in snapshot.get("profiles", [])
+        if profile["candidate_id"] == settings.get("id")
+        and profile["status"] == "censored"
+    }
+
+
 def collect_observations(snapshot):
     if not snapshot["completeness"]["complete"]:
         raise ValueError("The Metewand comparison is incomplete.")
     rows = [
-        row for row in snapshot["observations"] if row["selected"] and not row["warmup"]
+        row
+        for row in snapshot["observations"]
+        if row["selected"] and not row["warmup"] and row["valid"]
     ]
     expected = {(dataset, method) for dataset in DATASETS for method in METHODS}
-    if {(row["dataset"], row["implementation"]) for row in rows} != expected:
-        raise ValueError("Expected all lasso implementations on every dataset.")
+    observed = {(row["dataset"], row["implementation"]) for row in rows}
+    if not observed <= expected:
+        raise ValueError("Unexpected lasso implementation or dataset.")
+    for dataset, method in expected - observed:
+        settings = candidate(snapshot, dataset, method)
+        if censored_repetitions(snapshot, settings) != set(
+            range(settings["measurement_repetitions"])
+        ):
+            raise ValueError(f"No measurements for {dataset} and {method}.")
     for dataset in DATASETS:
         hashes = {
             snapshot["provenance"][row["provenance_id"]]["dataset"]["output"]["sha256"]
             for row in rows
             if row["dataset"] == dataset
         }
-        if len(hashes) != 1:
+        if len(hashes) > 1:
             raise ValueError(
                 f"Measurements for {dataset} must use the same materialization."
             )
@@ -116,7 +134,9 @@ def convergence_points(snapshot, dataset, method):
         for row in collect_observations(snapshot)
         if row["dataset"] == dataset and row["implementation"] == method
     ]
-    repetitions = candidate(snapshot, dataset, method)["measurement_repetitions"]
+    settings = candidate(snapshot, dataset, method)
+    repetitions = settings["measurement_repetitions"]
+    censored = censored_repetitions(snapshot, settings)
     points = []
 
     def control(row):
@@ -125,7 +145,13 @@ def convergence_points(snapshot, dataset, method):
     for limit in sorted({control(row) for row in rows}):
         selected = [row for row in rows if control(row) == limit]
         indices = {row["measurement_index"] for row in selected}
-        if len(selected) != repetitions or indices != set(range(repetitions)):
+        expected = set(range(repetitions))
+        if len(selected) != len(indices) or not indices <= expected:
+            raise ValueError("Invalid measurement indices.")
+        missing = expected - indices
+        if missing:
+            if missing <= censored:
+                continue
             raise ValueError(
                 "Every plotted control must have the declared repetitions."
             )
@@ -162,17 +188,27 @@ def render(snapshot):
         colors = ("#2563a6", "#bb5725", "#328252", "#794b96")
         for ax, (dataset, title) in zip(axes.flat, DATASETS.items(), strict=True):
             rows = [row for row in observations if row["dataset"] == dataset]
-            n, p = rows[0]["statistics"]["matrix_shape"]
+            shape = rows[0]["statistics"]["matrix_shape"] if rows else None
+            censored = []
             for method, color in zip(METHODS, colors, strict=True):
                 points = convergence_points(snapshot, dataset, method)
                 times = np.array([point["time_ms"] for point in points])
                 gaps = np.maximum(
                     [point["relative_gap"] for point in points], np.finfo(float).eps
                 )
+                settings = candidate(snapshot, dataset, method)
+                count = len(censored_repetitions(snapshot, settings))
+                if count:
+                    censored.append(
+                        f"{method} ({count}/{settings['measurement_repetitions']})"
+                    )
                 version = next(
-                    row["statistics"]["version"]
-                    for row in rows
-                    if row["implementation"] == method
+                    (
+                        row["statistics"]["version"]
+                        for row in observations
+                        if row["implementation"] == method
+                    ),
+                    None,
                 )
                 ax.plot(
                     times,
@@ -181,7 +217,7 @@ def render(snapshot):
                     color=color,
                     linewidth=1.6,
                     markersize=3.5,
-                    label=f"{method} {version}",
+                    label=f"{method} {version}" if version else method,
                 )
                 errors = [
                     [point["time_ms"] - point["time_lower_ms"] for point in points],
@@ -203,7 +239,19 @@ def render(snapshot):
             ax.axhline(target, color="#666666", linestyle="--", linewidth=1)
             ax.set_yscale("log")
             ax.set_xlim(left=0, right=ax.get_xlim()[1] * 1.05)
-            ax.set_title(f"{title} · {n:,} x {p:,}", loc="left", weight="bold")
+            if shape:
+                n, p = shape
+                title = f"{title} · {n:,} x {p:,}"
+            ax.set_title(title, loc="left", weight="bold")
+            if censored:
+                ax.text(
+                    0.98,
+                    0.02,
+                    "Censored: " + ", ".join(censored),
+                    transform=ax.transAxes,
+                    ha="right",
+                    fontsize=8,
+                )
             ax.grid(color="#e5e7eb")
             ax.set_axisbelow(True)
             for spine in ("top", "right", "left"):

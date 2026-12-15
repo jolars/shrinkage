@@ -122,3 +122,33 @@ def test_render_creates_a_figure_from_distinct_datasets():
     for entry in result["candidates"]:
         entry["observation_policy"] = {"profile": {"policy": {"threshold": 1e-8}}}
     assert render(result).startswith(b"\x89PNG\r\n\x1a\n")
+
+
+def test_censored_repetition_hides_incomplete_tail():
+    result = snapshot()
+    settings = result["candidates"][-1]
+    settings["id"] = "rhee2006-celer"
+    result["profiles"] = [
+        {"candidate_id": settings["id"], "measurement_index": 2, "status": "censored"}
+    ]
+    result["observations"].pop()
+    assert [
+        point["iteration_limit"]
+        for point in convergence_points(result, "rhee2006", "celer")
+    ] == [1, 2]
+
+
+def test_fully_censored_method_can_have_no_observations():
+    result = snapshot()
+    settings = result["candidates"][-1]
+    settings["id"] = "rhee2006-celer"
+    result["profiles"] = [
+        {
+            "candidate_id": settings["id"],
+            "measurement_index": index,
+            "status": "censored",
+        }
+        for index in range(3)
+    ]
+    del result["observations"][-9:]
+    assert convergence_points(result, "rhee2006", "celer") == []
