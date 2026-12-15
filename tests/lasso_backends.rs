@@ -22,6 +22,80 @@ const ROWS: [[f64; 4]; 6] = [
 ];
 const Y: [f64; 6] = [1.0, 4.0, 2.0, 3.0, 8.0, 5.0];
 
+#[cfg(feature = "faer_v0_24")]
+#[test]
+fn gram_fits_and_paths_match_residual_fits() {
+    let (dense, sparse) = faer_matrices();
+    let strengths = [0.8, 0.1, 0.05, 0.4, 0.01, 0.0];
+    let options = shrinkage::PathOptions::new()
+        .nlambda(8)
+        .early_stopping(false);
+    for (intercept, normalization) in [
+        (true, Normalization::Auto),
+        (true, Normalization::None),
+        (false, Normalization::Auto),
+        (false, Normalization::None),
+    ] {
+        let residual = Lasso::new(0.1)
+            .fit_intercept(intercept)
+            .normalize(normalization)
+            .tolerance(1e-10);
+        let gram = residual.clone().precompute_gram(true);
+        let check = |actual: &LassoFit, expected: &LassoFit, lambda| {
+            assert_eq!(actual.termination(), Termination::Converged);
+            assert!(actual.kkt_violation() <= 1e-10);
+            close(actual.objective(), expected.objective());
+            verify_diagnostics(actual, intercept, lambda);
+            for (prediction, expected) in actual
+                .predict(&dense)
+                .unwrap()
+                .into_iter()
+                .zip(expected.predict(&dense).unwrap())
+            {
+                close(prediction, expected);
+            }
+        };
+        let fit = residual.fit(&dense, &Y).unwrap();
+        check(&gram.fit(&dense, &Y).unwrap(), &fit, 0.1);
+        check(&gram.fit(&sparse, &Y).unwrap(), &fit, 0.1);
+
+        for (actual, expected) in [
+            (
+                gram.fit_path(&dense, &Y, &strengths).unwrap(),
+                residual.fit_path(&dense, &Y, &strengths).unwrap(),
+            ),
+            (
+                gram.fit_regularization_path(&dense, &Y, &options).unwrap(),
+                residual
+                    .fit_regularization_path(&dense, &Y, &options)
+                    .unwrap(),
+            ),
+        ] {
+            assert_eq!(actual.lambdas(), expected.lambdas());
+            assert_eq!(actual.termination(), expected.termination());
+            for ((penalty, fit), expected) in actual.iter().zip(expected.fits()) {
+                check(fit, expected, penalty.lambda());
+            }
+        }
+
+        #[cfg(feature = "parallel")]
+        {
+            let strengths = [0.8, 0.4, 0.1, 0.05, 0.01];
+            let serial = residual.fit_path(&dense, &Y, &strengths).unwrap();
+            let parallel = shrinkage::ParallelPathOptions::new().anchor_stride(2);
+            let actual = rayon::ThreadPoolBuilder::new()
+                .num_threads(2)
+                .build()
+                .unwrap()
+                .install(|| gram.fit_path_parallel(&dense, &Y, &strengths, &parallel))
+                .unwrap();
+            for ((penalty, fit), expected) in actual.iter().zip(serial.fits()) {
+                check(fit, expected, penalty.lambda());
+            }
+        }
+    }
+}
+
 fn close(actual: f64, expected: f64) {
     assert!(
         (actual - expected).abs() < 1e-7 * (1.0 + expected.abs()),

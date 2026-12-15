@@ -51,10 +51,17 @@ to look for more features. Eligible decreasing paths check sequential strong
 candidates before a full check. The solver refreshes residuals for full checks,
 including at the iteration limit.
 
-Dense and CSC input use column access and $O(n + p)$ solver storage. Sparse
-coordinate updates operate on stored column entries. The solver requires
+The default residual updates use column access and $O(n + p)$ solver storage.
+Sparse coordinate updates operate on stored column entries. The solver requires
 `RawColumns` and `ColumnStats`; it supports typed and runtime Gaussian L1
 problems. Other datafits and penalties require a different solver.
+
+For tall dense designs, enable `precompute_gram(true)` on `CoordinateDescent` or
+`Lasso` to cache the cross-products of the normalized features. The cache uses
+$O(p^2)$ additional storage and is reused across a regularization path. Full
+convergence and screening checks still use the training rows. The precomputation
+can cost more than it saves on a short fit with few active predictors. Sparse
+designs use residual updates.
 
 API:
 [`shrinkage::CoordinateDescent`](https://shrinkage.cc/packages/rust/reference/a483abd31a32ac227c08ded97cd2308397e21a231635317d7b09559f288d410d).

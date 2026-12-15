@@ -48,6 +48,7 @@ pub struct CoordinateDescent {
     stopping_criterion: Option<StoppingCriterion>,
     max_iterations: usize,
     screening: bool,
+    precompute_gram: bool,
     working_set_policy: WorkingSetPolicy,
 }
 
@@ -59,6 +60,7 @@ impl CoordinateDescent {
             stopping_criterion: None,
             max_iterations: 10_000,
             screening: true,
+            precompute_gram: false,
             working_set_policy: WorkingSetPolicy::Auto,
         }
     }
@@ -85,6 +87,17 @@ impl CoordinateDescent {
     /// At zero penalty every coefficient remains eligible for selection.
     pub fn screening(mut self, enabled: bool) -> Self {
         self.screening = enabled;
+        self
+    }
+
+    /// Precompute dense column cross-products for coordinate sweeps.
+    ///
+    /// This is off by default. The cache stores `O(p²)` cross-products for
+    /// `p` features and reuses them across a regularization path.
+    /// Full stopping and screening checks still use the training rows.
+    /// Designs without dense column access use residual updates.
+    pub fn precompute_gram(mut self, enabled: bool) -> Self {
+        self.precompute_gram = enabled;
         self
     }
 

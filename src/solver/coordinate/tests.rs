@@ -82,7 +82,7 @@ fn fixed_intercept_diagnostics_share_one_correlation_pass() {
         for fit_intercept in [false, true] {
             for lambda in [0.0, 0.2, 100.0] {
                 let datafit = Gaussian::new(&y).fit_intercept(fit_intercept);
-                let mut work = Workspace::new(&matrix, datafit).unwrap();
+                let mut work = Workspace::new(&matrix, datafit, &CoordinateDescent::new()).unwrap();
                 work.coefficients.copy_from_slice(&[0.3, -0.6]);
                 work.intercept = if fit_intercept { 0.5 } else { 0.0 };
                 work.residual
@@ -344,7 +344,7 @@ fn path_workspace_retains_storage_and_rebuilds_screening_at_each_strength() {
     let y = [-3.1, -2.9, 2.9, 3.1];
     let datafit = Gaussian::new(&y).fit_intercept(false);
     let options = CoordinateDescent::new().tolerance(1e-10);
-    let mut work = Workspace::new(&matrix, datafit).unwrap();
+    let mut work = Workspace::new(&matrix, datafit, &options).unwrap();
     let pointers = (
         work.coefficients.as_ptr(),
         work.residual.base.as_ptr(),
@@ -438,7 +438,7 @@ fn path_iteration_limits_keep_optimization_parameters() {
     let matrix = LazyMatrix::from_column_parts(&raw, None, None);
     let datafit = Gaussian::new(&[2.0, 4.0, 8.0]);
     let options = CoordinateDescent::new().tolerance(1e-12).max_iterations(1);
-    let mut work = Workspace::new(&matrix, datafit).unwrap();
+    let mut work = Workspace::new(&matrix, datafit, &options).unwrap();
     let first = solve_with_workspace(
         &matrix,
         datafit,
@@ -530,8 +530,12 @@ fn full_checks_include_iteration_limits_between_ten_sweep_boundaries() {
         assert_eq!(fit.iterations, limit);
         assert_eq!(fit.working_set.full_checks, 1 + limit.div_ceil(10));
         assert_eq!(fit.working_set.restricted_checks, 0);
-        let mut work =
-            Workspace::new(&matrix, Gaussian::new(&[-1.0, 1.0]).fit_intercept(false)).unwrap();
+        let mut work = Workspace::new(
+            &matrix,
+            Gaussian::new(&[-1.0, 1.0]).fit_intercept(false),
+            &CoordinateDescent::new(),
+        )
+        .unwrap();
         work.coefficients.copy_from_slice(&fit.coefficients);
         let final_check = work
             .diagnose(

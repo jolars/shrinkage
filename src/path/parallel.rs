@@ -450,7 +450,7 @@ impl<'a, M: RawColumns<f64> + Sync> IntervalPool<'a, M> {
         spare: &'a SpareWorkers,
         progress: Option<PathProgress>,
     ) -> Result<Self, crate::error::NumericalFailure> {
-        let template = Workspace::new(matrix, datafit)?;
+        let template = Workspace::new(matrix, datafit, &solver)?;
         let count = penalties.len();
         let schedule = Schedule {
             ready: VecDeque::new(),

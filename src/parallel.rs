@@ -39,12 +39,10 @@ impl Execution<'_> {
             },
             NonZeroUsize::get,
         );
-        let tasks = folds.unwrap_or_else(|| {
-            if stored_values < 256 * 1024 {
-                1
-            } else {
-                columns
-            }
+        let tasks = folds.unwrap_or(if stored_values < 256 * 1024 {
+            1
+        } else {
+            columns
         });
         let threads = threads.min(tasks);
         if threads <= 1 {

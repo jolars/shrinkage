@@ -3,6 +3,7 @@ use super::point::{self, Check, CheckContext, Kernel, Limits};
 use super::strong::StrongSet;
 use super::working_set::Workspace as WorkingSet;
 use super::{SolverObserver, StepKind};
+use gram::Gram;
 use lazymatrix::{LazyColumn, LazyMatrix, RawColumn, RawColumns};
 
 use super::{CoordinateDescent, StoppingCriterion};
@@ -10,6 +11,7 @@ use crate::error::{NumericalFailure, finite};
 use crate::{Gaussian, L1, Termination, WorkingSetPolicy};
 use crate::{path::PathPoint, screening::gap_safe_radius};
 
+mod gram;
 #[cfg(test)]
 mod tests;
 
@@ -392,6 +394,7 @@ pub(crate) struct Workspace {
     coefficients: Vec<f64>,
     intercept: f64,
     residual: Residual,
+    gram: Option<Gram>,
     reference_loss: f64,
     dual_certificate: Vec<f64>,
     dual_correlations: Vec<f64>,
@@ -413,6 +416,7 @@ impl Workspace {
     pub(crate) fn new<M: RawColumns<f64>>(
         matrix: &LazyMatrix<M>,
         datafit: Gaussian<'_>,
+        options: &CoordinateDescent,
     ) -> Result<Self, NumericalFailure> {
         let n = matrix.nrows() as f64;
         let intercept = if datafit.fit_intercept {
@@ -429,6 +433,11 @@ impl Workspace {
         let summaries: Vec<_> = (0..matrix.ncols())
             .map(|j| ColumnSummary::new(&matrix.column(j)))
             .collect::<Result<_, _>>()?;
+        let gram = if options.precompute_gram {
+            Gram::new(matrix, &summaries, datafit.fit_intercept)
+        } else {
+            None
+        };
         Ok(Self {
             #[cfg(feature = "parallel")]
             summaries: summaries.into(),
@@ -437,6 +446,7 @@ impl Workspace {
             coefficients: vec![0.0; matrix.ncols()],
             intercept,
             residual,
+            gram,
             reference_loss,
             dual_certificate: vec![0.0; matrix.nrows()],
             dual_correlations: vec![0.0; matrix.ncols()],
@@ -461,6 +471,7 @@ impl Workspace {
                 base_sum: 0.0,
                 offset: 0.0,
             },
+            gram: self.gram.as_ref().map(Gram::fork),
             reference_loss: self.reference_loss,
             dual_certificate: vec![0.0; n],
             dual_correlations: vec![0.0; p],
@@ -541,7 +552,7 @@ impl Workspace {
             iteration,
         )?;
         self.working.diagnostics.full_checks += 1;
-        diagnostics(
+        let check = diagnostics(
             matrix,
             datafit.response,
             (
@@ -555,7 +566,37 @@ impl Workspace {
             &self.summaries,
             (datafit, penalty),
             iteration,
-        )
+        )?;
+        if let Some(gram) = &mut self.gram {
+            // Restart the incremental correlations from the refreshed residual.
+            let p = self.correlations.len();
+            gram.correlations[..p].copy_from_slice(&self.correlations);
+            if datafit.fit_intercept {
+                gram.correlations[p] = self.residual.mean(iteration)?;
+            }
+        }
+        Ok(check)
+    }
+
+    fn working_correlation<M: RawColumns<f64>>(
+        &self,
+        matrix: &LazyMatrix<M>,
+        j: usize,
+        n: f64,
+        iteration: usize,
+    ) -> Result<f64, NumericalFailure> {
+        if let Some(gram) = &self.gram {
+            finite(
+                gram.correlations[j],
+                "checking a cached residual correlation",
+                iteration,
+            )
+        } else {
+            Ok(self
+                .residual
+                .dot(&matrix.column(j), &self.summaries[j], iteration)?
+                / n)
+        }
     }
 }
 
@@ -576,7 +617,7 @@ pub(crate) fn solve_observed<M: RawColumns<f64>, T: SolverObserver + ?Sized>(
     initial: Option<crate::InitialPoint<'_>>,
     observer: &mut T,
 ) -> Result<Solution, NumericalFailure> {
-    let mut work = Workspace::new(matrix, datafit)?;
+    let mut work = Workspace::new(matrix, datafit, options)?;
     if let Some(initial) = initial {
         // Public entry points validate the parameters before the numerical kernel.
         work.coefficients.copy_from_slice(initial.coefficients);
@@ -798,15 +839,21 @@ impl<M: RawColumns<f64>, T: SolverObserver + ?Sized> Kernel for CoordinateKernel
         }
         let work = &mut *self.work;
         let mut violation = if self.datafit.fit_intercept {
-            work.residual.mean(iteration)?.abs()
+            let mean = if let Some(gram) = &work.gram {
+                finite(
+                    gram.correlations[work.coefficients.len()],
+                    "checking a cached residual mean",
+                    iteration,
+                )?
+            } else {
+                work.residual.mean(iteration)?
+            };
+            mean.abs()
         } else {
             0.0
         };
         for &j in &work.working.active {
-            let correlation =
-                work.residual
-                    .dot(&self.matrix.column(j), &work.summaries[j], iteration)?
-                    / self.n;
+            let correlation = work.working_correlation(self.matrix, j, self.n, iteration)?;
             violation = violation.max(coordinate_violation(
                 work.coefficients[j],
                 correlation,
@@ -827,10 +874,7 @@ impl<M: RawColumns<f64>, T: SolverObserver + ?Sized> Kernel for CoordinateKernel
         }
         let mut violation: f64 = 0.0;
         for &j in &work.strong.active {
-            let correlation =
-                work.residual
-                    .dot(&self.matrix.column(j), &work.summaries[j], iteration)?
-                    / self.n;
+            let correlation = work.working_correlation(self.matrix, j, self.n, iteration)?;
             let score =
                 coordinate_violation(work.coefficients[j], correlation, self.penalty.lambda);
             work.working.scores[j] = score;
@@ -844,6 +888,19 @@ impl<M: RawColumns<f64>, T: SolverObserver + ?Sized> Kernel for CoordinateKernel
     }
 
     fn advance(&mut self, iteration: usize) -> Result<bool, Self::Error> {
+        if self.work.gram.is_some() {
+            self.advance_sweep::<true>(iteration)
+        } else {
+            self.advance_sweep::<false>(iteration)
+        }
+    }
+}
+
+impl<M: RawColumns<f64>, T: SolverObserver + ?Sized> CoordinateKernel<'_, '_, M, T> {
+    fn advance_sweep<const GRAM: bool>(
+        &mut self,
+        iteration: usize,
+    ) -> Result<bool, NumericalFailure> {
         let work = &mut *self.work;
         let matrix = self.matrix;
         let penalty = self.penalty;
@@ -858,11 +915,17 @@ impl<M: RawColumns<f64>, T: SolverObserver + ?Sized> Kernel for CoordinateKernel
             if summary.norm_squared == 0.0 {
                 continue;
             }
-            let column = matrix.column(j);
+            let column = (!GRAM).then(|| matrix.column(j));
+            let correlation = if GRAM {
+                work.gram.as_ref().unwrap().correlations[j]
+            } else {
+                work.residual
+                    .dot(column.as_ref().unwrap(), summary, iterations)?
+                    / n
+            };
             let curvature = summary.norm_squared / n;
             let partial = finite(
-                work.residual.dot(&column, summary, iterations)? / n
-                    + curvature * work.coefficients[j],
+                correlation + curvature * work.coefficients[j],
                 "computing a coordinate update",
                 iterations,
             )?;
@@ -877,8 +940,16 @@ impl<M: RawColumns<f64>, T: SolverObserver + ?Sized> Kernel for CoordinateKernel
                 iterations,
             )?;
             if delta != 0.0 {
-                work.residual
-                    .subtract_column(&column, summary, delta, iterations)?;
+                if GRAM {
+                    work.gram.as_mut().unwrap().subtract(j, delta);
+                } else {
+                    work.residual.subtract_column(
+                        column.as_ref().unwrap(),
+                        summary,
+                        delta,
+                        iterations,
+                    )?;
+                }
                 work.coefficients[j] = updated;
                 moved = true;
                 notify(
@@ -891,13 +962,22 @@ impl<M: RawColumns<f64>, T: SolverObserver + ?Sized> Kernel for CoordinateKernel
             }
         }
         if datafit.fit_intercept {
-            let delta = work.residual.mean(iterations)?;
+            let p = work.coefficients.len();
+            let delta = if GRAM {
+                work.gram.as_ref().unwrap().correlations[p]
+            } else {
+                work.residual.mean(iterations)?
+            };
             work.intercept = finite(work.intercept + delta, "updating the intercept", iterations)?;
-            work.residual.offset = finite(
-                work.residual.offset - delta,
-                "updating the intercept residual",
-                iterations,
-            )?;
+            if GRAM {
+                work.gram.as_mut().unwrap().subtract(p, delta);
+            } else {
+                work.residual.offset = finite(
+                    work.residual.offset - delta,
+                    "updating the intercept residual",
+                    iterations,
+                )?;
+            }
             moved |= delta != 0.0;
             notify(
                 observer,

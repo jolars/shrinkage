@@ -91,7 +91,7 @@ fn fit_prepared<M: RawColumns<f64> + lazymatrix::MatrixErrorType + ?Sized>(
     datafit: Gaussian<'_>,
     plan: PathPlan<L1>,
 ) -> Result<PathFit<LassoFit, L1>, FitError<M::Error>> {
-    let mut work = Workspace::new(&prepared.matrix, datafit)?;
+    let mut work = Workspace::new(&prepared.matrix, datafit, solver)?;
     let path = plan.fit(|point, measure_deviance| {
         let solution = solve_with_workspace(&prepared.matrix, datafit, point, solver, &mut work)?;
         let deviance = measure_deviance.then(|| work.deviance()).transpose()?;

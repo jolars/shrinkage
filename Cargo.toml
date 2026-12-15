@@ -126,6 +126,11 @@ harness = false
 required-features = ["faer_v0_24"]
 
 [[bench]]
+name = "lasso_gram"
+harness = false
+required-features = ["faer_v0_24"]
+
+[[bench]]
 name = "parallel_paths"
 harness = false
 required-features = ["parallel", "faer_v0_24"]

@@ -8,6 +8,7 @@ the repository root. Use the smallest harness that answers the question.
   | Question                                                       | Starting point                                                                                                           |
   | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
   | Complete dense and CSC Gaussian lasso fits                     | `benches/lasso.rs`                                                                                                       |
+  | Residual and Gram updates on tall dense Gaussian designs       | `benches/lasso_gram.rs`                                                                                                  |
   | Python lasso versus scikit-learn at common accuracy            | `packages/python/benchmarks.yaml`, `packages/python/benchmarks/lasso.py`, and `packages/python/benchmarks/report.py`     |
   | Working-set work and screening costs                           | `benches/working_sets.rs` and `benches/screening.rs`                                                                     |
   | Weighted coordinate IRLS versus proximal fitting               | `benches/irls.rs` and `benches/hybrid_irls.rs`                                                                           |
@@ -44,6 +45,19 @@ alternate measurement order when drift could obscure a small effect. Keep the
 whole paired comparison in one session. Complete preparation before timing.
 Avoid measuring debug builds, tracing observers, or a copied implementation of
 the suspected production kernel.
+
+## Dense Gaussian Gram updates
+
+```sh
+devenv shell -- cargo bench --locked --no-default-features \
+  --features faer_v0_24 --bench lasso_gram
+```
+
+The harness compares two single fits and a 20-strength warm path on each tall
+dense design. It alternates residual and Gram updates for nine paired runs.
+Times include preprocessing, cross-product construction, and convergence checks.
+The harness independently checks the objective and absolute KKT violation on the
+original rows before timing.
 
 ## Parallel Gaussian lasso paths
 

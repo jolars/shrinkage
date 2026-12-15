@@ -16,9 +16,9 @@ use lazymatrix::{ColumnStats, RawColumns};
 /// normalized coefficients. Reported coefficients and predictions use the
 /// original input scale.
 ///
-/// Dense and CSC matrices use the same statically dispatched iteration routine.
-/// Solver storage is `O(n + p)`; neither a normalized matrix nor a Gram matrix
-/// is materialized. Options are validated when [`Self::fit`] is called.
+/// The default residual solver uses `O(n + p)` storage. Dense fits can opt
+/// into cached cross-products with [`Self::precompute_gram`].
+/// Options are validated when [`Self::fit`] is called.
 ///
 /// ```
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -44,6 +44,7 @@ pub struct Lasso {
     supplied_scales: Option<Vec<f64>>,
     stopping_criterion: Option<StoppingCriterion>,
     max_iterations: usize,
+    precompute_gram: bool,
     working_set_policy: WorkingSetPolicy,
 }
 
@@ -63,6 +64,7 @@ impl Lasso {
             supplied_scales: None,
             stopping_criterion: None,
             max_iterations: 10_000,
+            precompute_gram: false,
             working_set_policy: WorkingSetPolicy::Auto,
         }
     }
@@ -140,6 +142,14 @@ impl Lasso {
     /// a finite fit with [`Termination::IterationLimit`], not convergence.
     pub fn max_iterations(mut self, max_iterations: usize) -> Self {
         self.max_iterations = max_iterations;
+        self
+    }
+
+    /// Precompute dense column cross-products and reuse them across a path.
+    ///
+    /// See [`CoordinateDescent::precompute_gram`] for storage and eligibility.
+    pub fn precompute_gram(mut self, enabled: bool) -> Self {
+        self.precompute_gram = enabled;
         self
     }
 
@@ -442,6 +452,7 @@ impl Lasso {
     fn solver(&self) -> CoordinateDescent {
         let mut solver = CoordinateDescent::new()
             .max_iterations(self.max_iterations)
+            .precompute_gram(self.precompute_gram)
             .working_set_policy(self.working_set_policy);
         if let Some(criterion) = self.stopping_criterion {
             solver = solver.terminate_on(criterion);
