@@ -242,6 +242,12 @@ tasks:
       - uv run --locked --project packages/python --group benchmark pytest packages/python/benchmarks
       - uv run --locked --project packages/python --group benchmark python packages/python/benchmarks/report.py --check
 
+  python:bench:clustered:
+    desc: Export Python clustered lasso convergence curves
+    cmds:
+      - uv sync --locked --inexact --project packages/python --group clustered-benchmark --reinstall-package shrinkage --config-settings-package 'shrinkage:build-args=--profile release'
+      - uv run --no-sync --project packages/python python packages/python/benchmarks/clustered.py
+
   python:lint:
     desc: Check Python formatting, types, and native binding lints
     deps: [python:install]
@@ -351,6 +357,7 @@ tasks:
       - docs/widget/src/**/*.rs
       - docs/widget/web/*
       - packages/python/docs/figures/lasso-curves.json
+      - packages/python/docs/figures/clustered-lasso-curves.json
       - docs/widget/package.json
       - docs/widget/package-lock.json
       - docs/widget/build.mjs

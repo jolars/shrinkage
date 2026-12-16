@@ -117,6 +117,8 @@ presentation:
             link: "packages/python/index.html"
           - text: "Lasso benchmark"
             link: "packages/python/benchmarks.html"
+          - text: "Clustered lasso benchmark"
+            link: "packages/python/clustered-lasso-benchmark.html"
     /packages/r/:
       - text: "R"
         items:

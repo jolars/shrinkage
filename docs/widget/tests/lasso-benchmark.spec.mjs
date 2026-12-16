@@ -43,3 +43,27 @@ test("renders four stacked convergence plots in the site theme", async ({
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(dot).toHaveCSS("fill", "rgb(142, 203, 255)");
 });
+
+test("renders two clustered lasso plots per loss with their solvers", async ({
+  page,
+}) => {
+  await page.goto("/packages/python/clustered-lasso-benchmark.html");
+  const datasets = {
+    Diabetes: ["PyLops", "OSQP"],
+    "Auto MPG": ["PyLops", "OSQP"],
+    "Breast Cancer Wisconsin": ["Clarabel"],
+    "Digits parity": ["Clarabel"],
+  };
+  await expect(page.locator("figure.lasso-convergence")).toHaveCount(4);
+  for (const [dataset, methods] of Object.entries(datasets)) {
+    const plot = page.getByLabel(`Clustered lasso convergence on ${dataset}`, {
+      exact: true,
+    });
+    await plot.scrollIntoViewIfNeeded();
+    await expect(plot).toBeVisible();
+    const figure = plot.locator("..");
+    for (const method of ["shrinkage", ...methods]) {
+      await expect(figure.getByText(new RegExp(`^${method} `))).toBeVisible();
+    }
+  }
+});

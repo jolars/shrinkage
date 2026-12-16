@@ -85,3 +85,15 @@ primal objective, as in the research benchmark. It also reports the gap divided
 by the null loss, the scale Shrinkage uses for stopping. A run exits
 unsuccessfully if the benchmark certificate misses its target at any point,
 after recording the point diagnostics.
+
+## Clustered lasso convergence
+
+Regenerate the four clustered lasso plots with a release build of Shrinkage.
+
+```sh
+devenv shell -- task python:bench:clustered
+```
+
+The runner uses Auto MPG from a pinned seaborn-data revision and the bundled
+scikit-learn Diabetes, Breast Cancer Wisconsin, and Digits datasets. It records
+the standardized input and native extension hashes with the plot data.

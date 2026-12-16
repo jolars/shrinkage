@@ -1,0 +1,659 @@
+{
+  "datasets": {
+    "diabetes": {
+      "title": "Diabetes",
+      "target": 1e-06,
+      "loss": "gaussian",
+      "shape": [
+        442,
+        10
+      ],
+      "input_sha256": "025ec1b456c4ead987ba570c8f3e13f00533d5e553c12a55be6856195e70eff4",
+      "l1": 2.3828611457656037,
+      "fusion": 0.2647623495295115,
+      "series": [
+        {
+          "method": "shrinkage",
+          "version": "0.4.0",
+          "repetitions": 5,
+          "censored": 0,
+          "points": [
+            {
+              "iteration_limit": 1,
+              "time_ms": 0.284425,
+              "time_lower_ms": 0.279514,
+              "time_upper_ms": 0.287245,
+              "relative_gap": 0.3536370446662175
+            },
+            {
+              "iteration_limit": 2,
+              "time_ms": 0.288854,
+              "time_lower_ms": 0.286884,
+              "time_upper_ms": 0.291354,
+              "relative_gap": 0.2050873831604504
+            },
+            {
+              "iteration_limit": 4,
+              "time_ms": 0.306415,
+              "time_lower_ms": 0.304664,
+              "time_upper_ms": 0.307864,
+              "relative_gap": 0.018012764893634684
+            },
+            {
+              "iteration_limit": 8,
+              "time_ms": 0.342056,
+              "time_lower_ms": 0.341986,
+              "time_upper_ms": 0.351425,
+              "relative_gap": 0.0346489769317667
+            },
+            {
+              "iteration_limit": 16,
+              "time_ms": 0.436956,
+              "time_lower_ms": 0.433997,
+              "time_upper_ms": 0.448847,
+              "relative_gap": 0.00011335528568697537
+            },
+            {
+              "iteration_limit": 32,
+              "time_ms": 0.575619,
+              "time_lower_ms": 0.567059,
+              "time_upper_ms": 0.575879,
+              "relative_gap": 2.510666679800468e-10
+            }
+          ]
+        },
+        {
+          "method": "PyLops",
+          "version": "2.9.0",
+          "repetitions": 5,
+          "censored": 0,
+          "points": [
+            {
+              "iteration_limit": 1,
+              "time_ms": 0.905974,
+              "time_lower_ms": 0.897213,
+              "time_upper_ms": 0.919904,
+              "relative_gap": 0.47897936344088193
+            },
+            {
+              "iteration_limit": 2,
+              "time_ms": 1.570154,
+              "time_lower_ms": 1.530613,
+              "time_upper_ms": 1.574184,
+              "relative_gap": 0.39681320483583543
+            },
+            {
+              "iteration_limit": 4,
+              "time_ms": 2.867033,
+              "time_lower_ms": 2.865084,
+              "time_upper_ms": 2.870024,
+              "relative_gap": 0.26064595016542075
+            },
+            {
+              "iteration_limit": 8,
+              "time_ms": 5.441293,
+              "time_lower_ms": 5.416982,
+              "time_upper_ms": 5.480513,
+              "relative_gap": 0.11548037051925808
+            },
+            {
+              "iteration_limit": 16,
+              "time_ms": 10.538989,
+              "time_lower_ms": 10.528779,
+              "time_upper_ms": 10.55912,
+              "relative_gap": 0.02724161112283734
+            },
+            {
+              "iteration_limit": 32,
+              "time_ms": 20.188966,
+              "time_lower_ms": 20.128074,
+              "time_upper_ms": 20.270246,
+              "relative_gap": 0.004144172714622366
+            },
+            {
+              "iteration_limit": 64,
+              "time_ms": 38.759116,
+              "time_lower_ms": 38.644774,
+              "time_upper_ms": 38.912108,
+              "relative_gap": 0.001592370540513739
+            },
+            {
+              "iteration_limit": 128,
+              "time_ms": 72.77258,
+              "time_lower_ms": 72.309423,
+              "time_upper_ms": 72.80222,
+              "relative_gap": 8.002931866113998e-07
+            }
+          ]
+        },
+        {
+          "method": "OSQP",
+          "version": "1.1.3",
+          "repetitions": 5,
+          "censored": 0,
+          "points": [
+            {
+              "iteration_limit": 1,
+              "time_ms": 4.109823,
+              "time_lower_ms": 4.107723,
+              "time_upper_ms": 4.245774,
+              "relative_gap": 0.8099999999999998
+            },
+            {
+              "iteration_limit": 2,
+              "time_ms": 4.076752,
+              "time_lower_ms": 4.073052,
+              "time_upper_ms": 4.110892,
+              "relative_gap": 1.4693674622951116
+            },
+            {
+              "iteration_limit": 4,
+              "time_ms": 4.114693,
+              "time_lower_ms": 4.090062,
+              "time_upper_ms": 4.169873,
+              "relative_gap": 1.4850907072877444
+            },
+            {
+              "iteration_limit": 8,
+              "time_ms": 4.138083,
+              "time_lower_ms": 4.128042,
+              "time_upper_ms": 4.142893,
+              "relative_gap": 0.5330258118552356
+            },
+            {
+              "iteration_limit": 16,
+              "time_ms": 4.251814,
+              "time_lower_ms": 4.243334,
+              "time_upper_ms": 4.270194,
+              "relative_gap": 0.02145530491883018
+            },
+            {
+              "iteration_limit": 32,
+              "time_ms": 4.437207,
+              "time_lower_ms": 4.409606,
+              "time_upper_ms": 4.656761,
+              "relative_gap": 0.008246321879616249
+            },
+            {
+              "iteration_limit": 64,
+              "time_ms": 5.060937,
+              "time_lower_ms": 5.059026,
+              "time_upper_ms": 5.137927,
+              "relative_gap": 0.0004971579457970451
+            },
+            {
+              "iteration_limit": 128,
+              "time_ms": 5.696586,
+              "time_lower_ms": 5.671215,
+              "time_upper_ms": 5.739667,
+              "relative_gap": 4.79490408542692e-05
+            },
+            {
+              "iteration_limit": 256,
+              "time_ms": 6.722252,
+              "time_lower_ms": 6.715662,
+              "time_upper_ms": 6.775112,
+              "relative_gap": 3.7076904269771345e-06
+            },
+            {
+              "iteration_limit": 512,
+              "time_ms": 9.350101,
+              "time_lower_ms": 9.325091,
+              "time_upper_ms": 9.403472,
+              "relative_gap": 2.2441984246816525e-08
+            }
+          ]
+        }
+      ]
+    },
+    "auto-mpg": {
+      "title": "Auto MPG",
+      "target": 1e-06,
+      "loss": "gaussian",
+      "shape": [
+        392,
+        6
+      ],
+      "input_sha256": "6ab8c9741663e025ded4ea4d67fb04d547a41b5641e3e8581863848922a7e39d",
+      "l1": 0.4445146357107752,
+      "fusion": 0.08890292714215504,
+      "series": [
+        {
+          "method": "shrinkage",
+          "version": "0.4.0",
+          "repetitions": 5,
+          "censored": 0,
+          "points": [
+            {
+              "iteration_limit": 1,
+              "time_ms": 0.192413,
+              "time_lower_ms": 0.192053,
+              "time_upper_ms": 0.209953,
+              "relative_gap": 0.3260750663578514
+            },
+            {
+              "iteration_limit": 2,
+              "time_ms": 0.195913,
+              "time_lower_ms": 0.194313,
+              "time_upper_ms": 0.198393,
+              "relative_gap": 0.04356027438705396
+            },
+            {
+              "iteration_limit": 4,
+              "time_ms": 0.199523,
+              "time_lower_ms": 0.198783,
+              "time_upper_ms": 0.206623,
+              "relative_gap": 0.014933946184769542
+            },
+            {
+              "iteration_limit": 8,
+              "time_ms": 0.218664,
+              "time_lower_ms": 0.216573,
+              "time_upper_ms": 0.226784,
+              "relative_gap": 0.013698556352240022
+            },
+            {
+              "iteration_limit": 16,
+              "time_ms": 0.279634,
+              "time_lower_ms": 0.260604,
+              "time_upper_ms": 0.280214,
+              "relative_gap": 0.004891431666443339
+            },
+            {
+              "iteration_limit": 32,
+              "time_ms": 0.401126,
+              "time_lower_ms": 0.394806,
+              "time_upper_ms": 0.403606,
+              "relative_gap": 0.0007897099380923436
+            },
+            {
+              "iteration_limit": 64,
+              "time_ms": 0.609189,
+              "time_lower_ms": 0.584049,
+              "time_upper_ms": 0.62645,
+              "relative_gap": 2.0168061195968395e-05
+            },
+            {
+              "iteration_limit": 128,
+              "time_ms": 1.028735,
+              "time_lower_ms": 1.011925,
+              "time_upper_ms": 1.032625,
+              "relative_gap": 1.546094231557334e-08
+            }
+          ]
+        },
+        {
+          "method": "PyLops",
+          "version": "2.9.0",
+          "repetitions": 5,
+          "censored": 0,
+          "points": [
+            {
+              "iteration_limit": 1,
+              "time_ms": 0.777752,
+              "time_lower_ms": 0.771401,
+              "time_upper_ms": 0.797752,
+              "relative_gap": 0.05993692865794768
+            },
+            {
+              "iteration_limit": 2,
+              "time_ms": 1.318179,
+              "time_lower_ms": 1.268699,
+              "time_upper_ms": 1.33059,
+              "relative_gap": 0.06704003490922221
+            },
+            {
+              "iteration_limit": 4,
+              "time_ms": 2.431407,
+              "time_lower_ms": 2.412316,
+              "time_upper_ms": 2.471577,
+              "relative_gap": 0.01966693994554296
+            },
+            {
+              "iteration_limit": 8,
+              "time_ms": 4.548159,
+              "time_lower_ms": 4.493778,
+              "time_upper_ms": 4.58859,
+              "relative_gap": 0.006447951488052157
+            },
+            {
+              "iteration_limit": 16,
+              "time_ms": 8.697712,
+              "time_lower_ms": 8.61136,
+              "time_upper_ms": 8.712942,
+              "relative_gap": 0.0032349470894601716
+            },
+            {
+              "iteration_limit": 32,
+              "time_ms": 17.161749,
+              "time_lower_ms": 17.134329,
+              "time_upper_ms": 17.168479,
+              "relative_gap": 0.0006363797232227113
+            },
+            {
+              "iteration_limit": 64,
+              "time_ms": 34.219227,
+              "time_lower_ms": 33.942722,
+              "time_upper_ms": 34.246848,
+              "relative_gap": 2.6655299185690106e-05
+            },
+            {
+              "iteration_limit": 128,
+              "time_ms": 65.651421,
+              "time_lower_ms": 65.358887,
+              "time_upper_ms": 65.968276,
+              "relative_gap": 4.796852443267825e-08
+            }
+          ]
+        },
+        {
+          "method": "OSQP",
+          "version": "1.1.3",
+          "repetitions": 5,
+          "censored": 0,
+          "points": [
+            {
+              "iteration_limit": 1,
+              "time_ms": 3.858619,
+              "time_lower_ms": 3.779347,
+              "time_upper_ms": 3.960009,
+              "relative_gap": 0.81
+            },
+            {
+              "iteration_limit": 2,
+              "time_ms": 3.832908,
+              "time_lower_ms": 3.812517,
+              "time_upper_ms": 3.867598,
+              "relative_gap": 3.5503714022264865
+            },
+            {
+              "iteration_limit": 4,
+              "time_ms": 3.841878,
+              "time_lower_ms": 3.801737,
+              "time_upper_ms": 4.136343,
+              "relative_gap": 3.122024086359857
+            },
+            {
+              "iteration_limit": 8,
+              "time_ms": 3.828518,
+              "time_lower_ms": 3.802507,
+              "time_upper_ms": 3.892798,
+              "relative_gap": 0.665221059201227
+            },
+            {
+              "iteration_limit": 16,
+              "time_ms": 3.878148,
+              "time_lower_ms": 3.847258,
+              "time_upper_ms": 4.152813,
+              "relative_gap": 0.026968479998424156
+            },
+            {
+              "iteration_limit": 32,
+              "time_ms": 3.998721,
+              "time_lower_ms": 3.98707,
+              "time_upper_ms": 4.012771,
+              "relative_gap": 0.0003369014832181007
+            },
+            {
+              "iteration_limit": 64,
+              "time_ms": 4.355886,
+              "time_lower_ms": 4.285315,
+              "time_upper_ms": 4.481318,
+              "relative_gap": 1.222180858651729e-06
+            },
+            {
+              "iteration_limit": 128,
+              "time_ms": 4.860103,
+              "time_lower_ms": 4.732152,
+              "time_upper_ms": 4.871294,
+              "relative_gap": 2.596455631538097e-09
+            }
+          ]
+        }
+      ]
+    },
+    "breast-cancer": {
+      "title": "Breast Cancer Wisconsin",
+      "target": 1e-06,
+      "loss": "logistic",
+      "shape": [
+        569,
+        30
+      ],
+      "input_sha256": "d2b2a24298af1a080a6ee5ef012e06faa3960e3be554f72dca484bd8f35f0803",
+      "l1": 0.022990916811467234,
+      "fusion": 0.0007927902348781805,
+      "series": [
+        {
+          "method": "shrinkage",
+          "version": "0.4.0",
+          "repetitions": 5,
+          "censored": 0,
+          "points": [
+            {
+              "iteration_limit": 1,
+              "time_ms": 1.014835,
+              "time_lower_ms": 1.000265,
+              "time_upper_ms": 1.028395,
+              "relative_gap": 0.4298353883391104
+            },
+            {
+              "iteration_limit": 2,
+              "time_ms": 1.014806,
+              "time_lower_ms": 0.979135,
+              "time_upper_ms": 1.024975,
+              "relative_gap": 0.2020125358358283
+            },
+            {
+              "iteration_limit": 4,
+              "time_ms": 1.041566,
+              "time_lower_ms": 1.026486,
+              "time_upper_ms": 1.055837,
+              "relative_gap": 0.20011400651461564
+            },
+            {
+              "iteration_limit": 8,
+              "time_ms": 1.094806,
+              "time_lower_ms": 1.075976,
+              "time_upper_ms": 1.097746,
+              "relative_gap": 0.19901937955846893
+            },
+            {
+              "iteration_limit": 16,
+              "time_ms": 1.444832,
+              "time_lower_ms": 1.438121,
+              "time_upper_ms": 1.449432,
+              "relative_gap": 0.04993716625277916
+            },
+            {
+              "iteration_limit": 32,
+              "time_ms": 1.913438,
+              "time_lower_ms": 1.907409,
+              "time_upper_ms": 1.927929,
+              "relative_gap": 0.001032613045248026
+            },
+            {
+              "iteration_limit": 64,
+              "time_ms": 2.569078,
+              "time_lower_ms": 2.567239,
+              "time_upper_ms": 2.570439,
+              "relative_gap": 8.811684010280613e-10
+            }
+          ]
+        },
+        {
+          "method": "Clarabel",
+          "version": "0.11.1",
+          "repetitions": 5,
+          "censored": 0,
+          "points": [
+            {
+              "iteration_limit": 1,
+              "time_ms": 13.164699,
+              "time_lower_ms": 13.127928,
+              "time_upper_ms": 13.297991,
+              "relative_gap": 0.729680591818012
+            },
+            {
+              "iteration_limit": 2,
+              "time_ms": 14.498259,
+              "time_lower_ms": 14.496429,
+              "time_upper_ms": 14.509429,
+              "relative_gap": 0.7266488939506319
+            },
+            {
+              "iteration_limit": 4,
+              "time_ms": 17.235801,
+              "time_lower_ms": 17.114278,
+              "time_upper_ms": 17.266921,
+              "relative_gap": 0.5305130996967975
+            },
+            {
+              "iteration_limit": 8,
+              "time_ms": 22.581881,
+              "time_lower_ms": 22.57587,
+              "time_upper_ms": 22.611691,
+              "relative_gap": 0.004094652347940671
+            },
+            {
+              "iteration_limit": 16,
+              "time_ms": 34.086465,
+              "time_lower_ms": 33.929383,
+              "time_upper_ms": 34.107826,
+              "relative_gap": 3.7222267535504487e-07
+            }
+          ]
+        }
+      ]
+    },
+    "digits-parity": {
+      "title": "Digits parity",
+      "target": 1e-06,
+      "loss": "logistic",
+      "shape": [
+        1797,
+        61
+      ],
+      "input_sha256": "413c276f168d2d1695befef89a8e682fd28f7880e585e05dc64b6bd83e9ac995",
+      "l1": 0.01591090914180626,
+      "fusion": 0.0002651818190301043,
+      "series": [
+        {
+          "method": "shrinkage",
+          "version": "0.4.0",
+          "repetitions": 5,
+          "censored": 0,
+          "points": [
+            {
+              "iteration_limit": 1,
+              "time_ms": 4.944434,
+              "time_lower_ms": 4.932144,
+              "time_upper_ms": 4.961685,
+              "relative_gap": 0.3314385612428496
+            },
+            {
+              "iteration_limit": 2,
+              "time_ms": 4.975235,
+              "time_lower_ms": 4.908724,
+              "time_upper_ms": 5.009606,
+              "relative_gap": 0.24107039604505653
+            },
+            {
+              "iteration_limit": 4,
+              "time_ms": 5.042796,
+              "time_lower_ms": 5.030136,
+              "time_upper_ms": 5.071297,
+              "relative_gap": 0.19058350414424471
+            },
+            {
+              "iteration_limit": 8,
+              "time_ms": 5.241749,
+              "time_lower_ms": 5.130637,
+              "time_upper_ms": 5.243749,
+              "relative_gap": 0.17170084524452583
+            },
+            {
+              "iteration_limit": 16,
+              "time_ms": 6.446037,
+              "time_lower_ms": 6.444647,
+              "time_upper_ms": 6.447777,
+              "relative_gap": 0.042624667113679994
+            },
+            {
+              "iteration_limit": 32,
+              "time_ms": 9.184328,
+              "time_lower_ms": 9.059857,
+              "time_upper_ms": 9.189438,
+              "relative_gap": 0.0009298178760945657
+            },
+            {
+              "iteration_limit": 64,
+              "time_ms": 13.420722,
+              "time_lower_ms": 13.419132,
+              "time_upper_ms": 13.508283,
+              "relative_gap": 2.997424650679353e-10
+            }
+          ]
+        },
+        {
+          "method": "Clarabel",
+          "version": "0.11.1",
+          "repetitions": 5,
+          "censored": 0,
+          "points": [
+            {
+              "iteration_limit": 1,
+              "time_ms": 67.369937,
+              "time_lower_ms": 67.347067,
+              "time_upper_ms": 67.454028,
+              "relative_gap": 0.6358399330681707
+            },
+            {
+              "iteration_limit": 2,
+              "time_ms": 75.611211,
+              "time_lower_ms": 75.568741,
+              "time_upper_ms": 75.783044,
+              "relative_gap": 0.6485989363832776
+            },
+            {
+              "iteration_limit": 4,
+              "time_ms": 92.070809,
+              "time_lower_ms": 91.795055,
+              "time_upper_ms": 92.271862,
+              "relative_gap": 0.4597539015837361
+            },
+            {
+              "iteration_limit": 8,
+              "time_ms": 124.720811,
+              "time_lower_ms": 124.6381,
+              "time_upper_ms": 124.909963,
+              "relative_gap": 0.03222566233757238
+            },
+            {
+              "iteration_limit": 16,
+              "time_ms": 191.847902,
+              "time_lower_ms": 191.146772,
+              "time_upper_ms": 191.954274,
+              "relative_gap": 5.2060365768757296e-05
+            },
+            {
+              "iteration_limit": 32,
+              "time_ms": 293.825647,
+              "time_lower_ms": 293.695632,
+              "time_upper_ms": 294.651319,
+              "relative_gap": 9.248084420083605e-11
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "native_sha256": "378ccbde43bb5a5cdd0850686413701029c978f35c89aace7bb4ebc80d6e5df9",
+  "python": "3.13.15",
+  "packages": {
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "cvxpy": "1.9.4"
+  }
+}
