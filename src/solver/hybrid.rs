@@ -121,6 +121,17 @@ impl ReducedCoordinatePenalty for Slope {
     type State = slope::State;
 }
 
+fn compact_succeeded<E>(
+    result: Result<(), FitError>,
+    iteration: usize,
+) -> Result<bool, FitError<E>> {
+    match result {
+        Ok(()) => Ok(true),
+        Err(FitError::NumericalFailure { .. }) => Ok(false),
+        Err(error) => Err(FitError::from_component(error, iteration)),
+    }
+}
+
 /// Curvature policy for [`HybridCoordinateDescent`]'s proximal-gradient transitions.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum HybridStep {
@@ -295,7 +306,8 @@ impl<V> HybridCoordinateDescent<V> {
     /// Use a compact Gram factor for tall, dense Gaussian fits.
     ///
     /// This is off by default. The factor and compact columns use `O(p²)`
-    /// storage for `p` features and are reused across a regularization path.
+    /// storage for `p` features. The first sweep builds them for reuse across a
+    /// regularization path.
     /// Full stopping and screening checks use the original rows. Fits with
     /// sparse input, an unreliable factor, or logistic loss use row updates.
     pub fn precompute_gram(mut self, enabled: bool) -> Self {
@@ -529,20 +541,58 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
         }
     }
 
-    fn configure_gram<M: RawColumns<f64>>(
+    fn reset_partitions(&mut self, nrows: usize) {
+        let p = self.coefficients.len();
+        self.state = P::State::new(nrows, p);
+        self.pending = P::State::new(nrows, p);
+        self.state.set_screened(&self.working.zeroed);
+        self.pending.set_screened(&self.working.zeroed);
+    }
+
+    fn start_gram_sweeps<M, V>(
         &mut self,
-        matrix: &lazymatrix::LazyMatrix<M>,
-        fit_intercept: bool,
-    ) {
-        if self.gram_attempted {
-            return;
-        }
+        design: &mut NativeDesign<M, V>,
+        datafit: Model<'_>,
+        penalty: &P,
+        iteration: usize,
+    ) -> Result<(), FitError<M::Error>>
+    where
+        M: RawColumns<f64> + MatVecInto<V> + MatTransposeVecInto<V>,
+        V: ProximalVector,
+    {
         self.gram_attempted = true;
-        self.gram = CompactGaussian::new(matrix, fit_intercept);
-        if let Some(gram) = &self.gram {
-            self.state = P::State::new(gram.nrows(), matrix.ncols());
-            self.pending = P::State::new(gram.nrows(), matrix.ncols());
+        if let Some(mut gram) = CompactGaussian::new(design.matrix(), datafit.fits_intercept()) {
+            let intercept_gradient = match self.full_intercept_gradient {
+                Some(gradient) => gradient,
+                None => self.prepare_selected(design, datafit, iteration, Selection::Full)?,
+            };
+            if gram
+                .reanchor(
+                    &self.coefficients,
+                    self.intercept,
+                    &self.gradient,
+                    intercept_gradient,
+                )
+                .is_some()
+            {
+                self.reset_partitions(gram.nrows());
+                if compact_succeeded(
+                    self.state.rebuild(
+                        &gram.matrix(),
+                        &self.coefficients,
+                        gram.residual(),
+                        penalty,
+                        iteration,
+                    ),
+                    iteration,
+                )? {
+                    self.gram = Some(gram);
+                    return Ok(());
+                }
+                self.reset_partitions(design.nrows());
+            }
         }
+        self.rebuild_current_rows(design, datafit, penalty, iteration)
     }
 
     fn prepare<'a, O: ProximalDesign>(
@@ -578,24 +628,22 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
         iteration: usize,
         selection: Selection,
     ) -> Result<f64, FitError<O::Error>> {
+        let datafit = datafit.into();
         self.full_intercept_gradient = None;
         if !matches!(selection, Selection::Full) {
             if let Some(gram) = &mut self.gram {
-                let active = match selection {
-                    Selection::Working if self.working.initialized => &self.working.active,
-                    Selection::Strong => &self.strong.active,
-                    _ => &self.screening.active,
-                };
-                gram.refresh_residual(&self.coefficients, self.intercept);
-                let intercept_gradient = gram.gradient(active, &mut self.gradient);
-                for &g in &self.gradient {
-                    finite(g, "computing the compact hybrid gradient", iteration)?;
+                if gram.refresh_residual::<true>(&self.coefficients, self.intercept) {
+                    let active = match selection {
+                        Selection::Working if self.working.initialized => &self.working.active,
+                        Selection::Strong => &self.strong.active,
+                        _ => &self.screening.active,
+                    };
+                    let intercept_gradient = gram.gradient(active, &mut self.gradient);
+                    if intercept_gradient.is_finite() && self.gradient.iter().all(|g| g.is_finite())
+                    {
+                        return Ok(intercept_gradient);
+                    }
                 }
-                return Ok(finite(
-                    intercept_gradient,
-                    "computing the compact hybrid intercept gradient",
-                    iteration,
-                )?);
             }
         }
         // The initialized working set contains the support. A narrow set can
@@ -618,7 +666,6 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
             self.screening
                 .forward(design, &self.coefficients, &mut self.residual)?;
         }
-        let datafit = datafit.into();
         let full_gaussian =
             matches!(selection, Selection::Full) && matches!(datafit, Model::Gaussian(_));
         if full_gaussian {
@@ -676,12 +723,184 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
                 } else {
                     // Resume with original rows at the next PG transition.
                     self.gram = None;
-                    self.state = P::State::new(design.nrows(), design.ncols());
-                    self.pending = P::State::new(design.nrows(), design.ncols());
+                    self.reset_partitions(design.nrows());
                 }
             }
         }
         Ok(intercept_gradient)
+    }
+
+    fn refresh_sweep_residual<O: ProximalDesign>(
+        &mut self,
+        design: &mut O,
+        datafit: Model<'_>,
+        candidate_intercept: Option<f64>,
+        iteration: usize,
+    ) -> Result<(), FitError<O::Error>> {
+        let (coefficients, intercept) = match candidate_intercept {
+            Some(intercept) => (&self.candidate, intercept),
+            None => (&self.coefficients, self.intercept),
+        };
+        let columns = if self.working.initialized {
+            design.selected_columns()
+        } else {
+            None
+        };
+        if let Some(columns) = columns {
+            columns.forward_active(coefficients, &self.working.active, &mut self.product)?;
+        } else {
+            self.screening
+                .forward(design, coefficients, &mut self.product)?;
+        }
+        datafit.refresh(
+            &mut self.product,
+            intercept,
+            &mut self.derivative,
+            iteration,
+        )?;
+        Ok(())
+    }
+
+    fn rebuild_current_rows<M, V>(
+        &mut self,
+        design: &mut NativeDesign<M, V>,
+        datafit: Model<'_>,
+        penalty: &P,
+        iteration: usize,
+    ) -> Result<(), FitError<M::Error>>
+    where
+        M: RawColumns<f64> + MatVecInto<V> + MatTransposeVecInto<V>,
+        V: ProximalVector,
+    {
+        let residual = if self.full_intercept_gradient.is_some() {
+            &self.residual
+        } else {
+            self.refresh_sweep_residual(design, datafit, None, iteration)?;
+            &self.product
+        };
+        self.state.rebuild(
+            design.matrix(),
+            &self.coefficients,
+            residual,
+            penalty,
+            iteration,
+        )
+    }
+
+    fn rebuild_candidate<M, V>(
+        &mut self,
+        design: &mut NativeDesign<M, V>,
+        datafit: Model<'_>,
+        penalty: &P,
+        intercept: f64,
+        iteration: usize,
+    ) -> Result<(), FitError<M::Error>>
+    where
+        M: RawColumns<f64> + MatVecInto<V> + MatTransposeVecInto<V>,
+        V: ProximalVector,
+    {
+        let mut rows_ready = false;
+        if let Some(gram) = &mut self.gram {
+            let stable = gram.refresh_residual::<true>(&self.candidate, intercept);
+            if !stable {
+                self.refresh_sweep_residual(design, datafit, Some(intercept), iteration)?;
+                design.transpose(&self.derivative, &mut self.gradient)?;
+                rows_ready = true;
+            }
+            let gram = self.gram.as_mut().unwrap();
+            let projected = stable || {
+                let intercept_gradient = if datafit.fits_intercept() {
+                    self.derivative.iter().sum()
+                } else {
+                    0.0
+                };
+                gram.reanchor(
+                    &self.candidate,
+                    intercept,
+                    &self.gradient,
+                    intercept_gradient,
+                )
+                .is_some()
+            };
+            if projected
+                && compact_succeeded(
+                    self.pending.rebuild(
+                        &gram.matrix(),
+                        &self.candidate,
+                        gram.residual(),
+                        penalty,
+                        iteration,
+                    ),
+                    iteration,
+                )?
+            {
+                return Ok(());
+            }
+            self.gram = None;
+            self.reset_partitions(design.nrows());
+        }
+        if !rows_ready {
+            self.refresh_sweep_residual(design, datafit, Some(intercept), iteration)?;
+        }
+        self.pending.rebuild(
+            design.matrix(),
+            &self.candidate,
+            &self.product,
+            penalty,
+            iteration,
+        )
+    }
+
+    fn sweep<M, V, T>(
+        &mut self,
+        design: &mut NativeDesign<M, V>,
+        datafit: Model<'_>,
+        penalty: &P,
+        iteration: usize,
+        observer: &mut T,
+    ) -> Result<(), FitError<M::Error>>
+    where
+        M: RawColumns<f64> + MatVecInto<V> + MatTransposeVecInto<V>,
+        V: ProximalVector,
+        T: SolverObserver + ?Sized,
+    {
+        let fit_intercept = datafit.fits_intercept();
+        if let Some(gram) = &self.gram {
+            let intercept = self.intercept;
+            let result = self
+                .state
+                .prepare_sweep(&gram.matrix(), &self.coefficients, penalty, iteration)
+                .and_then(|()| {
+                    self.state.sweep_observed(
+                        &mut self.coefficients,
+                        &mut self.intercept,
+                        fit_intercept,
+                        penalty,
+                        iteration,
+                        observer,
+                    )
+                });
+            if compact_succeeded(result, iteration)? {
+                return Ok(());
+            }
+            // A failed sweep may already have moved some blocks. Retry from
+            // the coefficients and intercept before the sweep.
+            self.coefficients.copy_from_slice(&self.direction);
+            self.intercept = intercept;
+            self.gram = None;
+            self.reset_partitions(design.nrows());
+            self.rebuild_current_rows(design, datafit, penalty, iteration)?;
+        }
+        self.state
+            .prepare_sweep(design.matrix(), &self.coefficients, penalty, iteration)?;
+        self.state.sweep_observed(
+            &mut self.coefficients,
+            &mut self.intercept,
+            fit_intercept,
+            penalty,
+            iteration,
+            observer,
+        )
     }
 
     fn trial_selected<E>(
@@ -1207,17 +1426,22 @@ where
             // Record the partition at the returned coefficients, including an
             // initially optimal point that did not take any updates.
             if let Some(gram) = &mut work.gram {
-                gram.refresh_residual(&work.coefficients, work.intercept);
-                work.pending
-                    .rebuild(
+                gram.refresh_residual::<false>(&work.coefficients, work.intercept);
+                if !compact_succeeded(
+                    work.pending.rebuild(
                         &gram.matrix(),
                         &work.coefficients,
                         gram.residual(),
                         self.penalty,
                         iteration,
-                    )
-                    .map_err(|error| FitError::from_component(error, iteration))?;
-            } else {
+                    ),
+                    iteration,
+                )? {
+                    work.gram = None;
+                    work.reset_partitions(self.design.nrows());
+                }
+            }
+            if work.gram.is_none() {
                 work.pending.rebuild(
                     self.design.matrix(),
                     &work.coefficients,
@@ -1276,6 +1500,9 @@ where
         let datafit = self.datafit;
         let penalty = self.penalty;
         let options = self.options;
+        let gram_pending = options.precompute_gram
+            && !work.gram_attempted
+            && matches!(datafit, Model::Gaussian(_));
         let previous_intercept = work.intercept;
         work.direction.copy_from_slice(&work.coefficients);
         let moved_step;
@@ -1336,49 +1563,13 @@ where
             moved_step =
                 candidate_intercept != work.intercept || work.candidate != work.coefficients;
             work.working.diagnostics.feature_visits += work.working.active.len();
-            if let Some(gram) = &mut work.gram {
-                gram.refresh_residual(&work.candidate, candidate_intercept);
-                work.pending
-                    .rebuild(
-                        &gram.matrix(),
-                        &work.candidate,
-                        gram.residual(),
-                        penalty,
-                        iteration,
-                    )
-                    .map_err(|error| FitError::from_component(error, iteration))?;
-            } else {
-                let columns = if work.working.initialized {
-                    design.selected_columns()
-                } else {
-                    None
-                };
-                if let Some(columns) = columns {
-                    columns.forward_active(
-                        &work.candidate,
-                        &work.working.active,
-                        &mut work.product,
-                    )?;
-                } else {
-                    work.screening
-                        .forward(design, &work.candidate, &mut work.product)?;
-                }
-                datafit.refresh(
-                    &mut work.product,
-                    candidate_intercept,
-                    &mut work.derivative,
-                    iteration,
-                )?;
-                work.pending.rebuild(
-                    design.matrix(),
-                    &work.candidate,
-                    &work.product,
-                    penalty,
-                    iteration,
-                )?;
+            // The first sweep can build its partition directly on compact
+            // rows. A PG-only fit can defer the partition to final reporting.
+            if !gram_pending {
+                work.rebuild_candidate(design, datafit, penalty, candidate_intercept, iteration)?;
+                std::mem::swap(&mut work.state, &mut work.pending);
             }
             std::mem::swap(&mut work.coefficients, &mut work.candidate);
-            std::mem::swap(&mut work.state, &mut work.pending);
             work.intercept = candidate_intercept;
             self.progress.curvature = trial_curvature;
             self.progress.pg_steps += 1;
@@ -1392,27 +1583,11 @@ where
                 StepKind::ProximalGradient,
             );
         } else {
-            work.full_intercept_gradient = None;
-            if let Some(gram) = &work.gram {
-                work.state
-                    .prepare_sweep(&gram.matrix(), &work.coefficients, penalty, iteration)
-                    .map_err(|error| FitError::from_component(error, iteration))?;
-            } else {
-                work.state.prepare_sweep(
-                    design.matrix(),
-                    &work.coefficients,
-                    penalty,
-                    iteration,
-                )?;
+            if gram_pending {
+                work.start_gram_sweeps(design, datafit, penalty, iteration)?;
             }
-            work.state.sweep_observed(
-                &mut work.coefficients,
-                &mut work.intercept,
-                datafit.fits_intercept(),
-                penalty,
-                iteration,
-                self.observer,
-            )?;
+            work.sweep(design, datafit, penalty, iteration, self.observer)?;
+            work.full_intercept_gradient = None;
             moved_step =
                 previous_intercept != work.intercept || work.direction != work.coefficients;
             let (features, blocks) = work.state.sweep_visits();
@@ -1539,9 +1714,6 @@ where
     P: ReducedCoordinatePenalty,
 {
     let penalty = path_point.penalty;
-    if options.precompute_gram {
-        work.configure_gram(design.matrix(), datafit.fit_intercept);
-    }
     if !path_point.on_path {
         work.full_intercept_gradient = None;
     }

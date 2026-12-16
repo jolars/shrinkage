@@ -1,9 +1,35 @@
 use std::sync::Arc;
+#[cfg(feature = "parallel")]
+use std::sync::OnceLock;
 
 use lazymatrix::{LazyMatrix, RawColumns};
 
 use super::ColumnSummary;
 use crate::solver::gram::CrossProducts;
+
+#[derive(Clone, Default)]
+pub(super) struct PendingGram {
+    // Forks can reach their first sweep at different path points. Share the
+    // build result, including an ineligible design, across their workspaces.
+    #[cfg(feature = "parallel")]
+    products: Arc<OnceLock<Option<Arc<CrossProducts>>>>,
+}
+
+impl PendingGram {
+    fn get_or_build(
+        &self,
+        build: impl FnOnce() -> Option<CrossProducts>,
+    ) -> Option<Arc<CrossProducts>> {
+        #[cfg(feature = "parallel")]
+        {
+            self.products.get_or_init(|| build().map(Arc::new)).clone()
+        }
+        #[cfg(not(feature = "parallel"))]
+        {
+            build().map(Arc::new)
+        }
+    }
+}
 
 pub(super) struct Gram {
     // The full symmetric matrix makes every coordinate update contiguous.
@@ -14,17 +40,20 @@ pub(super) struct Gram {
 
 impl Gram {
     pub(super) fn new<M: RawColumns<f64>>(
+        pending: &PendingGram,
         matrix: &LazyMatrix<M>,
         summaries: &[ColumnSummary],
         fit_intercept: bool,
     ) -> Option<Self> {
-        let products = CrossProducts::new(matrix, fit_intercept, |j| {
-            let summary = &summaries[j];
-            (summary.sum, summary.norm_squared)
+        let products = pending.get_or_build(|| {
+            CrossProducts::new(matrix, fit_intercept, |j| {
+                let summary = &summaries[j];
+                (summary.sum, summary.norm_squared)
+            })
         })?;
         let correlations = vec![0.0; products.size()];
         Some(Self {
-            products: Arc::new(products),
+            products,
             correlations,
         })
     }

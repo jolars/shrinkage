@@ -57,8 +57,8 @@ Sparse coordinate updates operate on stored column entries. The solver requires
 problems. Other datafits and penalties require a different solver.
 
 For tall dense designs, enable `precompute_gram(true)` on `CoordinateDescent` or
-`Lasso` to cache the cross-products of the normalized features. The cache uses
-$O(p^2)$ additional storage and is reused across a regularization path. Full
+`Lasso` to cache the cross-products of the normalized features. The first sweep
+builds the cache, which uses $O(p^2)$ storage and is reused across a path. Full
 convergence and screening checks still use the training rows. The precomputation
 can cost more than it saves on a short fit with few active predictors. Sparse
 designs use residual updates.

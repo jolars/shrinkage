@@ -15,6 +15,7 @@ pub(super) struct CompactGaussian {
     anchor_intercept: f64,
     anchor_residual: Vec<f64>,
     product: Vec<f64>,
+    magnitude: Vec<f64>,
     fit_intercept: bool,
     norm_error_scale: f64,
 }
@@ -33,13 +34,13 @@ impl CompactGaussian {
             let column = matrix.column(j);
             (column.sum(), column.norm_squared())
         })?;
-        let lower = square_root(&gram, fit_intercept)?;
+        let roundoff = 64.0 * f64::EPSILON * (matrix.nrows() as f64 + size as f64 + 1.0);
+        let lower = square_root(&gram, fit_intercept, roundoff)?;
         let trace: f64 = (0..size).map(|i| gram.row(i)[i]).sum();
         if !trace.is_finite() {
             return None;
         }
-        let norm_error_scale =
-            64.0 * f64::EPSILON * (matrix.nrows() as f64 + size as f64 + 1.0) * trace.sqrt();
+        let norm_error_scale = roundoff * trace.sqrt();
         let mut columns = Vec::new();
         columns.try_reserve_exact(p.checked_mul(size)?).ok()?;
         let scale = (size as f64).sqrt();
@@ -57,6 +58,7 @@ impl CompactGaussian {
             anchor_intercept: 0.0,
             anchor_residual: vec![0.0; size],
             product: vec![0.0; size],
+            magnitude: vec![0.0; size],
             fit_intercept,
             norm_error_scale,
         })
@@ -115,22 +117,54 @@ impl CompactGaussian {
         }
         self.anchor.copy_from_slice(coefficients);
         self.anchor_intercept = intercept;
-        Some(&self.anchor_residual)
+        self.product.copy_from_slice(&self.anchor_residual);
+        Some(&self.product)
     }
 
-    pub(super) fn refresh_residual(&mut self, coefficients: &[f64], intercept: f64) {
+    /// Form the residual relative to the anchor. When checking cancellation,
+    /// compare each result with the sum of magnitudes of its contributions.
+    pub(super) fn refresh_residual<const CHECK: bool>(
+        &mut self,
+        coefficients: &[f64],
+        intercept: f64,
+    ) -> bool {
         let size = self.nrows();
         let delta_intercept = intercept - self.anchor_intercept;
         for (r, &base) in self.product.iter_mut().zip(&self.anchor_residual) {
             *r = base - delta_intercept;
+        }
+        if CHECK {
+            for (magnitude, &base) in self.magnitude.iter_mut().zip(&self.anchor_residual) {
+                *magnitude = base.abs() + delta_intercept.abs();
+            }
         }
         for ((&coefficient, &anchor), column) in coefficients
             .iter()
             .zip(&self.anchor)
             .zip(self.columns.chunks_exact(size))
         {
-            add_scaled(&mut self.product, column, anchor - coefficient);
+            let change = anchor - coefficient;
+            if CHECK {
+                if change != 0.0 {
+                    for ((r, magnitude), &entry) in
+                        self.product.iter_mut().zip(&mut self.magnitude).zip(column)
+                    {
+                        let update = change * entry;
+                        *r += update;
+                        *magnitude += update.abs();
+                    }
+                }
+            } else {
+                add_scaled(&mut self.product, column, change);
+            }
         }
+        let guard = 64.0 * f64::EPSILON.sqrt() * size as f64;
+        !CHECK
+            || self
+                .product
+                .iter()
+                .zip(&self.magnitude)
+                .all(|(&r, &m)| r.is_finite() && m.is_finite() && r.abs() >= guard * m)
     }
 
     pub(super) fn residual(&self) -> &[f64] {
@@ -183,13 +217,12 @@ fn add_scaled(destination: &mut [f64], column: &[f64], multiplier: f64) {
 }
 
 /// Row-major Cholesky factor. When present, the intercept is factored first.
-fn square_root(gram: &CrossProducts, fit_intercept: bool) -> Option<Vec<f64>> {
+fn square_root(gram: &CrossProducts, fit_intercept: bool, guard: f64) -> Option<Vec<f64>> {
     let size = gram.size();
     let mut lower = Vec::new();
     lower.try_reserve_exact(size * size).ok()?;
     lower.resize(size * size, 0.0);
     let feature = |j| (j + size - usize::from(fit_intercept)) % size;
-    let guard = 64.0 * f64::EPSILON * size as f64;
     for i in 0..size {
         let (previous, current) = lower.split_at_mut(i * size);
         let row = &mut current[..size];
@@ -200,12 +233,33 @@ fn square_root(gram: &CrossProducts, fit_intercept: bool) -> Option<Vec<f64>> {
         }
         let diagonal = entries[feature(i)];
         let pivot = diagonal - row[..i].iter().map(|a| a * a).sum::<f64>();
-        if !pivot.is_finite() || pivot <= guard * diagonal {
+        if !pivot.is_normal() || pivot <= guard * diagonal {
             return None;
         }
         row[i] = pivot.sqrt();
     }
-    Some(lower)
+    // Bound the squared norm of the inverse after scaling by the feature
+    // norms. Small pivots alone miss directions that cancel across columns.
+    let mut inverse_column = vec![0.0; size];
+    let mut inverse_norm_squared = 0.0;
+    for j in 0..size {
+        let column = feature(j);
+        inverse_column[j] = gram.row(column)[column].sqrt() / lower[j * size + j];
+        inverse_norm_squared += inverse_column[j] * inverse_column[j];
+        for i in j + 1..size {
+            let row = &lower[i * size..][..=i];
+            let product: f64 = row[j..i]
+                .iter()
+                .zip(&inverse_column[j..i])
+                .map(|(a, b)| a * b)
+                .sum();
+            let entry = -product / row[i];
+            inverse_column[i] = entry;
+            inverse_norm_squared += entry * entry;
+        }
+    }
+    let relative_error = guard * size as f64 * inverse_norm_squared;
+    (relative_error <= 0.01).then_some(lower)
 }
 
 // An orthogonal reflection taking the intercept basis vector to 1 / sqrt(n).
@@ -311,7 +365,7 @@ mod tests {
                 (anchor, anchor_intercept),
                 ([-0.3, 0.8], 2.0 * anchor_intercept),
             ] {
-                gram.refresh_residual(&beta, beta_0);
+                gram.refresh_residual::<false>(&beta, beta_0);
                 let mut actual = [0.0; 2];
                 let actual_intercept = gram.gradient(&[0, 1], &mut actual);
                 let (expected, expected_intercept) = gradient(beta, beta_0);
@@ -346,5 +400,18 @@ mod tests {
             assert!(CompactGaussian::new(&matrix, false).is_none());
             assert!(CompactGaussian::new(&matrix, true).is_none());
         }
+    }
+
+    #[test]
+    fn rejects_subnormal_pivots() {
+        let matrix = LazyMatrix::from_column_parts(
+            Columns {
+                values: &[3.15e-162; 4],
+                nrows: 4,
+            },
+            None,
+            None,
+        );
+        assert!(CompactGaussian::new(&matrix, false).is_none());
     }
 }

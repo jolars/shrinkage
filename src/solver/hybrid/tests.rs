@@ -14,6 +14,148 @@ fn close(actual: f64, expected: f64) {
     );
 }
 
+#[cfg(feature = "ndarray_v0_17")]
+mod gram_fits {
+    use super::*;
+    use ndarray::{Array1, Array2, ShapeBuilder};
+
+    fn two_steps(curvature: f64) -> HybridCoordinateDescent<Array1<f64>> {
+        HybridCoordinateDescent::new()
+            .precompute_gram(true)
+            .working_sets(false)
+            .screening(false)
+            .tolerance(1e-12)
+            .max_iterations(2)
+            .step_policy(HybridStep::Backtracking {
+                initial_curvature: Some(curvature),
+                max_backtracks: 50,
+            })
+    }
+
+    #[test]
+    fn gram_factor_rejects_cancellation_across_three_columns() {
+        let z = [1.0, 1.0, -1.0, -1.0];
+        let v = [1.0, -1.0, 1.0, -1.0];
+        let y = [1.0, -1.0, -1.0, 1.0];
+        let x = Array2::from_shape_fn((4, 3).f(), |(i, j)| match j {
+            0 => z[i],
+            1 => -z[i] - 1.01e-5 * v[i],
+            _ => 1.01e-5 * v[i] + 6.7e-9 * y[i],
+        });
+        let problem = PenalizedProblem::new(
+            &x,
+            Gaussian::new(&y).fit_intercept(false),
+            ClusteredLasso::new(0.0, 0.01),
+        )
+        .normalize(crate::Normalization::None);
+        let fit = problem.fit_with(&two_steps(3.0)).unwrap();
+        assert_eq!(fit.coordinate_sweeps(), 1);
+        let prediction = fit.predict(&x).unwrap();
+        let loss = prediction
+            .iter()
+            .zip(y)
+            .map(|(eta, y)| (eta - y).powi(2))
+            .sum::<f64>()
+            / 8.0;
+        assert!(loss < 1e-12, "original Gaussian loss {loss}");
+        assert!(fit.objective() < 1e-12);
+    }
+
+    #[test]
+    fn gram_setup_waits_until_after_a_pg_only_fit() {
+        let x = Array2::ones((4, 1));
+        let datafit = Gaussian::new(&[1.3; 4]).fit_intercept(false);
+        let problem = Problem::new(&x, datafit).normalize(crate::Normalization::None);
+        let mut design = NativeDesign::<_, Array1<f64>>::new(problem.prepare(false).unwrap());
+        let mut work = Workspace::new(4, 1);
+        let penalty = ClusteredLasso::new(0.1, 0.0);
+        let solution = iterate_observed(
+            &mut design,
+            datafit,
+            PathPoint::single(&penalty),
+            &two_steps(1.0).check_every(1),
+            1e-12,
+            &mut work,
+            &mut NoObserver,
+        )
+        .unwrap();
+        assert_eq!(solution.proximal.termination, Termination::Converged);
+        assert_eq!(solution.proximal.iterations, 1);
+        assert!(!work.gram_attempted);
+    }
+
+    #[test]
+    fn cached_gram_reanchors_after_a_large_pg_step() {
+        let x = Array2::ones((4, 1));
+        let datafit = Gaussian::new(&[1.3; 4]).fit_intercept(false);
+        let problem = Problem::new(&x, datafit).normalize(crate::Normalization::None);
+        let mut design = NativeDesign::<_, Array1<f64>>::new(problem.prepare(false).unwrap());
+        let mut work = Workspace::new(4, 1);
+        let penalty = ClusteredLasso::new(0.1, 0.0);
+        let fit = |design: &mut _, work: &mut _, curvature| {
+            iterate_observed(
+                design,
+                datafit,
+                PathPoint::single(&penalty),
+                &two_steps(curvature),
+                1e-12,
+                work,
+                &mut NoObserver,
+            )
+            .unwrap()
+        };
+        fit(&mut design, &mut work, 2.0);
+        assert!(work.gram.is_some());
+
+        work.coefficients[0] = 1e16;
+        let solution = fit(&mut design, &mut work, 1.0);
+        assert_eq!(solution.proximal.termination, Termination::Converged);
+        close(solution.proximal.coefficients[0], 1.2);
+        assert!(work.gram.is_some());
+    }
+
+    #[test]
+    fn compact_sweep_retries_on_original_rows_after_overflow() {
+        // Orthogonal columns concentrate their mass in the compact rows. The
+        // large block's scalar product overflows there, after an earlier move.
+        let x = Array2::from_shape_fn((8, 4).f(), |(i, j)| {
+            let sign = if (i & j).count_ones() % 2 == 0 {
+                1.0
+            } else {
+                -1.0
+            };
+            sign * if j == 0 { 1e150 } else { 1e149 }
+        });
+        let y: [f64; 8] = std::array::from_fn(|i| {
+            (8e7 + 1.0) * x[(i, 0)] + (1..4).map(|j| x[(i, j)]).sum::<f64>()
+        });
+        let datafit = Gaussian::new(&y).fit_intercept(false);
+        let problem = Problem::new(&x, datafit).normalize(crate::Normalization::None);
+        let mut design = NativeDesign::<_, Array1<f64>>::new(problem.prepare(false).unwrap());
+        assert!(CompactGaussian::new(design.matrix(), false).is_some());
+        let penalty = ClusteredLasso::new(0.0, 0.0);
+        let mut fit = |gram| {
+            let mut work = Workspace::new(8, 4);
+            work.coefficients[0] = 8e7;
+            let solution = iterate_observed(
+                &mut design,
+                datafit,
+                PathPoint::single(&penalty),
+                &two_steps(2e300).precompute_gram(gram),
+                1e-12,
+                &mut work,
+                &mut NoObserver,
+            )
+            .unwrap();
+            assert_eq!(solution.coordinate_sweeps, 1);
+            assert_eq!(work.gram_attempted, gram);
+            assert!(work.gram.is_none());
+            solution.proximal.coefficients
+        };
+        assert_eq!(fit(true), fit(false));
+    }
+}
+
 #[test]
 fn gaussian_path_reuses_the_full_gradient_at_the_next_penalty() {
     let x = Matrix::from_rows(&[&[1.0, 0.0], &[0.0, 1.0]]);

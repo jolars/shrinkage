@@ -64,10 +64,10 @@ aggregate set. Graph fused lasso and hypergraph total variation also store edge
 memberships.
 
 For tall dense Gaussian designs, enable `precompute_gram(true)` to use compact
-columns for block sweeps and proximal-gradient steps. The cache uses $O(p^2)$
-storage and is reused across a regularization path. Full convergence and
-screening checks use the training rows. Sparse, logistic, and poorly conditioned
-fits use row updates.
+columns for block sweeps and proximal-gradient steps. The first sweep builds the
+cache, which uses $O(p^2)$ storage and is reused across a path. Full convergence
+and screening checks use the training rows. Sparse, logistic, and poorly
+conditioned fits use row updates.
 
 ## Working sets
 

@@ -3,7 +3,7 @@ use super::point::{self, Check, CheckContext, Kernel, Limits};
 use super::strong::StrongSet;
 use super::working_set::Workspace as WorkingSet;
 use super::{SolverObserver, StepKind};
-use gram::Gram;
+use gram::{Gram, PendingGram};
 use lazymatrix::{LazyColumn, LazyMatrix, RawColumn, RawColumns};
 
 use super::{CoordinateDescent, StoppingCriterion};
@@ -395,6 +395,7 @@ pub(crate) struct Workspace {
     intercept: f64,
     residual: Residual,
     gram: Option<Gram>,
+    pending_gram: Option<PendingGram>,
     reference_loss: f64,
     dual_certificate: Vec<f64>,
     dual_correlations: Vec<f64>,
@@ -433,11 +434,6 @@ impl Workspace {
         let summaries: Vec<_> = (0..matrix.ncols())
             .map(|j| ColumnSummary::new(&matrix.column(j)))
             .collect::<Result<_, _>>()?;
-        let gram = if options.precompute_gram {
-            Gram::new(matrix, &summaries, datafit.fit_intercept)
-        } else {
-            None
-        };
         Ok(Self {
             #[cfg(feature = "parallel")]
             summaries: summaries.into(),
@@ -446,7 +442,8 @@ impl Workspace {
             coefficients: vec![0.0; matrix.ncols()],
             intercept,
             residual,
-            gram,
+            gram: None,
+            pending_gram: options.precompute_gram.then(PendingGram::default),
             reference_loss,
             dual_certificate: vec![0.0; matrix.nrows()],
             dual_correlations: vec![0.0; matrix.ncols()],
@@ -472,6 +469,7 @@ impl Workspace {
                 offset: 0.0,
             },
             gram: self.gram.as_ref().map(Gram::fork),
+            pending_gram: self.pending_gram.clone(),
             reference_loss: self.reference_loss,
             dual_certificate: vec![0.0; n],
             dual_correlations: vec![0.0; p],
@@ -567,15 +565,24 @@ impl Workspace {
             (datafit, penalty),
             iteration,
         )?;
+        self.refresh_gram(datafit.fit_intercept, iteration)?;
+        Ok(check)
+    }
+
+    fn refresh_gram(
+        &mut self,
+        fit_intercept: bool,
+        iteration: usize,
+    ) -> Result<(), NumericalFailure> {
         if let Some(gram) = &mut self.gram {
             // Restart the incremental correlations from the refreshed residual.
             let p = self.correlations.len();
             gram.correlations[..p].copy_from_slice(&self.correlations);
-            if datafit.fit_intercept {
+            if fit_intercept {
                 gram.correlations[p] = self.residual.mean(iteration)?;
             }
         }
-        Ok(check)
+        Ok(())
     }
 
     fn working_correlation<M: RawColumns<f64>>(
@@ -888,6 +895,16 @@ impl<M: RawColumns<f64>, T: SolverObserver + ?Sized> Kernel for CoordinateKernel
     }
 
     fn advance(&mut self, iteration: usize) -> Result<bool, Self::Error> {
+        if let Some(pending) = self.work.pending_gram.take() {
+            self.work.gram = Gram::new(
+                &pending,
+                self.matrix,
+                &self.work.summaries,
+                self.datafit.fit_intercept,
+            );
+            self.work
+                .refresh_gram(self.datafit.fit_intercept, iteration)?;
+        }
         if self.work.gram.is_some() {
             self.advance_sweep::<true>(iteration)
         } else {

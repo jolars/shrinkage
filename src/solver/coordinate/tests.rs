@@ -50,6 +50,38 @@ fn close(a: f64, b: f64) {
     assert!((a - b).abs() < 1e-10 * (1.0 + b.abs()), "{a} != {b}");
 }
 
+#[cfg(feature = "ndarray_v0_17")]
+#[test]
+fn gram_cache_waits_for_a_coordinate_sweep() {
+    let raw = ndarray::array![[1.0], [0.0], [-1.0]];
+    let matrix = LazyMatrix::from_column_parts(&raw, None, None);
+    let datafit = Gaussian::new(&[1.0, 0.0, -1.0]).fit_intercept(false);
+    let solver = CoordinateDescent::new().precompute_gram(true);
+    let mut work = Workspace::new(&matrix, datafit, &solver).unwrap();
+    let null = solve_with_workspace(
+        &matrix,
+        datafit,
+        PathPoint::single(&L1::new(1.0)),
+        &solver,
+        &mut work,
+    )
+    .unwrap();
+    assert_eq!(null.iterations, 0);
+    assert!(work.gram.is_none());
+
+    let fit = solve_with_workspace(
+        &matrix,
+        datafit,
+        PathPoint::single(&L1::new(0.5)),
+        &solver,
+        &mut work,
+    )
+    .unwrap();
+    assert_eq!(fit.termination, Termination::Converged);
+    close(fit.coefficients[0], 0.25);
+    assert!(work.gram.is_some());
+}
+
 #[test]
 fn identity_column_summaries_reuse_the_raw_sum() {
     let raw = Sparse {

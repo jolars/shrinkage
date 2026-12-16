@@ -94,7 +94,8 @@ impl CoordinateDescent {
     /// Precompute dense column cross-products for coordinate sweeps.
     ///
     /// This is off by default. The cache stores `O(p²)` cross-products for
-    /// `p` features and reuses them across a regularization path.
+    /// `p` features. The first sweep builds the cache, which is reused across a
+    /// regularization path.
     /// Full stopping and screening checks still use the training rows.
     /// Designs without dense column access use residual updates.
     pub fn precompute_gram(mut self, enabled: bool) -> Self {
