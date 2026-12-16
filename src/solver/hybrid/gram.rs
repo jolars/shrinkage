@@ -1,0 +1,350 @@
+//! A square root of the Gaussian Gram matrix for the existing block sweeps.
+
+use std::convert::Infallible;
+
+use lazymatrix::{LazyMatrix, MatrixErrorType, MatrixShape, RawColumn, RawColumns};
+
+use crate::solver::gram::CrossProducts;
+
+/// Compact rows have the same averaged cross-products as the original design.
+/// The block solver can sum their columns as membership and signs change.
+pub(super) struct CompactGaussian {
+    columns: Vec<f64>,
+    lower: Vec<f64>,
+    anchor: Vec<f64>,
+    anchor_intercept: f64,
+    anchor_residual: Vec<f64>,
+    product: Vec<f64>,
+    fit_intercept: bool,
+    norm_error_scale: f64,
+}
+
+impl CompactGaussian {
+    pub(super) fn new<M: RawColumns<f64>>(
+        matrix: &LazyMatrix<M>,
+        fit_intercept: bool,
+    ) -> Option<Self> {
+        let p = matrix.ncols();
+        let size = p.checked_add(usize::from(fit_intercept))?;
+        if size >= matrix.nrows() {
+            return None;
+        }
+        let gram = CrossProducts::new(matrix, fit_intercept, |j| {
+            let column = matrix.column(j);
+            (column.sum(), column.norm_squared())
+        })?;
+        let lower = square_root(&gram, fit_intercept)?;
+        let trace: f64 = (0..size).map(|i| gram.row(i)[i]).sum();
+        if !trace.is_finite() {
+            return None;
+        }
+        let norm_error_scale =
+            64.0 * f64::EPSILON * (matrix.nrows() as f64 + size as f64 + 1.0) * trace.sqrt();
+        let mut columns = Vec::new();
+        columns.try_reserve_exact(p.checked_mul(size)?).ok()?;
+        let scale = (size as f64).sqrt();
+        for j in usize::from(fit_intercept)..size {
+            let start = columns.len();
+            columns.extend(lower[j * size..][..size].iter().map(|&entry| scale * entry));
+            if fit_intercept {
+                rotate_intercept(&mut columns[start..], scale);
+            }
+        }
+        columns.iter().all(|x| x.is_finite()).then(|| Self {
+            columns,
+            lower,
+            anchor: vec![0.0; p],
+            anchor_intercept: 0.0,
+            anchor_residual: vec![0.0; size],
+            product: vec![0.0; size],
+            fit_intercept,
+            norm_error_scale,
+        })
+    }
+
+    pub(super) fn nrows(&self) -> usize {
+        self.product.len()
+    }
+
+    pub(super) fn matrix(&self) -> LazyMatrix<Columns<'_>> {
+        LazyMatrix::from_column_parts(
+            Columns {
+                values: &self.columns,
+                nrows: self.nrows(),
+            },
+            None,
+            None,
+        )
+    }
+
+    /// Project the refreshed row residual via its exact feature correlations.
+    /// Relative to this anchor, updates avoid subtracting two large fitted
+    /// gradients near the solution.
+    pub(super) fn reanchor(
+        &mut self,
+        coefficients: &[f64],
+        intercept: f64,
+        gradient: &[f64],
+        intercept_gradient: f64,
+    ) -> Option<&[f64]> {
+        let size = self.nrows();
+        let scale = (size as f64).sqrt();
+        let rhs = self
+            .fit_intercept
+            .then_some(intercept_gradient)
+            .into_iter()
+            .chain(gradient.iter().copied());
+        // Solve L u = -gradient. The residual in compact rows is sqrt(size) Q u.
+        for (i, g) in rhs.enumerate() {
+            let row = &self.lower[i * size..][..=i];
+            let previous: f64 = row[..i]
+                .iter()
+                .zip(&self.anchor_residual)
+                .map(|(a, b)| a * b)
+                .sum();
+            self.anchor_residual[i] = (-g - previous) / row[i];
+        }
+        for value in &mut self.anchor_residual {
+            *value *= scale;
+        }
+        if self.fit_intercept {
+            rotate_intercept(&mut self.anchor_residual, scale);
+        }
+        if self.anchor_residual.iter().any(|r| !r.is_finite()) {
+            return None;
+        }
+        self.anchor.copy_from_slice(coefficients);
+        self.anchor_intercept = intercept;
+        Some(&self.anchor_residual)
+    }
+
+    pub(super) fn refresh_residual(&mut self, coefficients: &[f64], intercept: f64) {
+        let size = self.nrows();
+        let delta_intercept = intercept - self.anchor_intercept;
+        for (r, &base) in self.product.iter_mut().zip(&self.anchor_residual) {
+            *r = base - delta_intercept;
+        }
+        for ((&coefficient, &anchor), column) in coefficients
+            .iter()
+            .zip(&self.anchor)
+            .zip(self.columns.chunks_exact(size))
+        {
+            add_scaled(&mut self.product, column, anchor - coefficient);
+        }
+    }
+
+    pub(super) fn residual(&self) -> &[f64] {
+        &self.product
+    }
+
+    pub(super) fn gradient(&self, selected: &[usize], gradient: &mut [f64]) -> f64 {
+        let matrix = self.matrix();
+        let n = self.nrows() as f64;
+        gradient.fill(0.0);
+        for &j in selected {
+            gradient[j] = -matrix.column(j).dot_with_sum(&self.product, 0.0) / n;
+        }
+        if self.fit_intercept {
+            -self.product.iter().map(|r| r / n).sum::<f64>()
+        } else {
+            0.0
+        }
+    }
+
+    pub(super) fn accepts(
+        &mut self,
+        direction: &[f64],
+        intercept: f64,
+        norm: f64,
+        limit: f64,
+    ) -> Option<bool> {
+        let size = self.nrows();
+        self.product.fill(intercept);
+        for (&d, column) in direction.iter().zip(self.columns.chunks_exact(size)) {
+            add_scaled(&mut self.product, column, d);
+        }
+        let image = self
+            .product
+            .iter()
+            .fold(0.0_f64, |norm, &value| norm.hypot(value))
+            / (size as f64).sqrt();
+        // Use the original rows for borderline backtracking comparisons.
+        let margin = self.norm_error_scale * norm;
+        (image.is_finite() && (image - limit).abs() > margin).then_some(image <= limit)
+    }
+}
+
+fn add_scaled(destination: &mut [f64], column: &[f64], multiplier: f64) {
+    if multiplier != 0.0 {
+        for (value, &x) in destination.iter_mut().zip(column) {
+            *value += multiplier * x;
+        }
+    }
+}
+
+/// Row-major Cholesky factor. When present, the intercept is factored first.
+fn square_root(gram: &CrossProducts, fit_intercept: bool) -> Option<Vec<f64>> {
+    let size = gram.size();
+    let mut lower = Vec::new();
+    lower.try_reserve_exact(size * size).ok()?;
+    lower.resize(size * size, 0.0);
+    let feature = |j| (j + size - usize::from(fit_intercept)) % size;
+    let guard = 64.0 * f64::EPSILON * size as f64;
+    for i in 0..size {
+        let (previous, current) = lower.split_at_mut(i * size);
+        let row = &mut current[..size];
+        let entries = gram.row(feature(i));
+        for (j, other) in previous.chunks_exact(size).enumerate() {
+            let product: f64 = row[..j].iter().zip(other).map(|(a, b)| a * b).sum();
+            row[j] = (entries[feature(j)] - product) / other[j];
+        }
+        let diagonal = entries[feature(i)];
+        let pivot = diagonal - row[..i].iter().map(|a| a * a).sum::<f64>();
+        if !pivot.is_finite() || pivot <= guard * diagonal {
+            return None;
+        }
+        row[i] = pivot.sqrt();
+    }
+    Some(lower)
+}
+
+// An orthogonal reflection taking the intercept basis vector to 1 / sqrt(n).
+fn rotate_intercept(values: &mut [f64], scale: f64) {
+    let component =
+        (values[0] + values.iter().map(|value| value / scale).sum::<f64>()) / (1.0 + 1.0 / scale);
+    for value in values.iter_mut() {
+        *value = component / scale - *value;
+    }
+    values[0] += component;
+}
+
+pub(super) struct Columns<'a> {
+    values: &'a [f64],
+    nrows: usize,
+}
+
+impl MatrixShape for Columns<'_> {
+    fn nrows(&self) -> usize {
+        self.nrows
+    }
+
+    fn ncols(&self) -> usize {
+        self.values.len() / self.nrows
+    }
+}
+
+impl MatrixErrorType for Columns<'_> {
+    type Error = Infallible;
+}
+
+impl RawColumns<f64> for Columns<'_> {
+    type Column<'a>
+        = Column<'a>
+    where
+        Self: 'a;
+
+    fn raw_column(&self, j: usize) -> Self::Column<'_> {
+        Column(&self.values[j * self.nrows..][..self.nrows])
+    }
+}
+
+pub(super) struct Column<'a>(&'a [f64]);
+
+impl RawColumn<f64> for Column<'_> {
+    fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    fn stored_len(&self) -> usize {
+        self.len()
+    }
+
+    fn dense_values(&self) -> Option<&[f64]> {
+        Some(self.0)
+    }
+
+    fn for_each_stored(&self, mut f: impl FnMut(usize, f64)) {
+        for (i, &value) in self.0.iter().enumerate() {
+            f(i, value);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compact_residuals_preserve_normalized_gradients_and_intercept() {
+        let values = [0.0, 1.0, 2.0, -2.0, 4.0, 3.0, 1.0, -3.0, 2.0, 5.0];
+        let matrix = LazyMatrix::from_column_parts(
+            Columns {
+                values: &values,
+                nrows: 5,
+            },
+            Some(vec![0.25, -0.5]),
+            Some(vec![0.5, 2.0]),
+        );
+        let y = [2.0, -1.0, 0.3, 5.0, -3.0];
+        let columns: [[f64; 5]; 2] = [
+            std::array::from_fn(|i| (values[i] - 0.25) / 0.5),
+            std::array::from_fn(|i| (values[i + 5] + 0.5) / 2.0),
+        ];
+        let gradient = |beta: [f64; 2], beta_0: f64| {
+            let d: [f64; 5] = std::array::from_fn(|i| {
+                (beta_0 + beta[0] * columns[0][i] + beta[1] * columns[1][i] - y[i]) / 5.0
+            });
+            (
+                columns.map(|x| x.iter().zip(d).map(|(x, d)| x * d).sum::<f64>()),
+                d.iter().sum::<f64>(),
+            )
+        };
+        let close = |a: f64, b: f64| assert!((a - b).abs() < 1e-12, "{a} != {b}");
+        for fit_intercept in [false, true] {
+            let mut gram = CompactGaussian::new(&matrix, fit_intercept).unwrap();
+            let anchor = [0.5, -0.2];
+            let anchor_intercept = if fit_intercept { 0.7 } else { 0.0 };
+            let (g, intercept_gradient) = gradient(anchor, anchor_intercept);
+            gram.reanchor(&anchor, anchor_intercept, &g, intercept_gradient)
+                .unwrap();
+            for (beta, beta_0) in [
+                (anchor, anchor_intercept),
+                ([-0.3, 0.8], 2.0 * anchor_intercept),
+            ] {
+                gram.refresh_residual(&beta, beta_0);
+                let mut actual = [0.0; 2];
+                let actual_intercept = gram.gradient(&[0, 1], &mut actual);
+                let (expected, expected_intercept) = gradient(beta, beta_0);
+                actual
+                    .into_iter()
+                    .zip(expected)
+                    .for_each(|(a, b)| close(a, b));
+                close(
+                    actual_intercept,
+                    if fit_intercept {
+                        expected_intercept
+                    } else {
+                        0.0
+                    },
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn rank_deficient_and_nearly_dependent_designs_use_the_original_rows() {
+        for perturbation in [0.0, 1e-9] {
+            let values = [1.0, 3.0, -1.0, 2.0, 1.0, 3.0 + perturbation, -1.0, 2.0];
+            let matrix = LazyMatrix::from_column_parts(
+                Columns {
+                    values: &values,
+                    nrows: 4,
+                },
+                None,
+                None,
+            );
+            assert!(CompactGaussian::new(&matrix, false).is_none());
+            assert!(CompactGaussian::new(&matrix, true).is_none());
+        }
+    }
+}

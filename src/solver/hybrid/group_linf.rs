@@ -149,6 +149,10 @@ impl Partition<GroupLinf> for State {
         // Sweeps hold the entire zero block fixed.
     }
 
+    fn reset_residual(&mut self, residual: &[f64]) {
+        self.residual.copy_from_slice(residual);
+    }
+
     fn rebuild<M: RawColumns<f64> + MatrixErrorType>(
         &mut self,
         matrix: &LazyMatrix<M>,
@@ -157,7 +161,7 @@ impl Partition<GroupLinf> for State {
         penalty: &GroupLinf,
         iteration: usize,
     ) -> Result<(), FitError<M::Error>> {
-        self.residual.copy_from_slice(residual);
+        self.reset_residual(residual);
         self.rebuild_partition(matrix, coefficients, penalty, iteration)
     }
 

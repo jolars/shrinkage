@@ -183,6 +183,10 @@ impl Partition<HypergraphTotalVariation> for State {
         self.zeroed.copy_from_slice(zeroed);
     }
 
+    fn reset_residual(&mut self, residual: &[f64]) {
+        self.residual.copy_from_slice(residual);
+    }
+
     fn rebuild<M: RawColumns<f64> + MatrixErrorType>(
         &mut self,
         matrix: &LazyMatrix<M>,
@@ -191,7 +195,7 @@ impl Partition<HypergraphTotalVariation> for State {
         penalty: &HypergraphTotalVariation,
         iteration: usize,
     ) -> Result<(), FitError<M::Error>> {
-        self.residual.copy_from_slice(residual);
+        self.reset_residual(residual);
         self.rebuild_partition(matrix, coefficients, penalty, true, iteration)
     }
 

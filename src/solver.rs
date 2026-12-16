@@ -1,5 +1,6 @@
 //! Solver capabilities, configuration, and stopping rules.
 
+mod gram;
 mod observer;
 mod point;
 mod strong;

@@ -78,6 +78,10 @@ impl super::Partition<ClusteredLasso> for State {
         self.screened.extend_from_slice(zeroed);
     }
 
+    fn reset_residual(&mut self, residual: &[f64]) {
+        self.residual.reset(residual);
+    }
+
     fn rebuild<M: RawColumns<f64> + lazymatrix::MatrixErrorType>(
         &mut self,
         matrix: &LazyMatrix<M>,

@@ -5,6 +5,7 @@ use super::strong::StrongSet;
 use super::working_set::{WorkingSetPolicy, Workspace as WorkingSet};
 mod aggregate;
 mod cluster;
+mod gram;
 mod graph;
 mod group_linf;
 mod hypergraph;
@@ -23,6 +24,7 @@ use super::observer::{InnerObserver, NoObserver, notify};
 use super::{ObservedSolver, SolverObserver, StepKind, gap_unavailable};
 use std::marker::PhantomData;
 
+use gram::CompactGaussian;
 use quadratic::{Model, Weights};
 
 use lazymatrix::{ColumnStats, MatTransposeVecInto, MatVecInto, MatrixShape, RawColumns};
@@ -45,6 +47,7 @@ trait Partition<P>: Sized {
     fn new(n: usize, p: usize) -> Self;
     fn set_weights(&mut self, weights: &[f64]);
     fn set_screened(&mut self, zeroed: &[bool]);
+    fn reset_residual(&mut self, residual: &[f64]);
     fn rebuild<M: RawColumns<f64> + lazymatrix::MatrixErrorType>(
         &mut self,
         matrix: &lazymatrix::LazyMatrix<M>,
@@ -198,6 +201,7 @@ pub struct HybridCoordinateDescent<V = Vec<f64>> {
     cluster_sweeps: usize,
     check_every: usize,
     screening: bool,
+    precompute_gram: bool,
     working_set_policy: WorkingSetPolicy,
     step: HybridStep,
     vector: PhantomData<V>,
@@ -218,6 +222,7 @@ impl<V> HybridCoordinateDescent<V> {
             cluster_sweeps: 5,
             check_every: 10,
             screening: true,
+            precompute_gram: false,
             working_set_policy: WorkingSetPolicy::Auto,
             step: HybridStep::default(),
             vector: PhantomData,
@@ -284,6 +289,17 @@ impl<V> HybridCoordinateDescent<V> {
     /// Logistic quadratic models retain restrictions certified at outer iterates.
     pub fn screening(mut self, enabled: bool) -> Self {
         self.screening = enabled;
+        self
+    }
+
+    /// Use a compact Gram factor for tall, dense Gaussian fits.
+    ///
+    /// This is off by default. The factor and compact columns use `O(p²)`
+    /// storage for `p` features and are reused across a regularization path.
+    /// Full stopping and screening checks use the original rows. Fits with
+    /// sparse input, an unreliable factor, or logistic loss use row updates.
+    pub fn precompute_gram(mut self, enabled: bool) -> Self {
+        self.precompute_gram = enabled;
         self
     }
 
@@ -475,6 +491,8 @@ struct Workspace<P: ReducedCoordinatePenalty = ClusteredLasso> {
     candidate: Vec<f64>,
     direction: Vec<f64>,
     product: Vec<f64>,
+    gram: Option<CompactGaussian>,
+    gram_attempted: bool,
     state: P::State,
     pending: P::State,
     weights: Weights,
@@ -498,6 +516,8 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
             candidate: vec![0.0; p],
             direction: vec![0.0; p],
             product: vec![0.0; n],
+            gram: None,
+            gram_attempted: false,
             state: P::State::new(n, p),
             pending: P::State::new(n, p),
             weights: Weights::default(),
@@ -506,6 +526,22 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
             screening: ScreeningWorkspace::new(n, p),
             working: WorkingSet::new(p),
             strong: StrongSet::default(),
+        }
+    }
+
+    fn configure_gram<M: RawColumns<f64>>(
+        &mut self,
+        matrix: &lazymatrix::LazyMatrix<M>,
+        fit_intercept: bool,
+    ) {
+        if self.gram_attempted {
+            return;
+        }
+        self.gram_attempted = true;
+        self.gram = CompactGaussian::new(matrix, fit_intercept);
+        if let Some(gram) = &self.gram {
+            self.state = P::State::new(gram.nrows(), matrix.ncols());
+            self.pending = P::State::new(gram.nrows(), matrix.ncols());
         }
     }
 
@@ -543,6 +579,25 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
         selection: Selection,
     ) -> Result<f64, FitError<O::Error>> {
         self.full_intercept_gradient = None;
+        if !matches!(selection, Selection::Full) {
+            if let Some(gram) = &mut self.gram {
+                let active = match selection {
+                    Selection::Working if self.working.initialized => &self.working.active,
+                    Selection::Strong => &self.strong.active,
+                    _ => &self.screening.active,
+                };
+                gram.refresh_residual(&self.coefficients, self.intercept);
+                let intercept_gradient = gram.gradient(active, &mut self.gradient);
+                for &g in &self.gradient {
+                    finite(g, "computing the compact hybrid gradient", iteration)?;
+                }
+                return Ok(finite(
+                    intercept_gradient,
+                    "computing the compact hybrid intercept gradient",
+                    iteration,
+                )?);
+            }
+        }
         // The initialized working set contains the support. A narrow set can
         // also save work on the forward product used by a full check.
         let use_working_columns = match selection {
@@ -610,6 +665,21 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
         };
         if full_gaussian {
             self.full_intercept_gradient = Some(intercept_gradient);
+            if let Some(gram) = &mut self.gram {
+                if let Some(residual) = gram.reanchor(
+                    &self.coefficients,
+                    self.intercept,
+                    &self.gradient,
+                    intercept_gradient,
+                ) {
+                    self.state.reset_residual(residual);
+                } else {
+                    // Resume with original rows at the next PG transition.
+                    self.gram = None;
+                    self.state = P::State::new(design.nrows(), design.ncols());
+                    self.pending = P::State::new(design.nrows(), design.ncols());
+                }
+            }
         }
         Ok(intercept_gradient)
     }
@@ -710,6 +780,14 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
             *d /= scale;
             norm = norm.hypot(*d);
         }
+        let limit = curvature.sqrt() * norm * (1.0 + 64.0 * f64::EPSILON);
+        if let Some(accept) = self
+            .gram
+            .as_mut()
+            .and_then(|gram| gram.accepts(&self.direction, intercept, norm, limit))
+        {
+            return Ok(accept);
+        }
         let columns = if self.working.initialized {
             design.selected_columns()
         } else {
@@ -724,7 +802,7 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
         let image_norm = self
             .weights
             .image_norm(&self.product, intercept, iteration)?;
-        Ok(image_norm <= curvature.sqrt() * norm * (1.0 + 64.0 * f64::EPSILON))
+        Ok(image_norm <= limit)
     }
 
     fn diagnostics<'a, O: ProximalDesign>(
@@ -1033,6 +1111,7 @@ where
     }
 
     fn check_full(&mut self, iteration: usize) -> Result<Check<f64>, Self::Error> {
+        let had_gram = self.work.gram.is_some();
         let (objective, mapping) = if self.fixed_working_set {
             self.work.diagnostics_selected(
                 self.design,
@@ -1051,6 +1130,9 @@ where
                 iteration,
             )?
         };
+        if had_gram && self.work.gram.is_none() {
+            self.since_pg = self.options.cluster_sweeps;
+        }
         let value = match self.datafit {
             Model::Gaussian(original) if self.options.criterion.uses_gap() => self
                 .work
@@ -1124,13 +1206,26 @@ where
         if finished {
             // Record the partition at the returned coefficients, including an
             // initially optimal point that did not take any updates.
-            work.pending.rebuild(
-                self.design.matrix(),
-                &work.coefficients,
-                &work.residual,
-                self.penalty,
-                iteration,
-            )?;
+            if let Some(gram) = &mut work.gram {
+                gram.refresh_residual(&work.coefficients, work.intercept);
+                work.pending
+                    .rebuild(
+                        &gram.matrix(),
+                        &work.coefficients,
+                        gram.residual(),
+                        self.penalty,
+                        iteration,
+                    )
+                    .map_err(|error| FitError::from_component(error, iteration))?;
+            } else {
+                work.pending.rebuild(
+                    self.design.matrix(),
+                    &work.coefficients,
+                    &work.residual,
+                    self.penalty,
+                    iteration,
+                )?;
+            }
         } else {
             work.state.set_screened(&work.working.zeroed);
             if changed {
@@ -1238,33 +1333,50 @@ where
                     step: 1.0 / trial_curvature,
                 });
             };
-            let columns = if work.working.initialized {
-                design.selected_columns()
-            } else {
-                None
-            };
-            if let Some(columns) = columns {
-                columns.forward_active(&work.candidate, &work.working.active, &mut work.product)?;
-            } else {
-                work.screening
-                    .forward(design, &work.candidate, &mut work.product)?;
-            }
             moved_step =
                 candidate_intercept != work.intercept || work.candidate != work.coefficients;
             work.working.diagnostics.feature_visits += work.working.active.len();
-            datafit.refresh(
-                &mut work.product,
-                candidate_intercept,
-                &mut work.derivative,
-                iteration,
-            )?;
-            work.pending.rebuild(
-                design.matrix(),
-                &work.candidate,
-                &work.product,
-                penalty,
-                iteration,
-            )?;
+            if let Some(gram) = &mut work.gram {
+                gram.refresh_residual(&work.candidate, candidate_intercept);
+                work.pending
+                    .rebuild(
+                        &gram.matrix(),
+                        &work.candidate,
+                        gram.residual(),
+                        penalty,
+                        iteration,
+                    )
+                    .map_err(|error| FitError::from_component(error, iteration))?;
+            } else {
+                let columns = if work.working.initialized {
+                    design.selected_columns()
+                } else {
+                    None
+                };
+                if let Some(columns) = columns {
+                    columns.forward_active(
+                        &work.candidate,
+                        &work.working.active,
+                        &mut work.product,
+                    )?;
+                } else {
+                    work.screening
+                        .forward(design, &work.candidate, &mut work.product)?;
+                }
+                datafit.refresh(
+                    &mut work.product,
+                    candidate_intercept,
+                    &mut work.derivative,
+                    iteration,
+                )?;
+                work.pending.rebuild(
+                    design.matrix(),
+                    &work.candidate,
+                    &work.product,
+                    penalty,
+                    iteration,
+                )?;
+            }
             std::mem::swap(&mut work.coefficients, &mut work.candidate);
             std::mem::swap(&mut work.state, &mut work.pending);
             work.intercept = candidate_intercept;
@@ -1281,8 +1393,18 @@ where
             );
         } else {
             work.full_intercept_gradient = None;
-            work.state
-                .prepare_sweep(design.matrix(), &work.coefficients, penalty, iteration)?;
+            if let Some(gram) = &work.gram {
+                work.state
+                    .prepare_sweep(&gram.matrix(), &work.coefficients, penalty, iteration)
+                    .map_err(|error| FitError::from_component(error, iteration))?;
+            } else {
+                work.state.prepare_sweep(
+                    design.matrix(),
+                    &work.coefficients,
+                    penalty,
+                    iteration,
+                )?;
+            }
             work.state.sweep_observed(
                 &mut work.coefficients,
                 &mut work.intercept,
@@ -1417,6 +1539,9 @@ where
     P: ReducedCoordinatePenalty,
 {
     let penalty = path_point.penalty;
+    if options.precompute_gram {
+        work.configure_gram(design.matrix(), datafit.fit_intercept);
+    }
     if !path_point.on_path {
         work.full_intercept_gradient = None;
     }

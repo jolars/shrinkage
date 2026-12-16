@@ -129,6 +129,10 @@ impl Partition<Slope> for State {
         // during SLOPE sweeps; PG alone can reactivate ordinary zero members.
     }
 
+    fn reset_residual(&mut self, residual: &[f64]) {
+        self.residual.reset(residual);
+    }
+
     fn rebuild<M: RawColumns<f64> + lazymatrix::MatrixErrorType>(
         &mut self,
         matrix: &LazyMatrix<M>,

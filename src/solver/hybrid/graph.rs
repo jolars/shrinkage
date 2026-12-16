@@ -77,6 +77,10 @@ impl Partition<GraphFusedLasso> for State {
         self.zeroed.copy_from_slice(zeroed);
     }
 
+    fn reset_residual(&mut self, residual: &[f64]) {
+        self.residual.copy_from_slice(residual);
+    }
+
     fn rebuild<M: RawColumns<f64> + lazymatrix::MatrixErrorType>(
         &mut self,
         matrix: &LazyMatrix<M>,
@@ -117,7 +121,7 @@ impl Partition<GraphFusedLasso> for State {
             }
             block.curvature = self.weights.curvature(&block.column, iteration)?;
         }
-        self.residual.copy_from_slice(residual);
+        self.reset_residual(residual);
         self.summarize();
         Ok(())
     }

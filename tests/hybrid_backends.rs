@@ -36,7 +36,10 @@ mod dense {
             + shrinkage::lazymatrix::MatTransposeVecInto<V>,
         V: shrinkage::ProximalVector,
     {
-        use shrinkage::{Binomial, ChainFusedLasso, PathOptions, Slope};
+        use shrinkage::{
+            Binomial, ChainFusedLasso, GraphFusedLasso, GroupLinf, HypergraphTotalVariation,
+            NullModelDatafit, PathOptions, Slope,
+        };
         let options = PathOptions::new()
             .nlambda(3)
             .lambda_min_ratio(0.1)
@@ -44,19 +47,23 @@ mod dense {
         let solver = HybridCoordinateDescent::<V>::new()
             .tolerance(1e-9)
             .max_iterations(100_000);
+        let cached = solver.clone().precompute_gram(true);
         macro_rules! check {
             ($datafit:expr, $penalty:expr) => {{
                 let datafit = $datafit;
                 let path = PenalizedProblem::new(x, datafit, $penalty)
-                    .fit_regularization_path_with(&solver, &options)
+                    .fit_regularization_path_with(&cached, &options)
                     .unwrap();
-                for (penalty, fit) in path.iter() {
+                for ((penalty, fit), &deviance) in path.iter().zip(path.deviances().unwrap()) {
                     let cold = PenalizedProblem::new(x, datafit, penalty.clone())
                         .fit_with(&solver)
                         .unwrap();
                     assert_eq!(fit.termination(), Termination::Converged);
                     assert!((fit.objective() - cold.objective()).abs() < 1e-9);
-                    for (a, b) in fit.predict(x).unwrap().iter().zip(cold.predict(x).unwrap()) {
+                    let prediction = fit.predict(x).unwrap();
+                    let expected_deviance = datafit.deviance(&prediction).unwrap().unwrap();
+                    assert!((deviance - expected_deviance).abs() < 1e-9);
+                    for (a, b) in prediction.iter().zip(cold.predict(x).unwrap()) {
                         assert!((a - b).abs() < 1e-6);
                     }
                 }
@@ -68,6 +75,18 @@ mod dense {
             ChainFusedLasso::new(1.0, 0.2).with_weights(vec![0.0, 2.0])
         );
         check!(Gaussian::new(&Y), Slope::new(vec![1.0, 0.5, 0.2]));
+        check!(
+            Gaussian::new(&Y),
+            GraphFusedLasso::new(3, 1.0, 0.2, vec![(0, 1, 1.0), (0, 2, 0.4)]).unwrap()
+        );
+        check!(
+            Gaussian::new(&Y),
+            GroupLinf::new(3, 1.0, vec![(vec![0, 1], 1.0), (vec![1, 2], 0.4)]).unwrap()
+        );
+        check!(
+            Gaussian::new(&Y),
+            HypergraphTotalVariation::new(3, 1.0, 0.2, vec![(vec![0, 1, 2], 1.0)]).unwrap()
+        );
         let y = [0.1, 0.8, 0.3, 0.7, 0.9];
         check!(Binomial::new(&y), ClusteredLasso::new(1.0, 0.2));
         check!(
