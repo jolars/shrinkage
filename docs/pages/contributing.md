@@ -7,11 +7,9 @@ the pinned toolchain for tests and benchmarks. CI checks the MSRV separately by
 building the compatible library features and Python extension without
 development dependencies. The library uses the Rust 2021 edition and the Rust
 2024 formatting style. Documentation uses `diplodocus.yaml` and the
-`nightly-2026-09-28` extraction toolchain. Devenv pins Diplodocus 0.6.0 with
-compatibility patches for generated input exclusions and native GFM math. CI
-installs the prebuilt Diplodocus 0.9.0 release through
-`jolars/setup-diplodocus@v1`, which includes native GFM math, and keeps its
-Python environment outside the checkout.
+`nightly-2026-09-28` extraction toolchain. Local documentation tasks and CI
+install Diplodocus from the npm lockfile in `docs/`. CI keeps its Python
+environment outside the checkout.
 
 ## Releases
 
