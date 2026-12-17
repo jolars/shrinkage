@@ -599,6 +599,7 @@ where
             QuadraticControl {
                 threshold: 0.1 * self.mapping.max(self.stationarity_tolerance),
                 fixed_working_set: true,
+                precompute_gram: false,
             },
             inner,
             &mut InnerObserver {

@@ -63,12 +63,16 @@ $O(nnz + p + n)$ aggregate storage for CSC input. Rebuilds stage a second
 aggregate set. Graph fused lasso and hypergraph total variation also store edge
 memberships.
 
-Eligible tall, dense Gaussian designs use compact Gram updates by default for
-block sweeps and proximal-gradient steps. The first sweep builds the cache,
-which uses $O(p^2)$ storage and is reused across a path. Full convergence and
-screening checks use the training rows. Sparse, logistic, and poorly conditioned
-fits use row updates. To use row updates for all designs, set
-`precompute_gram(false)` in Rust or `precompute_gram=False` in Python.
+Eligible tall, dense Gaussian designs use compact Gram updates for block sweeps
+and proximal-gradient steps. For clustered lasso, the default allows up to 128
+features for a single fit and 256 features for a regularization path. Other
+hybrid penalties use Gram updates at any eligible width. The first sweep builds
+the cache, which uses $O(p^2)$ storage and is reused across a path. Full
+convergence and screening checks use the training rows. Sparse, logistic, and
+poorly conditioned fits use row updates.
+
+To bypass the feature limits, set `precompute_gram(true)` in Rust or
+`precompute_gram=True` in Python. Use `false` or `False` to use row updates.
 
 ## Working sets
 

@@ -108,7 +108,7 @@ class _Solver:
         step_policy: _StepSpec,
         *,
         n_threads: int | None = None,
-        precompute_gram: bool = True,
+        precompute_gram: bool | None = None,
     ) -> _Solver: ...
     @staticmethod
     def proximal_gradient(

@@ -41,6 +41,10 @@ use crate::{path::PathPoint, screening::ScreeningWorkspace};
 /// A convex penalty supporting exact scalar updates along reduced-coordinate directions.
 trait ReducedCoordinatePenalty: crate::FixedZeroPenalty + Sized {
     type State: Partition<Self>;
+
+    fn gram_feature_limit(_on_path: bool) -> usize {
+        usize::MAX
+    }
 }
 
 trait Partition<P>: Sized {
@@ -99,6 +103,10 @@ trait Partition<P>: Sized {
 
 impl ReducedCoordinatePenalty for ClusteredLasso {
     type State = cluster::State;
+
+    fn gram_feature_limit(on_path: bool) -> usize {
+        if on_path { 256 } else { 128 }
+    }
 }
 
 impl ReducedCoordinatePenalty for ChainFusedLasso {
@@ -212,7 +220,7 @@ pub struct HybridCoordinateDescent<V = Vec<f64>> {
     cluster_sweeps: usize,
     check_every: usize,
     screening: bool,
-    precompute_gram: bool,
+    precompute_gram: Option<bool>,
     working_set_policy: WorkingSetPolicy,
     step: HybridStep,
     vector: PhantomData<V>,
@@ -233,7 +241,7 @@ impl<V> HybridCoordinateDescent<V> {
             cluster_sweeps: 5,
             check_every: 10,
             screening: true,
-            precompute_gram: true,
+            precompute_gram: None,
             working_set_policy: WorkingSetPolicy::Auto,
             step: HybridStep::default(),
             vector: PhantomData,
@@ -305,14 +313,26 @@ impl<V> HybridCoordinateDescent<V> {
 
     /// Use a compact Gram factor for tall, dense Gaussian fits.
     ///
-    /// Enabled by default. The factor and compact columns use `O(p²)`
-    /// storage for `p` features. The first sweep builds them for reuse across a
-    /// regularization path.
+    /// By default, clustered lasso attempts Gram updates with at most 128
+    /// features for a single fit or 256 features for a regularization path.
+    /// Other penalties attempt Gram updates at any eligible width. Pass `true`
+    /// to bypass the feature limits or `false` to use row updates.
+    /// The first sweep builds the factor and compact columns for reuse across
+    /// a path. They use `O(p²)` storage for `p` features.
     /// Full stopping and screening checks use the original rows. Fits with
     /// sparse input, an unreliable factor, or logistic loss use row updates.
     pub fn precompute_gram(mut self, enabled: bool) -> Self {
-        self.precompute_gram = enabled;
+        self.precompute_gram = Some(enabled);
         self
+    }
+
+    fn precompute_gram_for<P: ReducedCoordinatePenalty>(
+        &self,
+        features: usize,
+        on_path: bool,
+    ) -> bool {
+        self.precompute_gram
+            .unwrap_or_else(|| features <= P::gram_feature_limit(on_path))
     }
 
     /// Select backtracking or a computed fixed curvature upper bound.
@@ -1200,6 +1220,7 @@ where
         QuadraticControl {
             threshold,
             fixed_working_set: false,
+            precompute_gram: false,
         },
         work,
         &mut NoObserver,
@@ -1209,6 +1230,7 @@ where
 struct QuadraticControl {
     threshold: f64,
     fixed_working_set: bool,
+    precompute_gram: bool,
 }
 
 fn iterate_quadratic_observed<'a, M, V, W, P, T>(
@@ -1229,6 +1251,7 @@ where
     let QuadraticControl {
         threshold,
         fixed_working_set,
+        precompute_gram,
     } = control;
     let stationarity_tolerance = options.criterion.stationarity_tolerance(threshold);
     datafit
@@ -1260,6 +1283,7 @@ where
         },
         since_pg: options.cluster_sweeps,
         fixed_working_set,
+        precompute_gram,
         next_screening: 0,
         screening_interval: options.check_every,
     };
@@ -1305,6 +1329,7 @@ struct QuadraticKernel<'s, 'a, M, V, W, P: ReducedCoordinatePenalty, T: ?Sized> 
     progress: Progress,
     since_pg: usize,
     fixed_working_set: bool,
+    precompute_gram: bool,
     next_screening: usize,
     screening_interval: usize,
 }
@@ -1500,9 +1525,7 @@ where
         let datafit = self.datafit;
         let penalty = self.penalty;
         let options = self.options;
-        let gram_pending = options.precompute_gram
-            && !work.gram_attempted
-            && matches!(datafit, Model::Gaussian(_));
+        let gram_pending = self.precompute_gram && !work.gram_attempted;
         let previous_intercept = work.intercept;
         work.direction.copy_from_slice(&work.coefficients);
         let moved_step;
@@ -1727,6 +1750,7 @@ where
     work.pending.set_screened(&work.screening.zeroed);
     work.strong
         .begin(&path_point, work.working.diagnostics.policy, &work.gradient);
+    let precompute_gram = options.precompute_gram_for::<P>(design.ncols(), path_point.on_path);
     let progress = iterate_quadratic_observed(
         design,
         datafit.into(),
@@ -1735,6 +1759,7 @@ where
         QuadraticControl {
             threshold,
             fixed_working_set: false,
+            precompute_gram,
         },
         work,
         observer,

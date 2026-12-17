@@ -15,13 +15,14 @@ fn close(actual: f64, expected: f64) {
 }
 
 #[test]
-fn gram_precomputation_is_enabled_by_default_and_can_be_disabled() {
-    assert!(HybridCoordinateDescent::<()>::new().precompute_gram);
-    assert!(HybridCoordinateDescent::<()>::default().precompute_gram);
+fn slope_gram_precomputation_has_no_default_feature_limit() {
+    let solver = HybridCoordinateDescent::<()>::default();
+    assert!(solver.precompute_gram_for::<Slope>(1_024, false));
+    assert!(solver.precompute_gram_for::<Slope>(1_024, true));
     assert!(
-        !HybridCoordinateDescent::<()>::new()
+        !solver
             .precompute_gram(false)
-            .precompute_gram
+            .precompute_gram_for::<Slope>(1_024, true)
     );
 }
 
@@ -32,7 +33,6 @@ mod gram_fits {
 
     fn two_steps(curvature: f64) -> HybridCoordinateDescent<Array1<f64>> {
         HybridCoordinateDescent::new()
-            .precompute_gram(true)
             .working_sets(false)
             .screening(false)
             .tolerance(1e-12)
@@ -41,6 +41,54 @@ mod gram_fits {
                 initial_curvature: Some(curvature),
                 max_backtracks: 50,
             })
+    }
+
+    #[test]
+    fn clustered_gram_limits_apply_to_single_fits_and_paths() {
+        for (p, on_path, override_gram, expected) in [
+            (128, false, None, true),
+            (129, false, None, false),
+            (129, true, None, true),
+            (256, true, None, true),
+            (257, true, None, false),
+            (257, false, Some(true), true),
+            (128, true, Some(false), false),
+        ] {
+            let n = p + 1;
+            let x = Array2::from_shape_fn(
+                (n, p).f(),
+                |(i, j)| {
+                    if i == j { (n as f64).sqrt() } else { 0.0 }
+                },
+            );
+            let y = vec![1.0; n];
+            let datafit = Gaussian::new(&y).fit_intercept(false);
+            let problem = Problem::new(&x, datafit).normalize(crate::Normalization::None);
+            let mut design = NativeDesign::<_, Array1<f64>>::new(problem.prepare(false).unwrap());
+            let mut work = Workspace::new(n, p);
+            let penalty = ClusteredLasso::new(0.01, 0.01);
+            let mut solver = two_steps(2.0);
+            if let Some(enabled) = override_gram {
+                solver = solver.precompute_gram(enabled);
+            }
+            let solution = iterate_observed(
+                &mut design,
+                datafit,
+                PathPoint {
+                    penalty: &penalty,
+                    previous: None,
+                    on_path,
+                },
+                &solver,
+                1e-12,
+                &mut work,
+                &mut NoObserver,
+            )
+            .unwrap();
+            assert_eq!(solution.coordinate_sweeps, 1);
+            assert_eq!(work.gram_attempted, expected, "p={p}, on_path={on_path}");
+            assert_eq!(work.gram.is_some(), expected, "p={p}, on_path={on_path}");
+        }
     }
 
     #[test]

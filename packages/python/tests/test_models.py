@@ -115,26 +115,25 @@ class ModelTests(unittest.TestCase):
         self.y = np.array([1.0, 2.3, 0.8, 3.9, 4.2, 2.7, 6.1, 5.4])
         self.binary_y = np.array([0.1, 0.2, 0.25, 0.3, 0.65, 0.7, 0.8, 0.9])
 
-    def test_hybrid_gram_is_enabled_by_default_and_can_be_disabled(self) -> None:
+    def test_hybrid_gram_uses_automatic_policy_and_accepts_overrides(self) -> None:
         x = self.x[:, [0, 1, 3]]
         problem = Problem(x, Gaussian(self.y), ClusteredLasso(0.03, 0.02))
         stopping = StoppingCriterion.proximal_gradient_mapping(1e-10)
         default = HybridCoordinateDescent(stopping=stopping)
+        gram = HybridCoordinateDescent(stopping=stopping, precompute_gram=True)
         rows = HybridCoordinateDescent(stopping=stopping, precompute_gram=False)
-        self.assertTrue(default.precompute_gram)
+        self.assertIsNone(default.precompute_gram)
 
         with patch.object(_shrinkage, "_Solver", wraps=_shrinkage._Solver) as native:
-            compact = problem.fit_with(default)
-            baseline = problem.fit_with(rows)
+            fits = [problem.fit_with(solver) for solver in (default, gram, rows)]
         self.assertEqual(
             [call.kwargs["precompute_gram"] for call in native.hybrid.call_args_list],
-            [True, False],
+            [None, True, False],
         )
-        self.assertEqual(baseline.termination, "converged")
-        self.assertEqual(compact.termination, "converged")
-        np.testing.assert_allclose(
-            compact.predict(x), baseline.predict(x), rtol=0.0, atol=1e-8
-        )
+        baseline = fits[-1].predict(x)
+        for fit in fits:
+            self.assertEqual(fit.termination, "converged")
+            np.testing.assert_allclose(fit.predict(x), baseline, rtol=0.0, atol=1e-8)
 
     def test_structured_gaussian_fits_match_known_optima(self) -> None:
         beta = np.array([1.0, -0.5, 1.0, 0.25, -0.25])
