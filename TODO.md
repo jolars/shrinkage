@@ -641,20 +641,38 @@ outside the initial scope.
 
 ## Automatic parallel fitting
 
+Use the thread budget for independent work within a single fit. For paths,
+prioritize path intervals and use matrix kernels when there is too little
+interval work to fill the pool. For CV, assign workers to folds first and lend
+idle workers to path intervals within folds.
+
 - [ ] Benchmark the break-even points for parallel normalization and CV on dense
   and CSC inputs. Measure peak memory from concurrent fold copies. Use the
   results to refine the automatic worker budget and limit fold concurrency
   where copying the training designs would use too much memory.
-- [ ] Schedule Gaussian lasso path intervals automatically where they beat
-  sequential warm starts at matched accuracy. Share idle workers across
-  eligible CV folds, including when every worker started on a fold. Reuse
-  the worker budget for the full-data refit.
+- [ ] Wire the existing Gaussian lasso interval scheduler into Python and R
+  paths and CV. Enable interval scheduling where it beats sequential warm
+  starts at matched accuracy. Size the pool for path work as well as matrix
+  size, and let CV retain workers beyond the fold count when paths can use
+  them. Share idle workers across eligible folds, including when every
+  worker started on a fold. Use the full budget for the full-data refit.
+- [ ] Forward LazyMatrix's shared column views through `ParallelMatrix` when a
+  single fit owns the pool. Use them for IRLS weighted column summaries and
+  for transposed products on large proximal working sets. Keep these kernels
+  serial while path intervals or folds occupy the pool.
 - [ ] Parallelize independent full residual correlations and KKT scans when they
   dominate coordinate fits. Preserve sequential residual updates within each
   sweep.
 - [ ] Add parallel forward and transpose products to supported LazyMatrix
   backends for large proximal-gradient fits. Measure dense and sparse
   products and keep all kernels within the fit's thread budget.
+- [ ] Use LazyMatrix's batched products across responses in multivariate
+  proximal fits and across candidate penalties when scoring held-out folds.
+  Bound prediction workspace by scoring candidates in batches and respect
+  the fold's thread budget.
+- [ ] Benchmark borrowed `IndexedRows` views for held-out scoring to reduce
+  copying and peak memory during concurrent CV. Benchmark borrowed training
+  subsets separately because coordinate sweeps revisit the same columns.
 - [ ] Measure pool startup cost and evaluate fork-safe reuse and worker sharing
   across independent calls from the same process.
 - [ ] Vendor registry crates in the R release archive and verify installation
