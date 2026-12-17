@@ -146,6 +146,21 @@ pub trait ScreeningDesign {
     /// # Errors
     /// Reject incompatible dimensions or unrepresentable scales.
     fn column_error_scales(&mut self, output: &mut [f64]) -> Result<(), FitError<Self::Error>>;
+
+    /// Write column norm bounds and transposed product error scales together.
+    ///
+    /// The default writes the norms first, then the error scales.
+    ///
+    /// # Errors
+    /// Reject incompatible output dimensions, nonfinite norms, or unrepresentable scales.
+    fn column_norms_and_error_scales(
+        &mut self,
+        norms: &mut [f64],
+        error_scales: &mut [f64],
+    ) -> Result<(), FitError<Self::Error>> {
+        self.column_norms(norms)?;
+        self.column_error_scales(error_scales)
+    }
 }
 
 pub(crate) struct ScreeningWorkspace {
@@ -304,10 +319,7 @@ impl ScreeningWorkspace {
         if !fallback && self.norms.len() != p {
             self.norms.resize(p, 0.0);
             self.error_scales.resize(p, 0.0);
-            let bounds = columns
-                .column_norms(&mut self.norms)
-                .and_then(|()| columns.column_error_scales(&mut self.error_scales));
-            match bounds {
+            match columns.column_norms_and_error_scales(&mut self.norms, &mut self.error_scales) {
                 Ok(()) => (),
                 Err(FitError::NumericalFailure { .. }) => {
                     self.norms.clear();

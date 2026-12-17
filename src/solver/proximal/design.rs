@@ -98,10 +98,12 @@ pub(crate) struct NativeDesign<M, V> {
 }
 
 type SelectedProduct<M> = fn(&LazyMatrix<M>, &[f64], &[usize], &mut [f64]) -> Result<(), FitError>;
+type ColumnBounds<M> = fn(&LazyMatrix<M>, &mut [f64], &mut [f64]) -> Result<(), FitError>;
 
 struct ColumnOperations<M> {
     norms: fn(&LazyMatrix<M>, &mut [f64]) -> Result<(), FitError>,
     error_scales: fn(&LazyMatrix<M>, &mut [f64]) -> Result<(), FitError>,
+    bounds: ColumnBounds<M>,
     forward: SelectedProduct<M>,
     transpose: SelectedProduct<M>,
 }
@@ -135,6 +137,7 @@ impl<M: RawColumns<f64>, V: ProximalVector> NativeDesign<M, V> {
         design.columns = Some(ColumnOperations {
             norms: column_norms::<M>,
             error_scales: column_error_scales::<M>,
+            bounds: column_norms_and_error_scales::<M>,
             forward: forward_active::<M>,
             transpose: transpose_active::<M>,
         });
@@ -242,6 +245,19 @@ where
             .as_ref()
             .ok_or_else(|| invalid("screening requires normalized column access"))?;
         (columns.error_scales)(&self.prepared.matrix, output)
+            .map_err(|error| FitError::from_component(error, 0))
+    }
+
+    fn column_norms_and_error_scales(
+        &mut self,
+        norms: &mut [f64],
+        error_scales: &mut [f64],
+    ) -> Result<(), FitError<Self::Error>> {
+        let columns = self
+            .columns
+            .as_ref()
+            .ok_or_else(|| invalid("screening requires normalized column access"))?;
+        (columns.bounds)(&self.prepared.matrix, norms, error_scales)
             .map_err(|error| FitError::from_component(error, 0))
     }
 }
@@ -379,6 +395,24 @@ fn column_error_scales<M: RawColumns<f64>>(
     Ok(())
 }
 
+fn column_norms_and_error_scales<M: RawColumns<f64>>(
+    matrix: &LazyMatrix<M>,
+    norms: &mut [f64],
+    error_scales: &mut [f64],
+) -> Result<(), FitError> {
+    if norms.len() != matrix.ncols() || error_scales.len() != matrix.ncols() {
+        return Err(invalid(
+            "column bound dimensions must match the prepared design",
+        ));
+    }
+    for (j, (norm, error_scale)) in norms.iter_mut().zip(error_scales).enumerate() {
+        let (norm_bound, scale_bound) = column_bounds(&matrix.column(j));
+        *norm = finite(norm_bound, "computing screening column norms", 0)?;
+        *error_scale = finite(scale_bound, "computing screening column error scales", 0)?;
+    }
+    Ok(())
+}
+
 fn forward_active<M: RawColumns<f64>>(
     matrix: &LazyMatrix<M>,
     input: &[f64],
@@ -439,22 +473,46 @@ mod tests {
     use super::*;
     use crate::{Gaussian, L1, MatrixDesign, Normalization, PenalizedProblem, RuntimeDesign};
 
+    const ROWS: &[&[f64]] = &[
+        &[0.0, 2.0, 4.0],
+        &[2.0, 0.0, 4.0],
+        &[4.0, 3.0, 4.0],
+        &[6.0, 1.0, 4.0],
+    ];
+
     fn fixture() -> matrix::Matrix {
-        matrix::Matrix::from_rows(&[
-            &[0.0, 2.0, 4.0],
-            &[2.0, 0.0, 4.0],
-            &[4.0, 3.0, 4.0],
-            &[6.0, 1.0, 4.0],
-        ])
+        matrix::Matrix::from_rows(ROWS)
     }
 
-    fn problem(
-        matrix: &matrix::Matrix,
-    ) -> PenalizedProblem<&matrix::Matrix, Gaussian<'static>, L1> {
+    fn problem<M>(matrix: M) -> PenalizedProblem<M, Gaussian<'static>, L1> {
         PenalizedProblem::new(matrix, Gaussian::new(&[0.0; 4]), L1::new(0.1))
             .normalize(Normalization::None)
             .with_centers(vec![1.0, 1.5, 4.0])
             .with_scales(vec![2.0, 0.5, 1.0])
+    }
+
+    fn assert_combined_column_bounds<E: std::fmt::Debug>(
+        design: &mut dyn ScreeningDesign<Error = E>,
+    ) {
+        let (mut norms, mut error_scales) = ([0.0; 3], [0.0; 3]);
+        design.column_norms(&mut norms).unwrap();
+        design.column_error_scales(&mut error_scales).unwrap();
+        let (mut combined_norms, mut combined_scales) = ([f64::NAN; 3], [f64::NAN; 3]);
+        design
+            .column_norms_and_error_scales(&mut combined_norms, &mut combined_scales)
+            .unwrap();
+        assert_eq!(combined_norms, norms);
+        assert_eq!(combined_scales, error_scales);
+    }
+
+    #[cfg(feature = "faer_v0_24")]
+    #[test]
+    fn combined_column_bounds_match_separate_dense_scans() {
+        let matrix = faer::Mat::from_fn(ROWS.len(), ROWS[0].len(), |i, j| ROWS[i][j]);
+        let problem = problem(&matrix);
+        let mut design =
+            NativeDesign::<_, faer::Col<f64>>::new_screenable(problem.prepare(false).unwrap());
+        assert_combined_column_bounds(&mut design);
     }
 
     #[test]
@@ -531,6 +589,16 @@ mod tests {
         assert!(design.transpose_active(&[], &[0], &mut [0.0; 3]).is_err());
         assert!(design.column_norms(&mut []).is_err());
         assert!(design.column_error_scales(&mut []).is_err());
+        assert!(
+            design
+                .column_norms_and_error_scales(&mut [], &mut [0.0; 3])
+                .is_err()
+        );
+        assert!(
+            design
+                .column_norms_and_error_scales(&mut [0.0; 3], &mut [])
+                .is_err()
+        );
 
         let empty = matrix::Matrix::empty(4, 0);
         let problem = PenalizedProblem::new(&empty, Gaussian::new(&[0.0; 4]), L1::new(0.1))
@@ -539,6 +607,9 @@ mod tests {
             NativeDesign::<_, Vec<f64>>::new_screenable(problem.prepare(false).unwrap());
         design.column_norms(&mut []).unwrap();
         design.column_error_scales(&mut []).unwrap();
+        design
+            .column_norms_and_error_scales(&mut [], &mut [])
+            .unwrap();
         design.forward_active(&[], &[], &mut [0.0; 4]).unwrap();
         design.transpose_active(&[1.0; 4], &[], &mut []).unwrap();
     }
@@ -551,7 +622,11 @@ mod tests {
         assert!(product_only.screening_design().is_none());
         let mut native =
             NativeDesign::<_, Vec<f64>>::new_screenable(problem.prepare(false).unwrap());
-        assert!(native.screening_design().is_some());
+        let stored_entries = 10;
+        matrix.visits.set(0);
+        assert_combined_column_bounds(native.screening_design().unwrap());
+        // The two separate calls and the combined call each traverse the stored entries once.
+        assert_eq!(matrix.visits.get(), 3 * stored_entries);
 
         let runtime = MatrixDesign::<_, Vec<f64>>::new(&matrix);
         let mut erased = runtime
@@ -563,9 +638,9 @@ mod tests {
             )
             .unwrap();
         let columns = erased.screening_design().unwrap();
-        let mut norms = [0.0; 3];
-        columns.column_error_scales(&mut norms).unwrap();
-        assert_eq!(norms[2], 16.0);
+        matrix.visits.set(0);
+        assert_combined_column_bounds(columns);
+        assert_eq!(matrix.visits.get(), 3 * stored_entries);
         matrix.visits.set(0);
         let mut output = [0.0; 4];
         erased
@@ -607,6 +682,27 @@ mod tests {
         let matrix = LazyMatrix::from_column_parts(&matrix, None, Some(vec![1e308]));
         column_norms(&matrix, &mut norms[..1]).unwrap();
         assert!(norms[0] > 0.0);
+    }
+
+    #[test]
+    fn combined_column_bounds_report_unrepresentable_error_scales() {
+        let matrix = matrix::Matrix::from_rows(&[&[1e308], &[1e308]]);
+        let matrix = LazyMatrix::from_column_parts(&matrix, Some(vec![1e308]), None);
+        let (mut norms, mut error_scales) = ([f64::NAN], [f64::NAN]);
+        column_norms(&matrix, &mut norms).unwrap();
+        assert_eq!(norms, [0.0]);
+        for result in [
+            column_error_scales(&matrix, &mut error_scales),
+            column_norms_and_error_scales(&matrix, &mut norms, &mut error_scales),
+        ] {
+            assert!(matches!(
+                result,
+                Err(FitError::NumericalFailure {
+                    operation: "computing screening column error scales",
+                    iteration: 0,
+                })
+            ));
+        }
     }
 
     #[test]

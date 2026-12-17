@@ -248,6 +248,16 @@ where
             .column_error_scales(output)
             .map_err(FitError::erase_backend)
     }
+
+    fn column_norms_and_error_scales(
+        &mut self,
+        norms: &mut [f64],
+        error_scales: &mut [f64],
+    ) -> Result<(), FitError<Self::Error>> {
+        self.0
+            .column_norms_and_error_scales(norms, error_scales)
+            .map_err(FitError::erase_backend)
+    }
 }
 
 impl<M, V> SelectedColumns for ErasedDesign<M, V>
