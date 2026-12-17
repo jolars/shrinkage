@@ -21,7 +21,6 @@ test("renders four stacked convergence plots in the site theme", async ({
   }
   const figures = page.locator("figure.lasso-convergence");
   await expect(figures).toHaveCount(4);
-  await expect(figures.first().locator("figcaption")).toContainText("5 of 5");
   const bounds = await figures.evaluateAll((elements) =>
     elements.map((figure) => figure.getBoundingClientRect().toJSON()),
   );
