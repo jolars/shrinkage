@@ -663,9 +663,9 @@ idle workers to path intervals within folds.
 - [x] Parallelize full residual and dual correlations in Gaussian coordinate
   descent and full KKT gradients in IRLS. Preserve sequential residual
   updates within each sweep.
-- [ ] Add parallel forward and transpose products to supported LazyMatrix
-  backends for large proximal-gradient fits. Measure dense and sparse
-  products and keep all kernels within the fit's thread budget.
+- [x] Use LazyMatrix's parallel forward and transpose products for eligible
+  proximal-gradient fits within the fit's thread budget. Benchmark dense and
+  CSC inputs at matched solution accuracy.
 - [ ] Use LazyMatrix's batched products across responses in multivariate
   proximal fits and across candidate penalties when scoring held-out folds.
   Bound prediction workspace by scoring candidates in batches and respect
