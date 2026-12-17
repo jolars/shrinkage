@@ -44,10 +44,13 @@ The default convergence check uses the full original-loss PG mapping, including
 the free-intercept derivative, with an absolute threshold of `1e-6`. Select
 `.terminate_on(StoppingCriterion::duality_gap(1e-6))` to require a feasible gap
 bounded by the tolerance times the averaged null-model loss. The null model has
-zero coefficients and optimizes the intercept when enabled. Hybrid IRLS checks
-the gap at accepted iterates using the logistic loss and complete penalty.
-Backtracking is the default curvature policy. `HybridStep::FixedBound` uses a
-conservative computed bound.
+zero coefficients and optimizes the intercept when enabled. For Gaussian fits
+with gap stopping, the solver checks the mapping between certificates. It checks
+the gap periodically, when the mapping suggests convergence, and at the
+iteration limit. Only a certified gap can satisfy the gap criterion. Hybrid IRLS
+checks the gap at accepted iterates using the logistic loss and complete
+penalty. Backtracking is the default curvature policy. `HybridStep::FixedBound`
+uses a conservative computed bound.
 
 Logistic fitting has separate outer and inner budgets. The [logistic
 controls](../../models/clustered-lasso.md#logistic-regression) explain their
@@ -110,8 +113,10 @@ zero sparsity strength, a feasible zero certificate can give a loose gap and
 leave features eligible. Gap stopping computes certificates even with screening
 disabled.
 
-The interval between zero screening passes grows over the course of the fit. The
-solver refreshes the certificate at the returned coefficients.
+The interval between zero screening passes grows over the course of the fit.
+Gaussian clustered lasso skips intermediate screening passes when the fusion
+strength makes its zero test unable to certify any feature. The solver refreshes
+the certificate at the returned coefficients.
 
 API:
 [`shrinkage::HybridCoordinateDescent`](https://shrinkage.cc/packages/rust/reference/6e142c2de8c70807e35ff7553fffda094241be993dc7a332ee193688dc1f04bf),

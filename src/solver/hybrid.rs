@@ -38,12 +38,19 @@ use crate::{
 };
 use crate::{path::PathPoint, screening::ScreeningWorkspace};
 
+// Periodic certification limits how long the mapping can defer a gap check.
+const GAP_CHECK_PERIOD: usize = 4;
+
 /// A convex penalty supporting exact scalar updates along reduced-coordinate directions.
 trait ReducedCoordinatePenalty: crate::FixedZeroPenalty + Sized {
     type State: Partition<Self>;
 
     fn gram_feature_limit(_on_path: bool) -> usize {
         usize::MAX
+    }
+
+    fn screening_possible(&self, _features: usize) -> bool {
+        true
     }
 }
 
@@ -106,6 +113,10 @@ impl ReducedCoordinatePenalty for ClusteredLasso {
 
     fn gram_feature_limit(on_path: bool) -> usize {
         if on_path { 256 } else { 128 }
+    }
+
+    fn screening_possible(&self, features: usize) -> bool {
+        self.zero_screening_threshold(features) > 0.0
     }
 }
 
@@ -255,6 +266,8 @@ impl<V> HybridCoordinateDescent<V> {
     }
 
     /// Select a full original-loss proximal-gradient mapping or duality gap.
+    /// Gaussian gap stopping checks the mapping between certificates and
+    /// certifies the gap at the returned coefficients.
     pub fn terminate_on(mut self, criterion: StoppingCriterion) -> Self {
         self.criterion = criterion;
         self
@@ -1269,6 +1282,7 @@ where
     work.state.set_weights(datafit.weights());
     work.pending.set_weights(datafit.weights());
     let curvature = initial_curvature(design, datafit.fits_intercept(), &work.weights, options)?;
+    let screening_possible = penalty.screening_possible(design.ncols());
     let mut kernel = QuadraticKernel {
         design,
         datafit,
@@ -1277,6 +1291,10 @@ where
         work,
         observer,
         stationarity_tolerance,
+        gap_threshold: threshold,
+        // Convert the target objective scale to mapping units. The resulting
+        // threshold only schedules checks, so it need not bound the gap.
+        gap_mapping_trigger: threshold.sqrt() * curvature.sqrt(),
         progress: Progress {
             curvature,
             ..Progress::new()
@@ -1284,6 +1302,7 @@ where
         since_pg: options.cluster_sweeps,
         fixed_working_set,
         precompute_gram,
+        screening_possible,
         next_screening: 0,
         screening_interval: options.check_every,
     };
@@ -1326,12 +1345,21 @@ struct QuadraticKernel<'s, 'a, M, V, W, P: ReducedCoordinatePenalty, T: ?Sized> 
     work: &'s mut Workspace<P>,
     observer: &'s mut T,
     stationarity_tolerance: f64,
+    gap_threshold: f64,
+    gap_mapping_trigger: f64,
     progress: Progress,
     since_pg: usize,
     fixed_working_set: bool,
     precompute_gram: bool,
+    screening_possible: bool,
     next_screening: usize,
     screening_interval: usize,
+}
+
+impl<M, V, W, P: ReducedCoordinatePenalty, T: ?Sized> QuadraticKernel<'_, '_, M, V, W, P, T> {
+    fn screening_due(&self, iteration: usize) -> bool {
+        self.options.screening && self.screening_possible && iteration >= self.next_screening
+    }
 }
 
 impl<M, V, W, P, T> Kernel for QuadraticKernel<'_, '_, M, V, W, P, T>
@@ -1378,20 +1406,38 @@ where
             self.since_pg = self.options.cluster_sweeps;
         }
         let value = match self.datafit {
-            Model::Gaussian(original) if self.options.criterion.uses_gap() => self
-                .work
-                .screening
-                .certify(
-                    self.design,
-                    &original,
-                    self.penalty,
-                    &self.work.coefficients,
-                    &self.work.product,
-                    objective,
-                    iteration,
-                    self.options.screening,
-                )?
-                .ok_or_else(|| gap_unavailable("HybridCoordinateDescent"))?,
+            Model::Gaussian(original) if self.options.criterion.uses_gap() => {
+                let near_target =
+                    self.gap_mapping_trigger > 0.0 && mapping <= self.gap_mapping_trigger;
+                if iteration == self.options.max_iterations
+                    || self.screening_due(iteration)
+                    || self.progress.diagnostic_checks % GAP_CHECK_PERIOD == 0
+                    || near_target
+                {
+                    let gap = self
+                        .work
+                        .screening
+                        .certify(
+                            self.design,
+                            &original,
+                            self.penalty,
+                            &self.work.coefficients,
+                            &self.work.product,
+                            objective,
+                            iteration,
+                            self.options.screening,
+                        )?
+                        .ok_or_else(|| gap_unavailable("HybridCoordinateDescent"))?;
+                    if near_target && gap > self.gap_threshold {
+                        self.gap_mapping_trigger = 0.5 * mapping;
+                    }
+                    gap
+                } else {
+                    // This check can update the working set, but a finite
+                    // certified gap is required to stop or return a fit.
+                    f64::INFINITY
+                }
+            }
             _ => mapping,
         };
         self.progress.diagnostic_checks += 1;
@@ -1410,11 +1456,12 @@ where
         if self.fixed_working_set {
             return Ok(false);
         }
-        let work = &mut *self.work;
         let finished = context.termination.is_some();
         let iteration = context.iteration;
+        let check_screening = self.screening_due(iteration) || (self.options.screening && finished);
+        let work = &mut *self.work;
         if let Model::Gaussian(original) = self.datafit {
-            if self.options.screening && (iteration >= self.next_screening || finished) {
+            if check_screening {
                 let changed = if self.options.criterion.uses_gap() {
                     !finished
                         && work

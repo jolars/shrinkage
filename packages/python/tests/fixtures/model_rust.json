@@ -73,12 +73,12 @@
         ],
         "screening_diagnostics": {
           "active_dimension": 4,
-          "certificate_passes": 2,
+          "certificate_passes": 1,
           "fallback_certificates": 0,
           "rebuilds": 0,
           "screened_features": 0,
           "supported": true,
-          "zero_tests": 4
+          "zero_tests": 0
         },
         "step_policy": {
           "initial_curvature": null,
@@ -196,12 +196,12 @@
         ],
         "screening_diagnostics": {
           "active_dimension": 4,
-          "certificate_passes": 2,
+          "certificate_passes": 1,
           "fallback_certificates": 0,
           "rebuilds": 0,
           "screened_features": 0,
           "supported": true,
-          "zero_tests": 4
+          "zero_tests": 0
         },
         "step_policy": {
           "initial_curvature": null,
@@ -1218,12 +1218,12 @@
         ],
         "screening_diagnostics": {
           "active_dimension": 4,
-          "certificate_passes": 5,
+          "certificate_passes": 1,
           "fallback_certificates": 0,
           "rebuilds": 0,
           "screened_features": 0,
           "supported": true,
-          "zero_tests": 16
+          "zero_tests": 0
         },
         "step_policy": {
           "initial_curvature": null,
@@ -1403,12 +1403,12 @@
         ],
         "screening_diagnostics": {
           "active_dimension": 4,
-          "certificate_passes": 2,
+          "certificate_passes": 1,
           "fallback_certificates": 0,
           "rebuilds": 0,
           "screened_features": 0,
           "supported": true,
-          "zero_tests": 4
+          "zero_tests": 0
         },
         "step_policy": {
           "initial_curvature": null,
@@ -2300,12 +2300,12 @@
         ],
         "screening_diagnostics": {
           "active_dimension": 4,
-          "certificate_passes": 2,
+          "certificate_passes": 1,
           "fallback_certificates": 0,
           "rebuilds": 0,
           "screened_features": 0,
           "supported": true,
-          "zero_tests": 4
+          "zero_tests": 0
         },
         "step_policy": {
           "initial_curvature": null,
@@ -2490,12 +2490,12 @@
         ],
         "screening_diagnostics": {
           "active_dimension": 4,
-          "certificate_passes": 2,
+          "certificate_passes": 1,
           "fallback_certificates": 0,
           "rebuilds": 0,
           "screened_features": 0,
           "supported": true,
-          "zero_tests": 4
+          "zero_tests": 0
         },
         "step_policy": {
           "initial_curvature": null,
@@ -3419,12 +3419,12 @@
         ],
         "screening_diagnostics": {
           "active_dimension": 4,
-          "certificate_passes": 4,
+          "certificate_passes": 1,
           "fallback_certificates": 0,
           "rebuilds": 0,
           "screened_features": 0,
           "supported": true,
-          "zero_tests": 12
+          "zero_tests": 0
         },
         "step_policy": {
           "initial_curvature": null,
@@ -3599,12 +3599,12 @@
         ],
         "screening_diagnostics": {
           "active_dimension": 4,
-          "certificate_passes": 4,
+          "certificate_passes": 1,
           "fallback_certificates": 0,
           "rebuilds": 0,
           "screened_features": 0,
           "supported": true,
-          "zero_tests": 12
+          "zero_tests": 0
         },
         "step_policy": {
           "initial_curvature": null,
@@ -4363,12 +4363,12 @@
         ],
         "screening_diagnostics": {
           "active_dimension": 4,
-          "certificate_passes": 2,
+          "certificate_passes": 1,
           "fallback_certificates": 0,
           "rebuilds": 0,
           "screened_features": 0,
           "supported": true,
-          "zero_tests": 4
+          "zero_tests": 0
         },
         "step_policy": {
           "kind": "fixed_bound"
@@ -4479,12 +4479,12 @@
         ],
         "screening_diagnostics": {
           "active_dimension": 4,
-          "certificate_passes": 2,
+          "certificate_passes": 1,
           "fallback_certificates": 0,
           "rebuilds": 0,
           "screened_features": 0,
           "supported": true,
-          "zero_tests": 4
+          "zero_tests": 0
         },
         "step_policy": {
           "initial_curvature": 0.1,
@@ -5765,12 +5765,12 @@
         ],
         "screening_diagnostics": {
           "active_dimension": 4,
-          "certificate_passes": 3,
+          "certificate_passes": 1,
           "fallback_certificates": 0,
           "rebuilds": 0,
           "screened_features": 0,
           "supported": true,
-          "zero_tests": 8
+          "zero_tests": 0
         },
         "step_policy": {
           "kind": "fixed_bound"
@@ -5885,12 +5885,12 @@
         ],
         "screening_diagnostics": {
           "active_dimension": 4,
-          "certificate_passes": 3,
+          "certificate_passes": 1,
           "fallback_certificates": 0,
           "rebuilds": 0,
           "screened_features": 0,
           "supported": true,
-          "zero_tests": 8
+          "zero_tests": 0
         },
         "step_policy": {
           "initial_curvature": 0.1,

@@ -78,6 +78,95 @@ fn gaussian_screening_retains_complete_penalties_and_full_diagnostics() {
     compare_gaussian(Slope::new(vec![0.3, 0.25, 0.2, 0.15]));
 }
 
+#[test]
+fn gaussian_gap_checks_skip_intermediate_iterates_and_certify_the_iteration_limit() {
+    let x = Matrix::from_rows(&[
+        &[1.0, 2.0, -1.0],
+        &[2.0, -1.0, 0.0],
+        &[3.0, 4.0, 1.0],
+        &[-2.0, 1.0, 2.0],
+        &[1.0, 0.0, 0.0],
+    ]);
+    let datafit = Gaussian::new(&[3.0, -1.0, 4.0, 0.0, 2.0]);
+    let problem = PenalizedProblem::new(&x, datafit, Slope::new(vec![0.3, 0.1, 0.05]))
+        .normalize(Normalization::None);
+    let solver = HybridCoordinateDescent::<Vec<f64>>::new()
+        .working_sets(false)
+        .step_policy(HybridStep::FixedBound)
+        .check_every(1)
+        .max_iterations(5)
+        .terminate_on(StoppingCriterion::duality_gap(1e-20));
+    for screening in [false, true] {
+        let fit = problem
+            .fit_with(&solver.clone().screening(screening))
+            .unwrap();
+        assert_eq!(fit.termination(), Termination::IterationLimit);
+        assert_eq!(fit.diagnostic_checks(), 6);
+        assert!(fit.screening_diagnostics().certificate_passes < fit.diagnostic_checks());
+        assert_eq!(fit.stopping_value(), fit.duality_gap().unwrap());
+        let objective = datafit.value(&fit.predict(&x).unwrap()).unwrap()
+            + problem.penalty().value(fit.coefficients()).unwrap();
+        assert!((fit.stopping_value() - (objective - fit.dual_objective().unwrap())).abs() < 1e-10);
+    }
+}
+
+#[test]
+fn clustered_screening_skips_passes_when_the_zero_test_cannot_succeed() {
+    let x = fixture();
+    let y = [0.0, 2.0, -4.0, 3.0, -1.0, 2.0];
+    let penalty = ClusteredLasso::new(0.375, 0.125);
+    let problem =
+        PenalizedProblem::new(&x, Gaussian::new(&y), penalty).normalize(Normalization::None);
+    let solver = HybridCoordinateDescent::<Vec<f64>>::new()
+        .check_every(1)
+        .max_iterations(5)
+        .step_policy(HybridStep::FixedBound)
+        .tolerance(1e-20);
+    let fit = problem.fit_with(&solver).unwrap();
+    let diagnostics = fit.screening_diagnostics();
+    assert!(fit.diagnostic_checks() > 1);
+    assert_eq!(diagnostics.certificate_passes, 1);
+    assert_eq!(diagnostics.zero_tests, 0);
+    assert!(fit.duality_gap().is_some());
+}
+
+#[test]
+fn stationary_gaussian_fit_still_requires_a_certificate_within_tolerance() {
+    let x = Matrix::from_rows(&[&[-1.0], &[1.0]]);
+    let y = [-2.0, 2.0];
+    let problem = PenalizedProblem::new(
+        &x,
+        Gaussian::new(&y).fit_intercept(false),
+        ClusteredLasso::new(0.5, 0.0),
+    )
+    .normalize(Normalization::None);
+    let solver = HybridCoordinateDescent::<Vec<f64>>::new()
+        .screening(false)
+        .check_every(1)
+        .max_iterations(7);
+    for (relative, termination) in [
+        (1e-6, Termination::Converged),
+        (1e-30, Termination::IterationLimit),
+    ] {
+        let fit = problem
+            .fit_with(
+                &solver
+                    .clone()
+                    .terminate_on(StoppingCriterion::duality_gap(relative)),
+            )
+            .unwrap();
+        assert_eq!(fit.coefficients(), &[1.5]);
+        assert_eq!(fit.termination(), termination);
+        assert_eq!(fit.stopping_value(), fit.duality_gap().unwrap());
+        if termination == Termination::Converged {
+            assert_eq!(fit.iterations(), 1);
+            assert!(fit.stopping_value() <= fit.stopping_threshold());
+        } else {
+            assert!(fit.stopping_value() > fit.stopping_threshold());
+        }
+    }
+}
+
 fn compare_binomial<P: ReducedCoordinatePenalty + Clone>(penalty: P) {
     let x = fixture();
     let y = [0.1, 0.9, 0.1, 0.9, 0.1, 0.9];

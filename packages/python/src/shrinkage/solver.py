@@ -90,8 +90,9 @@ class HybridCoordinateDescent:
 
     ``stopping=None`` uses absolute mapping tolerance ``1e-6``. Select
     ``StoppingCriterion.duality_gap(...)`` to stop on a feasible gap for the
-    complete original objective, including in logistic IRLS. Gap checks run
-    initially and at the budget. With a restricted working set, a mapping
+    complete original objective, including in logistic IRLS. Gaussian gap
+    stopping uses mapping checks between certificates and verifies the gap at
+    the returned coefficients. With a restricted working set, a mapping
     violation at or below 30% of the last wider check's violation can trigger
     a wider check. ``check_every`` controls Gaussian checks and checks within
     weighted inner solves. Logistic fits check the original-loss mapping

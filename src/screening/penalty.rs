@@ -136,6 +136,17 @@ fn clustered_capacity(penalty: &ClusteredLasso, length: usize, count: usize) -> 
     )
 }
 
+impl ClusteredLasso {
+    pub(crate) fn zero_screening_threshold(&self, features: usize) -> f64 {
+        let fusion = if features <= 1 || self.fusion() == 0.0 {
+            0.0
+        } else {
+            up(self.fusion() * (features - 1) as f64)
+        };
+        add_down(self.l1(), -fusion)
+    }
+}
+
 impl GapSafePenalty for ClusteredLasso {
     fn has_sparsity(&self) -> bool {
         self.l1() > 0.0
@@ -178,12 +189,7 @@ impl GapSafePenalty for ClusteredLasso {
         if !self.has_sparsity() {
             return Ok(());
         }
-        let fusion = if correlations.len() <= 1 || self.fusion() == 0.0 {
-            0.0
-        } else {
-            up(self.fusion() * (correlations.len() - 1) as f64)
-        };
-        let threshold = add_down(self.l1(), -fusion);
+        let threshold = self.zero_screening_threshold(correlations.len());
         // Every incident fusion subgradient has magnitude at most its strength.
         // This bound makes the L1 subgradient interior for any feasible split.
         for ((&g, &error), zero) in correlations.iter().zip(errors).zip(zeroed) {
