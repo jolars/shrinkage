@@ -60,6 +60,45 @@ class ThreadBudgetTests(unittest.TestCase):
     def test_sparse_thread_budget_preserves_cv_and_normalization(self) -> None:
         self.check_thread_budget(sparse=True)
 
+    def test_proximal_products_preserve_dense_and_sparse_paths(self) -> None:
+        rng = np.random.default_rng(42)
+        x = rng.normal(size=(4096, 128))
+        y = x[:, 0] + 0.1 * rng.normal(size=x.shape[0])
+        penalties = [ClusteredLasso(0.1, 0.01), ClusteredLasso(0.05, 0.01)]
+        designs: dict[str, object] = {"dense": x}
+        try:
+            from scipy.sparse import csc_matrix
+        except ImportError:
+            pass
+        else:
+            sparse = csc_matrix(np.where(np.abs(x) > 0.5, x, 0.0))
+            self.assertGreater(sparse.nnz, 256 * 1024)
+            designs["csc"] = sparse
+
+        for storage, design in designs.items():
+            with self.subTest(storage=storage):
+                problem = Problem(design, Gaussian(y), penalties[0])
+                serial = ProximalGradient(n_threads=1)
+                threaded = ProximalGradient(n_threads=2)
+                single = problem.fit_with(serial), problem.fit_with(threaded)
+                serial_path = problem.fit_path_with(serial, penalties)
+                threaded_path = problem.fit_path_with(threaded, penalties)
+                for expected, actual in (
+                    single,
+                    *zip(serial_path.fits, threaded_path.fits, strict=True),
+                ):
+                    self.assertEqual(expected.termination, "converged")
+                    self.assertEqual(actual.termination, "converged")
+                    self.assertAlmostEqual(
+                        expected.objective, actual.objective, places=10
+                    )
+                    np.testing.assert_allclose(
+                        expected.predict(design),
+                        actual.predict(design),
+                        rtol=1e-8,
+                        atol=1e-8,
+                    )
+
     def check_thread_budget(self, *, sparse: bool) -> None:
         rng = np.random.default_rng(42)
         x = rng.normal(size=(2048, 128))

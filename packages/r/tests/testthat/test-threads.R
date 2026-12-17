@@ -17,3 +17,18 @@ test_that("parallel folds preserve proximal CV results and penalty records", {
   expect_identical(serial, threaded)
   expect_identical(threaded$path$penalties[[1L]], penalty)
 })
+
+test_that("threaded proximal paths agree with serial paths", {
+  withr::local_seed(42)
+  x <- matrix(rnorm(4096 * 128), nrow = 4096)
+  y <- x[, 1] + rnorm(nrow(x), sd = 0.1)
+  penalty <- path_explicit(list(penalty_ridge(0.1), penalty_ridge(0.05)))
+  serial <- shrinkage(
+    x, y, penalty = penalty, solver = "proximal_gradient", n_threads = 1L
+  )
+  threaded <- shrinkage(
+    x, y, penalty = penalty, solver = "proximal_gradient", n_threads = 2L
+  )
+  expect_equal(coef(threaded), coef(serial), tolerance = 1e-8)
+  expect_identical(threaded$penalties, serial$penalties)
+})

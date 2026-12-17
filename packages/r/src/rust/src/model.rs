@@ -242,7 +242,7 @@ impl Request {
                 .fit_intercept(self.intercept);
             let points = self.points(|spec| penalty::axis(spec, layout))?;
             let solver = configure_solver!(self, ProximalGradient::<Col<f64>>::new());
-            return self.solve_without_cv(x, datafit, points, &solver);
+            return self.solve_without_cv(x, datafit, points, &solver, execution);
         }
         if mixed && solver != "proximal_gradient" {
             return Err(error(format!(
@@ -268,9 +268,13 @@ impl Request {
         macro_rules! coordinate_penalty {
             ($points:expr) => {
                 match solver {
-                    "irls" if self.loss == Loss::Probit => {
-                        self.solve_without_cv(x, binomial.with_link(Probit), $points, &irls())
-                    }
+                    "irls" if self.loss == Loss::Probit => self.solve_without_cv(
+                        x,
+                        binomial.with_link(Probit),
+                        $points,
+                        &irls(),
+                        execution,
+                    ),
                     "irls" => canonical!(irls(), $points),
                     _ => Err(mismatch()),
                 }
@@ -351,7 +355,7 @@ impl Request {
             >,
     {
         let Some(cv) = &self.cv else {
-            return self.solve_without_cv(x, datafit, points, solver);
+            return self.solve_without_cv(x, datafit, points, solver, execution);
         };
         let problem =
             PenalizedProblem::new(x, datafit, points[0].clone()).normalize(self.normalization);
@@ -380,31 +384,40 @@ impl Request {
         datafit: D,
         points: Vec<P>,
         solver: &S,
+        execution: &Execution<'_>,
     ) -> Result<List>
     where
-        P: PenaltyRecord + Clone,
-        F: FitRecord,
-        S: Solver<Problem<&'m M, D>, P, Fit = F>
+        M: Sync,
+        D: Send,
+        P: PenaltyRecord + Clone + Send,
+        F: FitRecord + Send,
+        S: Sync
+            + Solver<Problem<&'m M, D>, P, Fit = F>
             + PathSolver<Problem<&'m M, D>, P, Fit = F>
             + RegularizationPathSolver<Problem<&'m M, D>, P, Fit = F, Penalty = P>,
-        <S as Solver<Problem<&'m M, D>, P>>::Error: std::fmt::Display,
-        <S as PathSolver<Problem<&'m M, D>, P>>::Error: std::fmt::Display,
-        <S as RegularizationPathSolver<Problem<&'m M, D>, P>>::Error: std::fmt::Display,
+        <S as Solver<Problem<&'m M, D>, P>>::Error: std::fmt::Display + Send,
+        <S as PathSolver<Problem<&'m M, D>, P>>::Error: std::fmt::Display + Send,
+        <S as RegularizationPathSolver<Problem<&'m M, D>, P>>::Error: std::fmt::Display + Send,
     {
         let problem =
             PenalizedProblem::new(x, datafit, points[0].clone()).normalize(self.normalization);
+        // Only the Rust solver runs in the pool. R objects are built on the caller.
         match self.operation {
             Operation::Single => {
-                let fit = problem.fit_with(solver).map_err(error)?;
-                Ok(fit.record(problem.penalty().record(), problem.penalty().lambda()))
+                let fit = execution
+                    .install(move || problem.fit_with(solver))
+                    .map_err(error)?;
+                Ok(fit.record(points[0].record(), points[0].lambda()))
             }
             Operation::Explicit => {
-                let path = problem.fit_path_with(solver, points).map_err(error)?;
+                let path = execution
+                    .install(move || problem.fit_path_with(solver, points))
+                    .map_err(error)?;
                 Ok(path_result(&path))
             }
             Operation::Automatic(options) => {
-                let path = problem
-                    .fit_regularization_path_with(solver, &options)
+                let path = execution
+                    .install(move || problem.fit_regularization_path_with(solver, &options))
                     .map_err(error)?;
                 Ok(path_result(&path))
             }

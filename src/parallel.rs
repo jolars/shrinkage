@@ -1,4 +1,4 @@
-//! Scoped Rayon execution and parallel column statistics for supported designs.
+//! Scoped Rayon execution for matrix operations and cross-validation.
 
 use std::num::NonZeroUsize;
 
@@ -12,7 +12,10 @@ use rayon::{ThreadPool, ThreadPoolBuildError, ThreadPoolBuilder};
 use crate::{FitError, RowSubset};
 
 /// Worker pool shared by the phases of one fit.
-pub struct Execution<'a>(Option<&'a ThreadPool>);
+pub struct Execution<'a> {
+    pool: Option<&'a ThreadPool>,
+    parallel_products: bool,
+}
 
 impl Execution<'_> {
     /// Set up a pool for the design and operation. A single worker runs inline.
@@ -46,41 +49,67 @@ impl Execution<'_> {
         });
         let threads = threads.min(tasks);
         if threads <= 1 {
-            return Ok(fit(&Execution(None)));
+            return Ok(fit(&Execution {
+                pool: None,
+                parallel_products: false,
+            }));
         }
-        ThreadPoolBuilder::new()
-            .num_threads(threads)
-            .build_scoped(|worker| worker.run(), |pool| fit(&Execution(Some(pool))))
+        ThreadPoolBuilder::new().num_threads(threads).build_scoped(
+            |worker| worker.run(),
+            |pool| {
+                fit(&Execution {
+                    pool: Some(pool),
+                    parallel_products: folds.is_none(),
+                })
+            },
+        )
     }
 
     /// Whether there are workers available for parallel fitting.
     pub fn is_parallel(&self) -> bool {
-        self.0.is_some()
+        self.pool.is_some()
     }
 
     /// Run native work inside this fit's Rayon pool or inline for serial work.
     pub fn install<T: Send>(&self, work: impl FnOnce() -> T + Send) -> T {
-        match &self.0 {
+        match self.pool {
             Some(pool) => pool.install(work),
             None => work(),
         }
     }
 
-    /// Run combined normalization statistics in this pool when available.
-    /// Other matrix operations run serially.
+    /// Run combined normalization statistics in this pool. Eligible matrix-vector
+    /// products also use the pool within [Self::install] for fits and paths
+    /// outside cross-validation.
     pub fn matrix<M>(&self, matrix: M) -> ParallelMatrix<'_, M> {
         ParallelMatrix {
             matrix: WithExecution::new(matrix, MatrixExecution::serial()),
-            pool: self.0,
+            pool: self.pool,
+            product_pool: self.pool.filter(|_| self.parallel_products),
         }
     }
 }
 
-/// A matrix whose normalization statistics use an associated execution pool.
-/// Training subsets use serial statistics so fold jobs take priority.
+/// A matrix with scoped normalization statistics and matrix-vector products.
+/// Fold subsets run matrix operations serially.
 pub struct ParallelMatrix<'a, M> {
     matrix: WithExecution<M>,
     pool: Option<&'a ThreadPool>,
+    product_pool: Option<&'a ThreadPool>,
+}
+
+impl<M> ParallelMatrix<'_, M> {
+    fn product_matrix(&self) -> WithExecution<&M> {
+        let execution = if self
+            .product_pool
+            .is_some_and(|pool| pool.current_thread_index().is_some())
+        {
+            MatrixExecution::default()
+        } else {
+            MatrixExecution::serial()
+        };
+        WithExecution::new(self.matrix.as_inner(), execution)
+    }
 }
 
 impl<M: MatrixShape> MatrixShape for ParallelMatrix<'_, M> {
@@ -171,13 +200,14 @@ where
                 MatrixExecution::serial(),
             ),
             pool: None,
+            product_pool: None,
         })
     }
 }
 
 impl<M: MatVecInto<X, Y>, X, Y> MatVecInto<X, Y> for ParallelMatrix<'_, M> {
     fn matvec_into(&self, x: &X, out: &mut Y) -> Result<(), Self::Error> {
-        self.matrix.matvec_into(x, out)
+        self.product_matrix().matvec_into(x, out)
     }
 
     fn matvec_normalized_into<F: Scalar>(
@@ -191,13 +221,14 @@ impl<M: MatVecInto<X, Y>, X, Y> MatVecInto<X, Y> for ParallelMatrix<'_, M> {
         X: Clone + ElemDivAssign<F> + DotSlice<F>,
         Y: SubScalarAssign<F>,
     {
-        self.matrix.matvec_normalized_into(x, centers, scales, out)
+        self.product_matrix()
+            .matvec_normalized_into(x, centers, scales, out)
     }
 }
 
 impl<M: MatTransposeVecInto<X, Y>, X, Y> MatTransposeVecInto<X, Y> for ParallelMatrix<'_, M> {
     fn mat_transpose_vec_into(&self, x: &X, out: &mut Y) -> Result<(), Self::Error> {
-        self.matrix.mat_transpose_vec_into(x, out)
+        self.product_matrix().mat_transpose_vec_into(x, out)
     }
 
     fn mat_transpose_vec_normalized_into<F: Scalar>(
@@ -211,7 +242,31 @@ impl<M: MatTransposeVecInto<X, Y>, X, Y> MatTransposeVecInto<X, Y> for ParallelM
         X: SumEntries<F>,
         Y: ScaledSubSlice<F> + ElemDivAssign<F>,
     {
-        self.matrix
+        self.product_matrix()
             .mat_transpose_vec_normalized_into(x, centers, scales, out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn matrix_products_use_the_fit_pool_only_for_large_non_cv_designs() {
+        for (threads, entries, folds, parallel) in [
+            (2, 256 * 1024, None, true),
+            (1, 256 * 1024, None, false),
+            (2, 256 * 1024 - 1, None, false),
+            (2, 256 * 1024, Some(3), false),
+        ] {
+            Execution::with_pool(NonZeroUsize::new(threads), entries, 8, folds, |execution| {
+                let matrix = execution.matrix(());
+                assert!(matrix.product_matrix().execution().is_serial());
+                execution.install(|| {
+                    assert_eq!(matrix.product_matrix().execution().is_serial(), !parallel);
+                });
+            })
+            .unwrap();
+        }
     }
 }

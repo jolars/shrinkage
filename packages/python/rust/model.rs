@@ -447,14 +447,16 @@ impl PySolver {
             .detach(move || {
                 data.design
                     .with_execution(self.n_threads, None, |execution| {
-                        with_matrix!(&data.design, |matrix| method.solve(
-                            &execution.matrix(matrix),
-                            &data.response,
-                            family,
-                            fit_intercept,
-                            normalization,
-                            penalty
-                        ))
+                        execution.install(|| {
+                            with_matrix!(&data.design, |matrix| method.solve(
+                                &execution.matrix(matrix),
+                                &data.response,
+                                family,
+                                fit_intercept,
+                                normalization,
+                                penalty
+                            ))
+                        })
                     })
             })
             .map_err(DetachedError::into_python)?;
@@ -492,16 +494,18 @@ impl PySolver {
         py.detach(move || {
             data.design
                 .with_execution(self.n_threads, None, |execution| {
-                    with_matrix!(&data.design, |matrix| path::solve(
-                        method,
-                        &execution.matrix(matrix),
-                        &data.response,
-                        family,
-                        fit_intercept,
-                        normalization,
-                        penalty,
-                        request,
-                    ))
+                    execution.install(|| {
+                        with_matrix!(&data.design, |matrix| path::solve(
+                            method,
+                            &execution.matrix(matrix),
+                            &data.response,
+                            family,
+                            fit_intercept,
+                            normalization,
+                            penalty,
+                            request,
+                        ))
+                    })
                 })
         })
         .map_err(DetachedError::into_python)
