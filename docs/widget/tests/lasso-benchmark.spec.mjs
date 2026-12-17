@@ -49,13 +49,15 @@ test("renders two clustered lasso plots per loss with their solvers", async ({
 }) => {
   await page.goto("/packages/python/clustered-lasso-benchmark.html");
   const datasets = {
-    Diabetes: ["PyLops", "OSQP"],
-    "Auto MPG": ["PyLops", "OSQP"],
-    "Breast Cancer Wisconsin": ["Clarabel"],
-    "Digits parity": ["Clarabel"],
+    AqSolDB: ["PyLops", "OSQP"],
+    "CT Slice Localization": ["PyLops", "OSQP"],
+    "Adult (a9a)": ["Clarabel"],
+    "IJCNN 2001 Challenge": ["Clarabel"],
   };
-  await expect(page.locator("figure.lasso-convergence")).toHaveCount(4);
   for (const [dataset, methods] of Object.entries(datasets)) {
+    await page
+      .getByRole("heading", { name: dataset, exact: true })
+      .scrollIntoViewIfNeeded();
     const plot = page.getByLabel(`Clustered lasso convergence on ${dataset}`, {
       exact: true,
     });
@@ -66,4 +68,5 @@ test("renders two clustered lasso plots per loss with their solvers", async ({
       await expect(figure.getByText(new RegExp(`^${method} `))).toBeVisible();
     }
   }
+  await expect(page.locator("figure.lasso-convergence")).toHaveCount(4);
 });

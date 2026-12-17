@@ -54,9 +54,9 @@ benchmark = [
 clustered-benchmark = [
     "clarabel>=0.11.1",
     "cvxpy>=1.9",
+    "datamonger>=0.10.0",
     "osqp>=1.1",
     "pylops>=2.9",
-    "scikit-learn>=1.7",
     "scipy>=1.13",
     "threadpoolctl>=3",
 ]

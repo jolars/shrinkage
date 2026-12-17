@@ -7,55 +7,66 @@ accuracy target of $10^{-6}$.
 
 ## Gaussian regression
 
-### Diabetes
+### AqSolDB
 
-::: {.component name="lasso-benchmark" props='{"dataset":"diabetes"}'}
+9,982 observations and 17 predictors. [Datamonger
+dataset](https://datamonger.dev/datasets/harvard-dataverse/aqsoldb/1)
 
-[Download the curve data](figures/clustered-lasso-curves.json) for the Diabetes
+::: {.component name="lasso-benchmark" props='{"dataset":"clustered-aqsoldb"}'}
+
+[Download the curve data](figures/clustered-lasso-curves.json) for the AqSolDB
 comparison.
 
 :::
 
-### Auto MPG
+### CT Slice Localization
 
-::: {.component name="lasso-benchmark" props='{"dataset":"auto-mpg"}'}
+53,500 observations and 379 predictors. [UCI
+dataset](https://archive.ics.uci.edu/dataset/206/relative%2Blocation%2Bof%2Bct%2Bslices%2Bon%2Baxial%2Baxis)
 
-[Download the curve data](figures/clustered-lasso-curves.json) for the Auto MPG
-comparison.
+::: {.component name="lasso-benchmark" props='{"dataset":"ct-slices"}'}
+
+[Download the curve data](figures/clustered-lasso-curves.json) for the CT Slice
+Localization comparison.
 
 :::
 
 ## Logistic regression
 
-### Breast Cancer Wisconsin
+### Adult (a9a)
 
-::: {.component name="lasso-benchmark" props='{"dataset":"breast-cancer"}'}
+32,561 observations and 123 predictors in the training split. [Datamonger
+dataset](https://datamonger.dev/datasets/libsvm/a9a/1)
 
-[Download the curve data](figures/clustered-lasso-curves.json) for the Breast
-Cancer Wisconsin comparison.
+::: {.component name="lasso-benchmark" props='{"dataset":"adult-a9a"}'}
 
-:::
-
-### Digits parity
-
-::: {.component name="lasso-benchmark" props='{"dataset":"digits-parity"}'}
-
-[Download the curve data](figures/clustered-lasso-curves.json) for the Digits
-parity comparison.
+[Download the curve data](figures/clustered-lasso-curves.json) for the Adult
+comparison.
 
 :::
 
-The fits use standardized nonconstant predictors and a penalty on every signed
+### IJCNN 2001 Challenge
+
+49,990 observations and 22 predictors in the training split. [LIBSVM
+dataset](https://www.csie.ntu.edu.tw/~cjlin/libsvmtools/datasets/binary.html#ijcnn1)
+
+::: {.component name="lasso-benchmark" props='{"dataset":"ijcnn1"}'}
+
+[Download the curve data](figures/clustered-lasso-curves.json) for the IJCNN
+comparison.
+
+:::
+
+Datamonger registry 1.14.0 supplies the four version 1 datasets. All fits use
+nonconstant predictors scaled to unit variance and a penalty on every signed
 coefficient difference. The fusion weight per pair is the L1 weight divided by
 the number of other predictors. Both weights are set together at one tenth of
-the strength that gives zero coefficients. Gaussian fits use centered responses,
-and logistic fits use a free intercept. Digits parity classifies handwritten
-digits as even or odd. Auto MPG uses complete cases and the six numeric
-predictors other than origin. [Scikit-learn
-datasets](https://scikit-learn.org/stable/datasets/toy_dataset.html) · [Auto
-MPG](https://doi.org/10.24432/C5859H)
+the strength that gives zero coefficients. Gaussian fits use centered predictors
+and responses. Logistic fits use a free intercept and preserve the sparse
+designs.
 
-Fit time includes model setup, including graph construction and CVXPY
-compilation for OSQP and Clarabel. Dataset preparation, one warm-up per solver,
-and independent duality gap checks are outside the timer. All fits use one
-thread. The gap is divided by the null-model loss.
+OSQP forms the Gaussian objective from matrix cross-products, and PyLops uses a
+thin QR factorization. Fit time includes those reductions, graph construction,
+and CVXPY compilation where applicable. Dataset preparation, one warm-up per
+solver, and independent duality gap checks are outside the timer. All fits use
+one thread. The gap is divided by the null-model loss.

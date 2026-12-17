@@ -2524,9 +2524,9 @@ benchmark = [
 clustered-benchmark = [
     { name = "clarabel" },
     { name = "cvxpy" },
+    { name = "datamonger" },
     { name = "osqp" },
     { name = "pylops" },
-    { name = "scikit-learn" },
     { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "threadpoolctl" },
@@ -2565,9 +2565,9 @@ benchmark = [
 clustered-benchmark = [
     { name = "clarabel", specifier = ">=0.11.1" },
     { name = "cvxpy", specifier = ">=1.9" },
+    { name = "datamonger", specifier = ">=0.10.0" },
     { name = "osqp", specifier = ">=1.1" },
     { name = "pylops", specifier = ">=2.9" },
-    { name = "scikit-learn", specifier = ">=1.7" },
     { name = "scipy", specifier = ">=1.13" },
     { name = "threadpoolctl", specifier = ">=3" },
 ]

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import io
 import json
 import platform
 import warnings
@@ -12,15 +11,22 @@ from importlib.metadata import version
 from pathlib import Path
 from statistics import median, quantiles
 from time import perf_counter_ns
-from urllib.request import urlopen
 
 import cvxpy as cp
 import numpy as np
+from datamonger import (
+    DatasetSplits,
+    Registry,
+    SparseDataset,
+    SparseDatasetSplit,
+    data_info,
+    fetch_data,
+)
 from pylops import Identity, MatrixMult
 from pylops.optimization.sparsity import splitbregman
 from scipy import sparse
+from scipy.linalg import qr
 from scipy.special import expit, xlogy
-from sklearn.datasets import load_breast_cancer, load_diabetes, load_digits
 from threadpoolctl import threadpool_limits
 
 from shrinkage import (
@@ -36,17 +42,22 @@ from shrinkage import (
 OUTPUT = (
     Path(__file__).resolve().parents[1] / "docs/figures/clustered-lasso-curves.json"
 )
-MPG_URL = (
-    "https://raw.githubusercontent.com/mwaskom/seaborn-data/"
-    "2fae127e7dfdb4080e82396c47194c3acb22c86f/mpg.csv"
+REGISTRY = Registry(
+    release="1.14.0",
+    index_sha256="932d216fcff11de7b29b798e968d02bfc9875d9024f7344ce2cd73389cdf7513",
+    index_url="https://github.com/jolars/datamonger/releases/download/registry-v1.14.0/index.json",
 )
 TARGET = 1e-6
 REPETITIONS = 5
 DATASETS = {
-    "diabetes": ("Diabetes", False),
-    "auto-mpg": ("Auto MPG", False),
-    "breast-cancer": ("Breast Cancer Wisconsin", True),
-    "digits-parity": ("Digits parity", True),
+    "clustered-aqsoldb": ("harvard-dataverse:aqsoldb@1", "AqSolDB", None),
+    "ct-slices": (
+        "uci:ct-slice-localization@1",
+        "CT Slice Localization",
+        None,
+    ),
+    "adult-a9a": ("libsvm:a9a@1", "Adult (a9a)", "train"),
+    "ijcnn1": ("libsvm:ijcnn1@1", "IJCNN 2001 Challenge", "train"),
 }
 VERSIONS = {
     "shrinkage": "shrinkage",
@@ -56,29 +67,54 @@ VERSIONS = {
 }
 
 
-def arrays(dataset):
-    if dataset == "auto-mpg":
-        with urlopen(MPG_URL, timeout=30) as response:
-            mpg = np.genfromtxt(
-                io.BytesIO(response.read()),
-                delimiter=",",
-                skip_header=1,
-                usecols=range(7),
-            )
-        y, x = np.hsplit(mpg[np.isfinite(mpg).all(axis=1)], [1])
-        y = y.ravel()
-    elif dataset == "diabetes":
-        x, y = load_diabetes(return_X_y=True, scaled=False)
-    elif dataset == "breast-cancer":
-        x, y = load_breast_cancer(return_X_y=True)
-    else:
-        x, digits = load_digits(return_X_y=True)
-        y = digits % 2
+def arrays(reference, split):
+    entry = data_info(reference, registry=REGISTRY)
+    (task,) = (task for task in entry.tasks if task["name"] == "default")
+    fetched = fetch_data(reference, registry=REGISTRY, return_info=True)
+    data = fetched.data
+    logistic = task["type"] == "classification"
+    if isinstance(data, SparseDatasetSplit):
+        data = getattr(data, split)
+    elif isinstance(data, DatasetSplits):
+        data = data[split]
 
-    centered = x - x.mean(axis=0)
-    scales = x.std(axis=0)
-    keep = scales > 0
-    return np.asfortranarray(centered[:, keep] / scales[keep]), y.astype(float)
+    if isinstance(data, SparseDataset):
+        x, y = data.features, data.response
+    else:
+        x = data[list(task["features"])].to_numpy(dtype=float)
+        y = data[task["target"]].to_numpy(dtype=float)
+
+    if logistic:
+        classes = np.unique(y)
+        if classes.size != 2 or not np.isfinite(classes).all():
+            raise ValueError(f"{reference} must have two finite class labels.")
+        y = (y == classes[1]).astype(float)
+        # A free intercept absorbs centering while scaling preserves zeros.
+        n = len(y)
+        keep = (x.max(axis=0) - x.min(axis=0)).toarray().ravel() > 0
+        x = x[:, keep]
+        mean = np.asarray(x.sum(axis=0)).ravel() / n
+        variance = np.asarray(x.power(2).sum(axis=0)).ravel() / n - mean**2
+        x = x.multiply(1 / np.sqrt(variance)).tocsc()
+        x.sort_indices()
+        entries = x.data
+    else:
+        keep = np.ptp(x, axis=0) > 0
+        x = x[:, keep]
+        x = np.asfortranarray((x - x.mean(axis=0)) / x.std(axis=0))
+        y = y.astype(float) - y.mean()
+        entries = x
+    if not np.isfinite(entries).all() or not np.isfinite(y).all():
+        raise ValueError(f"{reference} contains nonfinite features or responses.")
+
+    info = fetched.info
+    provenance = {
+        "dataset_id": info.dataset_id,
+        "split": split,
+        "artifact_digests": dict(info.artifact_digests),
+        "canonical_digest": info.canonical_digest,
+    }
+    return x, y, logistic, provenance
 
 
 def gauge(values, l1, fusion):
@@ -94,12 +130,10 @@ def gauge(values, l1, fusion):
 
 class Benchmark:
     def __init__(self, dataset):
-        self.title, self.logistic = DATASETS[dataset]
-        self.x, self.y = arrays(dataset)
+        reference, self.title, split = DATASETS[dataset]
+        self.x, self.y, self.logistic, self.provenance = arrays(reference, split)
         self.n, self.p = self.x.shape
         self.mean = self.y.mean()
-        if not self.logistic:
-            self.y -= self.mean
         self.null_loss = (
             -(xlogy(self.mean, self.mean) + xlogy(1 - self.mean, 1 - self.mean))
             if self.logistic
@@ -186,9 +220,10 @@ class Benchmark:
         return fit.coefficients, fit.intercept
 
     def pylops(self, limit):
+        q, r = qr(self.x, mode="economic", check_finite=False)
         beta, _, _ = splitbregman(
-            MatrixMult(self.x),
-            self.y,
+            MatrixMult(r),
+            q.T @ self.y,
             [Identity(self.p, dtype="float64"), MatrixMult(self.incidence())],
             mu=1 / self.n,
             epsRL1s=np.sqrt([self.l1, self.fusion]),
@@ -203,10 +238,9 @@ class Benchmark:
 
     def cvxpy(self, limit):
         beta = cp.Variable(self.p)
-        prediction = self.x @ beta
         intercept = cp.Variable() if self.logistic else None
         if self.logistic:
-            margins = cp.multiply(2 * self.y - 1, prediction + intercept)
+            margins = cp.multiply(2 * self.y - 1, self.x @ beta + intercept)
             loss = cp.sum(cp.logistic(-margins)) / self.n
             options = {
                 "solver": "CLARABEL",
@@ -217,7 +251,9 @@ class Benchmark:
                 "max_threads": 1,
             }
         else:
-            loss = cp.sum_squares(prediction - self.y) / (2 * self.n)
+            gram = self.x.T @ self.x / self.n
+            linear = self.x.T @ self.y / self.n
+            loss = cp.quad_form(beta, cp.psd_wrap(gram)) / 2 - linear @ beta
             options = {
                 "solver": "OSQP",
                 "max_iter": limit,
@@ -265,6 +301,10 @@ class Benchmark:
                     }
                 )
                 if max(gaps) <= TARGET:
+                    print(
+                        f"  {method} reached {TARGET:g} at {limit} iterations.",
+                        flush=True,
+                    )
                     active.remove(method)
             if not active:
                 return series
@@ -276,12 +316,19 @@ class Benchmark:
         for fit in self.methods.values():
             fit(32)
         curves = self.measure()
+        arrays = (
+            (self.x.data, self.x.indices, self.x.indptr) if self.logistic else (self.x,)
+        )
+        digest = sha256()
+        for array in (*arrays, self.y):
+            digest.update(array.tobytes())
         return {
             "title": self.title,
             "target": TARGET,
             "loss": "logistic" if self.logistic else "gaussian",
             "shape": [self.n, self.p],
-            "input_sha256": sha256(self.x.tobytes() + self.y.tobytes()).hexdigest(),
+            "input_sha256": digest.hexdigest(),
+            "datamonger": self.provenance,
             "l1": self.l1,
             "fusion": self.fusion,
             "series": [
@@ -321,8 +368,10 @@ def main():
                 "python": platform.python_version(),
                 "packages": {
                     name: version(name)
-                    for name in ("numpy", "scipy", "scikit-learn", "cvxpy")
+                    for name in ("numpy", "scipy", "datamonger", "cvxpy")
                 },
+                "registry_release": REGISTRY.release,
+                "registry_index_sha256": REGISTRY.index_sha256,
             },
             allow_nan=False,
             indent=2,

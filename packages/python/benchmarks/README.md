@@ -94,6 +94,6 @@ Regenerate the four clustered lasso plots with a release build of Shrinkage.
 devenv shell -- task python:bench:clustered
 ```
 
-The runner uses Auto MPG from a pinned seaborn-data revision and the bundled
-scikit-learn Diabetes, Breast Cancer Wisconsin, and Digits datasets. It records
-the standardized input and native extension hashes with the plot data.
+The runner uses Datamonger registry 1.14.0. It records the dataset versions,
+artifact digests, and prepared input and native extension hashes with the plot
+data.
