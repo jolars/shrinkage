@@ -249,9 +249,13 @@ class PathTests(unittest.TestCase):
                 assert isinstance(fit, HybridFit)
                 actual = fit.working_set_diagnostics
                 if slope_clusters:
-                    # Near-ties can also change the number of blocks visited.
+                    # Near-ties can change visit counts across backends.
                     self.assertLessEqual(actual.block_visits, actual.feature_visits)
+                    self.assertAlmostEqual(
+                        actual.feature_visits, value["feature_visits"], delta=1
+                    )
                     value["block_visits"] = actual.block_visits
+                    value["feature_visits"] = actual.feature_visits
                 self.assertEqual(actual, WorkingSetDiagnostics(**value))
                 continue
             elif name == "step_policy":

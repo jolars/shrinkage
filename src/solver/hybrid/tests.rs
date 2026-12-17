@@ -14,6 +14,17 @@ fn close(actual: f64, expected: f64) {
     );
 }
 
+#[test]
+fn gram_precomputation_is_enabled_by_default_and_can_be_disabled() {
+    assert!(HybridCoordinateDescent::<()>::new().precompute_gram);
+    assert!(HybridCoordinateDescent::<()>::default().precompute_gram);
+    assert!(
+        !HybridCoordinateDescent::<()>::new()
+            .precompute_gram(false)
+            .precompute_gram
+    );
+}
+
 #[cfg(feature = "ndarray_v0_17")]
 mod gram_fits {
     use super::*;

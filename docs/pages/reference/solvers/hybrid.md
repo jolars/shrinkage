@@ -63,11 +63,12 @@ $O(nnz + p + n)$ aggregate storage for CSC input. Rebuilds stage a second
 aggregate set. Graph fused lasso and hypergraph total variation also store edge
 memberships.
 
-For tall dense Gaussian designs, enable `precompute_gram(true)` to use compact
-columns for block sweeps and proximal-gradient steps. The first sweep builds the
-cache, which uses $O(p^2)$ storage and is reused across a path. Full convergence
-and screening checks use the training rows. Sparse, logistic, and poorly
-conditioned fits use row updates.
+Eligible tall, dense Gaussian designs use compact Gram updates by default for
+block sweeps and proximal-gradient steps. The first sweep builds the cache,
+which uses $O(p^2)$ storage and is reused across a path. Full convergence and
+screening checks use the training rows. Sparse, logistic, and poorly conditioned
+fits use row updates. To use row updates for all designs, set
+`precompute_gram(false)` in Rust or `precompute_gram=False` in Python.
 
 ## Working sets
 

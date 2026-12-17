@@ -233,7 +233,7 @@ impl<V> HybridCoordinateDescent<V> {
             cluster_sweeps: 5,
             check_every: 10,
             screening: true,
-            precompute_gram: false,
+            precompute_gram: true,
             working_set_policy: WorkingSetPolicy::Auto,
             step: HybridStep::default(),
             vector: PhantomData,
@@ -305,7 +305,7 @@ impl<V> HybridCoordinateDescent<V> {
 
     /// Use a compact Gram factor for tall, dense Gaussian fits.
     ///
-    /// This is off by default. The factor and compact columns use `O(p²)`
+    /// Enabled by default. The factor and compact columns use `O(p²)`
     /// storage for `p` features. The first sweep builds them for reuse across a
     /// regularization path.
     /// Full stopping and screening checks use the original rows. Fits with

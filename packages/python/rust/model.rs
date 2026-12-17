@@ -362,7 +362,7 @@ pub(crate) struct PySolver {
 impl PySolver {
     #[staticmethod]
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (stopping, max_iterations, max_outer_iterations, max_inner_iterations, max_outer_backtracks, cluster_sweeps, check_every, screening, working_set_policy, step_policy, *, n_threads = None))]
+    #[pyo3(signature = (stopping, max_iterations, max_outer_iterations, max_inner_iterations, max_outer_backtracks, cluster_sweeps, check_every, screening, working_set_policy, step_policy, *, n_threads = None, precompute_gram = true))]
     fn hybrid(
         stopping: Option<(String, f64, f64)>,
         max_iterations: isize,
@@ -375,6 +375,7 @@ impl PySolver {
         working_set_policy: PolicyInput,
         step_policy: StepInput,
         n_threads: Option<isize>,
+        precompute_gram: bool,
     ) -> PyResult<Self> {
         let mut solver = HybridCoordinateDescent::new()
             .max_iterations(positive("max_iterations", max_iterations)?)
@@ -384,6 +385,7 @@ impl PySolver {
             .cluster_sweeps(positive("cluster_sweeps", cluster_sweeps)?)
             .check_every(positive("check_every", check_every)?)
             .screening(screening)
+            .precompute_gram(precompute_gram)
             .working_set_policy(policy(working_set_policy)?)
             .step_policy(step(step_policy)?);
         if let Some(stopping) = stopping {

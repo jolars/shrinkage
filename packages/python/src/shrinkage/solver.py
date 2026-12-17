@@ -97,6 +97,10 @@ class HybridCoordinateDescent:
     weighted inner solves. Logistic fits check the original-loss mapping
     after outer updates.
     Screening and working sets are enabled independently by default.
+    Eligible tall, dense Gaussian designs use compact Gram updates by default.
+    Set ``precompute_gram=False`` to use row updates. Sparse fits, logistic fits,
+    and dense fits with an unreliable Gram factor also use row updates. Full
+    convergence and screening checks use the original rows.
     Set ``n_threads`` to override ``SHRINKAGE_NUM_THREADS``. Use ``1`` for
     serial fitting.
     """
@@ -110,6 +114,7 @@ class HybridCoordinateDescent:
     cluster_sweeps: int = field(default=5, kw_only=True)
     check_every: int = field(default=10, kw_only=True)
     screening: bool = field(default=True, kw_only=True)
+    precompute_gram: bool = field(default=True, kw_only=True)
     working_set_policy: WorkingSetPolicy = field(
         default_factory=WorkingSetPolicy.auto, kw_only=True
     )
@@ -131,6 +136,7 @@ class HybridCoordinateDescent:
             (policy.kind, policy.initial_size, policy.prune),
             (step.kind, step.initial_curvature, step.max_backtracks),
             n_threads=self.n_threads,
+            precompute_gram=self.precompute_gram,
         )
 
 
