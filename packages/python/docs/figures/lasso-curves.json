@@ -11,72 +11,72 @@
         "points": [
           {
             "iteration_limit": 1,
-            "time_ms": 16.32895,
-            "time_lower_ms": 16.174288,
-            "time_upper_ms": 16.334545,
+            "time_ms": 14.20806,
+            "time_lower_ms": 14.117983,
+            "time_upper_ms": 14.236697,
             "relative_gap": 0.5148582290008966
           },
           {
             "iteration_limit": 2,
-            "time_ms": 16.163027,
-            "time_lower_ms": 15.895041,
-            "time_upper_ms": 16.467864,
+            "time_ms": 14.280077,
+            "time_lower_ms": 13.69005,
+            "time_upper_ms": 14.357738,
             "relative_gap": 0.38707818719137704
           },
           {
             "iteration_limit": 4,
-            "time_ms": 16.490839,
-            "time_lower_ms": 16.073157,
-            "time_upper_ms": 34.863256,
+            "time_ms": 14.299969,
+            "time_lower_ms": 13.511342,
+            "time_upper_ms": 14.331834,
             "relative_gap": 0.2826273195834023
           },
           {
             "iteration_limit": 8,
-            "time_ms": 16.865597,
-            "time_lower_ms": 16.508312,
-            "time_upper_ms": 18.099903,
+            "time_ms": 13.657713,
+            "time_lower_ms": 13.587493,
+            "time_upper_ms": 14.263496,
             "relative_gap": 0.26292806978862127
           },
           {
             "iteration_limit": 16,
-            "time_ms": 17.404536,
-            "time_lower_ms": 17.391082,
-            "time_upper_ms": 19.847931,
+            "time_ms": 15.518983,
+            "time_lower_ms": 15.470953,
+            "time_upper_ms": 15.82542,
             "relative_gap": 0.15532110782423666
           },
           {
             "iteration_limit": 32,
-            "time_ms": 22.492068,
-            "time_lower_ms": 22.057913,
-            "time_upper_ms": 26.624715,
+            "time_ms": 19.769201,
+            "time_lower_ms": 19.506666,
+            "time_upper_ms": 19.774107,
             "relative_gap": 0.028522250071342414
           },
           {
             "iteration_limit": 64,
-            "time_ms": 26.250697,
-            "time_lower_ms": 26.182288,
-            "time_upper_ms": 27.729897,
+            "time_ms": 24.309846,
+            "time_lower_ms": 23.758318,
+            "time_upper_ms": 24.553086,
             "relative_gap": 0.0021799320043721804
           },
           {
             "iteration_limit": 128,
-            "time_ms": 33.940564,
-            "time_lower_ms": 33.564568,
-            "time_upper_ms": 34.496171,
+            "time_ms": 30.24478,
+            "time_lower_ms": 30.23635,
+            "time_upper_ms": 30.843179,
             "relative_gap": 0.0002679979674008316
           },
           {
             "iteration_limit": 256,
-            "time_ms": 43.096949,
-            "time_lower_ms": 42.718674,
-            "time_upper_ms": 43.247201,
+            "time_ms": 38.620159,
+            "time_lower_ms": 38.572822,
+            "time_upper_ms": 38.880162,
             "relative_gap": 1.0992827713808437e-05
           },
           {
             "iteration_limit": 512,
-            "time_ms": 57.720928,
-            "time_lower_ms": 57.445984,
-            "time_upper_ms": 68.630006,
+            "time_ms": 53.705924,
+            "time_lower_ms": 53.561408,
+            "time_upper_ms": 53.898118,
             "relative_gap": 7.473179070133355e-09
           }
         ]
@@ -85,77 +85,84 @@
         "method": "scikit-learn",
         "version": "1.9.1",
         "repetitions": 5,
-        "censored": 5,
+        "censored": 0,
         "points": [
           {
             "iteration_limit": 1,
-            "time_ms": 21.029447,
-            "time_lower_ms": 20.732325,
-            "time_upper_ms": 22.64879,
+            "time_ms": 18.02525,
+            "time_lower_ms": 17.883719,
+            "time_upper_ms": 18.065866,
             "relative_gap": 0.459306935065362
           },
           {
             "iteration_limit": 2,
-            "time_ms": 22.864169,
-            "time_lower_ms": 22.737073,
-            "time_upper_ms": 38.657304,
+            "time_ms": 18.511036,
+            "time_lower_ms": 18.498026,
+            "time_upper_ms": 19.370066,
             "relative_gap": 0.25653696685844296
           },
           {
             "iteration_limit": 4,
-            "time_ms": 25.872733,
-            "time_lower_ms": 25.765211,
-            "time_upper_ms": 54.492242,
+            "time_ms": 21.975724,
+            "time_lower_ms": 21.791437,
+            "time_upper_ms": 22.239225,
             "relative_gap": 0.1424941971711965
           },
           {
             "iteration_limit": 8,
-            "time_ms": 32.011625,
-            "time_lower_ms": 31.655857,
-            "time_upper_ms": 38.467255,
+            "time_ms": 27.940177,
+            "time_lower_ms": 27.646416,
+            "time_upper_ms": 28.310128,
             "relative_gap": 0.08337955544068619
           },
           {
             "iteration_limit": 16,
-            "time_ms": 47.207045,
-            "time_lower_ms": 44.184829,
-            "time_upper_ms": 49.956006,
+            "time_ms": 39.264429,
+            "time_lower_ms": 38.965302,
+            "time_upper_ms": 40.505876,
             "relative_gap": 0.035854485577329356
           },
           {
             "iteration_limit": 32,
-            "time_ms": 80.628409,
-            "time_lower_ms": 79.295946,
-            "time_upper_ms": 91.256413,
+            "time_ms": 67.091586,
+            "time_lower_ms": 59.665767,
+            "time_upper_ms": 67.733908,
             "relative_gap": 0.020693082535540887
           },
           {
             "iteration_limit": 64,
-            "time_ms": 131.600908,
-            "time_lower_ms": 128.26953,
-            "time_upper_ms": 173.719618,
+            "time_ms": 107.193493,
+            "time_lower_ms": 107.074555,
+            "time_upper_ms": 117.891355,
             "relative_gap": 0.006089186194391761
           },
           {
             "iteration_limit": 128,
-            "time_ms": 253.791547,
-            "time_lower_ms": 243.396139,
-            "time_upper_ms": 263.839126,
+            "time_ms": 198.070503,
+            "time_lower_ms": 197.416451,
+            "time_upper_ms": 200.139819,
             "relative_gap": 0.0011406219942588388
           },
           {
             "iteration_limit": 256,
-            "time_ms": 489.267742,
-            "time_lower_ms": 476.195601,
-            "time_upper_ms": 494.784494,
+            "time_ms": 379.704356,
+            "time_lower_ms": 348.24081,
+            "time_upper_ms": 392.189564,
             "relative_gap": 4.2055345233486767e-05
           },
           {
             "iteration_limit": 512,
-            "time_ms": 910.788183,
-            "time_lower_ms": 901.900904,
-            "time_upper_ms": 983.434775,
+            "time_ms": 739.941093,
+            "time_lower_ms": 733.743675,
+            "time_upper_ms": 764.280745,
             "relative_gap": 1.8047126850626154e-08
+          },
+          {
+            "iteration_limit": 1024,
+            "time_ms": 810.446275,
+            "time_lower_ms": 787.006967,
+            "time_upper_ms": 875.093059,
+            "relative_gap": 9.965188628015374e-09
           }
         ]
       },
@@ -167,37 +174,37 @@
         "points": [
           {
             "iteration_limit": 1,
-            "time_ms": 16.628177,
-            "time_lower_ms": 16.543767,
-            "time_upper_ms": 17.413063,
+            "time_ms": 14.61963,
+            "time_lower_ms": 14.544471,
+            "time_upper_ms": 14.675367,
             "relative_gap": 0.2745843682787187
           },
           {
             "iteration_limit": 2,
-            "time_ms": 21.308474,
-            "time_lower_ms": 20.448855,
-            "time_upper_ms": 33.186743,
+            "time_ms": 18.305069,
+            "time_lower_ms": 18.293467,
+            "time_upper_ms": 18.552793,
             "relative_gap": 0.19999073898385927
           },
           {
             "iteration_limit": 4,
-            "time_ms": 28.284601,
-            "time_lower_ms": 28.061154,
-            "time_upper_ms": 32.574092,
+            "time_ms": 25.553021,
+            "time_lower_ms": 25.182779,
+            "time_upper_ms": 25.648293,
             "relative_gap": 0.08533580485385235
           },
           {
             "iteration_limit": 8,
-            "time_ms": 49.730171,
-            "time_lower_ms": 48.362002,
-            "time_upper_ms": 49.91507,
+            "time_ms": 41.346587,
+            "time_lower_ms": 41.232759,
+            "time_upper_ms": 41.370054,
             "relative_gap": 0.0002433871712880821
           },
           {
             "iteration_limit": 16,
-            "time_ms": 75.902629,
-            "time_lower_ms": 75.385813,
-            "time_upper_ms": 79.782041,
+            "time_ms": 68.593715,
+            "time_lower_ms": 68.465004,
+            "time_upper_ms": 68.885794,
             "relative_gap": 1.140487946409459e-11
           }
         ]
@@ -210,37 +217,37 @@
         "points": [
           {
             "iteration_limit": 1,
-            "time_ms": 19.97523,
-            "time_lower_ms": 19.967652,
-            "time_upper_ms": 20.694683,
+            "time_ms": 17.107113,
+            "time_lower_ms": 16.774256,
+            "time_upper_ms": 17.404234,
             "relative_gap": 0.2734629213680338
           },
           {
             "iteration_limit": 2,
-            "time_ms": 26.325349,
-            "time_lower_ms": 25.907078,
-            "time_upper_ms": 33.083856,
+            "time_ms": 22.342345,
+            "time_lower_ms": 22.241393,
+            "time_upper_ms": 22.481136,
             "relative_gap": 0.20218008509517477
           },
           {
             "iteration_limit": 4,
-            "time_ms": 36.830083,
-            "time_lower_ms": 36.470409,
-            "time_upper_ms": 63.172306,
+            "time_ms": 31.900301,
+            "time_lower_ms": 31.533172,
+            "time_upper_ms": 32.426694,
             "relative_gap": 0.08972549153690147
           },
           {
             "iteration_limit": 8,
-            "time_ms": 60.755675,
-            "time_lower_ms": 59.938709,
-            "time_upper_ms": 62.409836,
+            "time_ms": 53.09224,
+            "time_lower_ms": 53.017655,
+            "time_upper_ms": 53.280894,
             "relative_gap": 0.0007030175280967299
           },
           {
             "iteration_limit": 16,
-            "time_ms": 76.526191,
-            "time_lower_ms": 74.211214,
-            "time_upper_ms": 85.561508,
+            "time_ms": 68.153123,
+            "time_lower_ms": 67.621199,
+            "time_upper_ms": 68.788805,
             "relative_gap": 2.4070782999186973e-10
           }
         ]
@@ -259,72 +266,72 @@
         "points": [
           {
             "iteration_limit": 1,
-            "time_ms": 9.125306,
-            "time_lower_ms": 8.652258,
-            "time_upper_ms": 9.712719,
+            "time_ms": 7.469842,
+            "time_lower_ms": 7.409539,
+            "time_upper_ms": 7.547252,
             "relative_gap": 0.5245457485232031
           },
           {
             "iteration_limit": 2,
-            "time_ms": 9.073473,
-            "time_lower_ms": 9.01091,
-            "time_upper_ms": 9.692272,
+            "time_ms": 7.406041,
+            "time_lower_ms": 7.309021,
+            "time_upper_ms": 7.549671,
             "relative_gap": 0.4605777481158036
           },
           {
             "iteration_limit": 4,
-            "time_ms": 10.349519,
-            "time_lower_ms": 9.704157,
-            "time_upper_ms": 11.398761,
+            "time_ms": 7.635184,
+            "time_lower_ms": 7.516021,
+            "time_upper_ms": 7.732494,
             "relative_gap": 0.40938569558988586
           },
           {
             "iteration_limit": 8,
-            "time_ms": 9.511365,
-            "time_lower_ms": 9.278488,
-            "time_upper_ms": 9.885017,
+            "time_ms": 7.538319,
+            "time_lower_ms": 7.435423,
+            "time_upper_ms": 7.562772,
             "relative_gap": 0.3762938408339333
           },
           {
             "iteration_limit": 16,
-            "time_ms": 12.483489,
-            "time_lower_ms": 11.019219,
-            "time_upper_ms": 12.523881,
+            "time_ms": 8.806155,
+            "time_lower_ms": 8.772784,
+            "time_upper_ms": 8.933409,
             "relative_gap": 0.17350506629867288
           },
           {
             "iteration_limit": 32,
-            "time_ms": 12.734474,
-            "time_lower_ms": 12.283997,
-            "time_upper_ms": 14.236959,
+            "time_ms": 11.552285,
+            "time_lower_ms": 11.499409,
+            "time_upper_ms": 11.597698,
             "relative_gap": 0.05886774389525292
           },
           {
             "iteration_limit": 64,
-            "time_ms": 17.266082,
-            "time_lower_ms": 16.514067,
-            "time_upper_ms": 17.558342,
+            "time_ms": 15.571323,
+            "time_lower_ms": 15.501772,
+            "time_upper_ms": 15.71594,
             "relative_gap": 0.004934086249599363
           },
           {
             "iteration_limit": 128,
-            "time_ms": 20.735905,
-            "time_lower_ms": 19.498293,
-            "time_upper_ms": 22.685896,
+            "time_ms": 18.502068,
+            "time_lower_ms": 18.45766,
+            "time_upper_ms": 18.81086,
             "relative_gap": 0.00021268601337682617
           },
           {
             "iteration_limit": 256,
-            "time_ms": 26.992773,
-            "time_lower_ms": 25.837702,
-            "time_upper_ms": 27.066354,
+            "time_ms": 24.301918,
+            "time_lower_ms": 24.271295,
+            "time_upper_ms": 24.316931,
             "relative_gap": 3.1882626595168165e-06
           },
           {
             "iteration_limit": 512,
-            "time_ms": 34.301207,
-            "time_lower_ms": 33.320624,
-            "time_upper_ms": 35.787284,
+            "time_ms": 32.439273,
+            "time_lower_ms": 32.302046,
+            "time_upper_ms": 32.640244,
             "relative_gap": 4.100378406523598e-09
           }
         ]
@@ -337,72 +344,72 @@
         "points": [
           {
             "iteration_limit": 1,
-            "time_ms": 10.329654,
-            "time_lower_ms": 9.9851,
-            "time_upper_ms": 10.834136,
+            "time_ms": 10.243089,
+            "time_lower_ms": 9.963908,
+            "time_upper_ms": 10.494908,
             "relative_gap": 0.5144521311085652
           },
           {
             "iteration_limit": 2,
-            "time_ms": 11.287949,
-            "time_lower_ms": 11.211164,
-            "time_upper_ms": 12.176496,
+            "time_ms": 11.274723,
+            "time_lower_ms": 11.269583,
+            "time_upper_ms": 11.290245,
             "relative_gap": 0.2852608028506114
           },
           {
             "iteration_limit": 4,
-            "time_ms": 13.377017,
-            "time_lower_ms": 13.30424,
-            "time_upper_ms": 13.412474,
+            "time_ms": 13.071555,
+            "time_lower_ms": 13.042793,
+            "time_upper_ms": 13.253574,
             "relative_gap": 0.14287538801014005
           },
           {
             "iteration_limit": 8,
-            "time_ms": 18.000276,
-            "time_lower_ms": 16.859924,
-            "time_upper_ms": 18.368851,
+            "time_ms": 16.770624,
+            "time_lower_ms": 16.762207,
+            "time_upper_ms": 17.385465,
             "relative_gap": 0.07778188106592851
           },
           {
             "iteration_limit": 16,
-            "time_ms": 24.531537,
-            "time_lower_ms": 24.431116,
-            "time_upper_ms": 25.4025,
+            "time_ms": 24.223819,
+            "time_lower_ms": 24.003879,
+            "time_upper_ms": 24.617651,
             "relative_gap": 0.028423656925471597
           },
           {
             "iteration_limit": 32,
-            "time_ms": 39.654302,
-            "time_lower_ms": 38.435697,
-            "time_upper_ms": 41.821122,
+            "time_ms": 40.785069,
+            "time_lower_ms": 40.727533,
+            "time_upper_ms": 42.105916,
             "relative_gap": 0.011247248514221053
           },
           {
             "iteration_limit": 64,
-            "time_ms": 69.433949,
-            "time_lower_ms": 69.376112,
-            "time_upper_ms": 72.701411,
+            "time_ms": 69.832636,
+            "time_lower_ms": 69.451578,
+            "time_upper_ms": 75.252138,
             "relative_gap": 0.0007996935921970453
           },
           {
             "iteration_limit": 128,
-            "time_ms": 132.993882,
-            "time_lower_ms": 131.811809,
-            "time_upper_ms": 136.594243,
+            "time_ms": 130.957388,
+            "time_lower_ms": 129.550966,
+            "time_upper_ms": 140.603349,
             "relative_gap": 6.500719988781954e-05
           },
           {
             "iteration_limit": 256,
-            "time_ms": 257.824666,
-            "time_lower_ms": 240.14453,
-            "time_upper_ms": 258.710127,
+            "time_ms": 251.067053,
+            "time_lower_ms": 250.857685,
+            "time_upper_ms": 251.270258,
             "relative_gap": 1.1219622747288278e-06
           },
           {
             "iteration_limit": 512,
-            "time_ms": 414.358233,
-            "time_lower_ms": 412.55934,
-            "time_upper_ms": 446.288622,
+            "time_ms": 429.406611,
+            "time_lower_ms": 428.965212,
+            "time_upper_ms": 432.926663,
             "relative_gap": 2.065792017673819e-09
           }
         ]
@@ -415,37 +422,37 @@
         "points": [
           {
             "iteration_limit": 1,
-            "time_ms": 7.490606,
-            "time_lower_ms": 7.39023,
-            "time_upper_ms": 7.569729,
+            "time_ms": 7.705244,
+            "time_lower_ms": 7.575059,
+            "time_upper_ms": 7.921958,
             "relative_gap": 0.45209118733027515
           },
           {
             "iteration_limit": 2,
-            "time_ms": 9.50893,
-            "time_lower_ms": 9.384019,
-            "time_upper_ms": 9.524362,
+            "time_ms": 9.687504,
+            "time_lower_ms": 9.652313,
+            "time_upper_ms": 9.707039,
             "relative_gap": 0.2741589376071824
           },
           {
             "iteration_limit": 4,
-            "time_ms": 19.550406,
-            "time_lower_ms": 19.380867,
-            "time_upper_ms": 19.556293,
+            "time_ms": 20.528797,
+            "time_lower_ms": 20.144277,
+            "time_upper_ms": 20.60109,
             "relative_gap": 0.0799516561912838
           },
           {
             "iteration_limit": 8,
-            "time_ms": 41.168553,
-            "time_lower_ms": 41.095328,
-            "time_upper_ms": 41.809436,
+            "time_ms": 41.419787,
+            "time_lower_ms": 41.11028,
+            "time_upper_ms": 41.46969,
             "relative_gap": 0.001068860543541748
           },
           {
             "iteration_limit": 16,
-            "time_ms": 80.754768,
-            "time_lower_ms": 79.946379,
-            "time_upper_ms": 84.128981,
+            "time_ms": 82.797888,
+            "time_lower_ms": 82.60418,
+            "time_upper_ms": 83.604906,
             "relative_gap": 2.7291707407219335e-11
           }
         ]
@@ -458,44 +465,44 @@
         "points": [
           {
             "iteration_limit": 1,
-            "time_ms": 10.32556,
-            "time_lower_ms": 10.174336,
-            "time_upper_ms": 10.337653,
+            "time_ms": 8.436372,
+            "time_lower_ms": 8.425464,
+            "time_upper_ms": 8.495161,
             "relative_gap": 0.45127185777422335
           },
           {
             "iteration_limit": 2,
-            "time_ms": 13.079799,
-            "time_lower_ms": 12.731316,
-            "time_upper_ms": 13.147656,
+            "time_ms": 11.640815,
+            "time_lower_ms": 11.368385,
+            "time_upper_ms": 11.65156,
             "relative_gap": 0.2740254723523722
           },
           {
             "iteration_limit": 4,
-            "time_ms": 18.311719,
-            "time_lower_ms": 18.195939,
-            "time_upper_ms": 18.344223,
+            "time_ms": 16.835877,
+            "time_lower_ms": 16.829814,
+            "time_upper_ms": 17.018911,
             "relative_gap": 0.07602816654636907
           },
           {
             "iteration_limit": 8,
-            "time_ms": 28.411302,
-            "time_lower_ms": 27.824131,
-            "time_upper_ms": 28.922415,
+            "time_ms": 27.471705,
+            "time_lower_ms": 27.399335,
+            "time_upper_ms": 27.601128,
             "relative_gap": 0.002387536980199505
           },
           {
             "iteration_limit": 16,
-            "time_ms": 37.367887,
-            "time_lower_ms": 37.300385,
-            "time_upper_ms": 39.822815,
+            "time_ms": 39.551734,
+            "time_lower_ms": 39.316572,
+            "time_upper_ms": 39.986151,
             "relative_gap": 4.749010862604115e-08
           },
           {
             "iteration_limit": 32,
-            "time_ms": 43.040766,
-            "time_lower_ms": 43.031333,
-            "time_upper_ms": 48.380273,
+            "time_ms": 47.545793,
+            "time_lower_ms": 47.332397,
+            "time_upper_ms": 47.626065,
             "relative_gap": 2.855668581585955e-15
           }
         ]
@@ -514,44 +521,44 @@
         "points": [
           {
             "iteration_limit": 1,
-            "time_ms": 0.437067,
-            "time_lower_ms": 0.435502,
-            "time_upper_ms": 0.443916,
+            "time_ms": 0.493875,
+            "time_lower_ms": 0.457966,
+            "time_upper_ms": 0.494576,
             "relative_gap": 0.07907804503131043
           },
           {
             "iteration_limit": 2,
-            "time_ms": 0.519391,
-            "time_lower_ms": 0.48064,
-            "time_upper_ms": 0.588984,
+            "time_ms": 0.518486,
+            "time_lower_ms": 0.515626,
+            "time_upper_ms": 0.527856,
             "relative_gap": 0.03594328130843313
           },
           {
             "iteration_limit": 4,
-            "time_ms": 0.568803,
-            "time_lower_ms": 0.538417,
-            "time_upper_ms": 0.608187,
+            "time_ms": 0.608417,
+            "time_lower_ms": 0.583937,
+            "time_upper_ms": 0.642277,
             "relative_gap": 0.03872392598112135
           },
           {
             "iteration_limit": 8,
-            "time_ms": 0.649751,
-            "time_lower_ms": 0.633245,
-            "time_upper_ms": 0.651131,
+            "time_ms": 0.679098,
+            "time_lower_ms": 0.670348,
+            "time_upper_ms": 0.693718,
             "relative_gap": 0.0008498056959916569
           },
           {
             "iteration_limit": 16,
-            "time_ms": 0.968489,
-            "time_lower_ms": 0.937361,
-            "time_upper_ms": 0.984546,
+            "time_ms": 1.006441,
+            "time_lower_ms": 0.974831,
+            "time_upper_ms": 1.009612,
             "relative_gap": 2.16257325126742e-05
           },
           {
             "iteration_limit": 32,
-            "time_ms": 1.29986,
-            "time_lower_ms": 1.298052,
-            "time_upper_ms": 1.320019,
+            "time_ms": 1.366166,
+            "time_lower_ms": 1.360396,
+            "time_upper_ms": 1.386756,
             "relative_gap": 4.504511802743219e-09
           }
         ]
@@ -564,44 +571,44 @@
         "points": [
           {
             "iteration_limit": 1,
-            "time_ms": 0.981429,
-            "time_lower_ms": 0.943896,
-            "time_upper_ms": 0.99303,
+            "time_ms": 0.82058,
+            "time_lower_ms": 0.81027,
+            "time_upper_ms": 0.829649,
             "relative_gap": 0.06330443812343625
           },
           {
             "iteration_limit": 2,
-            "time_ms": 1.048958,
-            "time_lower_ms": 1.007277,
-            "time_upper_ms": 1.13458,
+            "time_ms": 0.85411,
+            "time_lower_ms": 0.835939,
+            "time_upper_ms": 0.86195,
             "relative_gap": 0.03192071736534479
           },
           {
             "iteration_limit": 4,
-            "time_ms": 1.068203,
-            "time_lower_ms": 1.057515,
-            "time_upper_ms": 1.199119,
+            "time_ms": 0.959391,
+            "time_lower_ms": 0.913981,
+            "time_upper_ms": 1.888572,
             "relative_gap": 0.028925050091845983
           },
           {
             "iteration_limit": 8,
-            "time_ms": 1.243008,
-            "time_lower_ms": 1.183641,
-            "time_upper_ms": 1.304768,
+            "time_ms": 1.024482,
+            "time_lower_ms": 1.001502,
+            "time_upper_ms": 1.035762,
             "relative_gap": 0.0012563069257996216
           },
           {
             "iteration_limit": 16,
-            "time_ms": 1.40471,
-            "time_lower_ms": 1.372643,
-            "time_upper_ms": 1.556983,
+            "time_ms": 1.274524,
+            "time_lower_ms": 1.242434,
+            "time_upper_ms": 1.319826,
             "relative_gap": 2.4231768738068928e-05
           },
           {
             "iteration_limit": 32,
-            "time_ms": 1.762686,
-            "time_lower_ms": 1.757001,
-            "time_upper_ms": 1.908325,
+            "time_ms": 1.66958,
+            "time_lower_ms": 1.593178,
+            "time_upper_ms": 1.69164,
             "relative_gap": 1.4044701422031267e-09
           }
         ]
@@ -614,23 +621,23 @@
         "points": [
           {
             "iteration_limit": 1,
-            "time_ms": 1.329652,
-            "time_lower_ms": 1.318966,
-            "time_upper_ms": 1.340461,
+            "time_ms": 1.308545,
+            "time_lower_ms": 1.300495,
+            "time_upper_ms": 1.356026,
             "relative_gap": 0.16803327977019744
           },
           {
             "iteration_limit": 2,
-            "time_ms": 1.426712,
-            "time_lower_ms": 1.409279,
-            "time_upper_ms": 1.435282,
+            "time_ms": 1.434636,
+            "time_lower_ms": 1.433577,
+            "time_upper_ms": 1.438556,
             "relative_gap": 0.02694091467166657
           },
           {
             "iteration_limit": 4,
-            "time_ms": 2.445027,
-            "time_lower_ms": 2.434185,
-            "time_upper_ms": 2.46179,
+            "time_ms": 2.551129,
+            "time_lower_ms": 2.53442,
+            "time_upper_ms": 2.57206,
             "relative_gap": 0
           }
         ]
@@ -643,23 +650,23 @@
         "points": [
           {
             "iteration_limit": 1,
-            "time_ms": 1.509883,
-            "time_lower_ms": 1.507167,
-            "time_upper_ms": 1.55992,
+            "time_ms": 1.324645,
+            "time_lower_ms": 1.315115,
+            "time_upper_ms": 1.342746,
             "relative_gap": 0.16769995942665447
           },
           {
             "iteration_limit": 2,
-            "time_ms": 1.77841,
-            "time_lower_ms": 1.740832,
-            "time_upper_ms": 1.797598,
+            "time_ms": 1.812101,
+            "time_lower_ms": 1.808321,
+            "time_upper_ms": 1.845291,
             "relative_gap": 0.00010074172793326057
           },
           {
             "iteration_limit": 4,
-            "time_ms": 2.1876,
-            "time_lower_ms": 2.18724,
-            "time_upper_ms": 2.224366,
+            "time_ms": 2.649121,
+            "time_lower_ms": 2.635051,
+            "time_upper_ms": 2.698951,
             "relative_gap": 2.1136661904469374e-10
           }
         ]
@@ -678,51 +685,51 @@
         "points": [
           {
             "iteration_limit": 1,
-            "time_ms": 0.471508,
-            "time_lower_ms": 0.402514,
-            "time_upper_ms": 0.591528,
+            "time_ms": 0.441366,
+            "time_lower_ms": 0.437245,
+            "time_upper_ms": 0.469415,
             "relative_gap": 0.43340514068338787
           },
           {
             "iteration_limit": 2,
-            "time_ms": 0.413293,
-            "time_lower_ms": 0.408095,
-            "time_upper_ms": 0.489579,
+            "time_ms": 0.456715,
+            "time_lower_ms": 0.447315,
+            "time_upper_ms": 0.461265,
             "relative_gap": 0.3183088130190992
           },
           {
             "iteration_limit": 4,
-            "time_ms": 0.561767,
-            "time_lower_ms": 0.511399,
-            "time_upper_ms": 0.569897,
+            "time_ms": 0.488355,
+            "time_lower_ms": 0.484966,
+            "time_upper_ms": 0.519086,
             "relative_gap": 0.2600630337428504
           },
           {
             "iteration_limit": 8,
-            "time_ms": 0.551513,
-            "time_lower_ms": 0.53009,
-            "time_upper_ms": 0.591906,
+            "time_ms": 0.548796,
+            "time_lower_ms": 0.537086,
+            "time_upper_ms": 0.558426,
             "relative_gap": 0.24269309945833611
           },
           {
             "iteration_limit": 16,
-            "time_ms": 0.676905,
-            "time_lower_ms": 0.672457,
-            "time_upper_ms": 0.848173,
+            "time_ms": 0.719668,
+            "time_lower_ms": 0.707958,
+            "time_upper_ms": 0.750709,
             "relative_gap": 0.00182369772505089
           },
           {
             "iteration_limit": 32,
-            "time_ms": 0.98703,
-            "time_lower_ms": 0.972478,
-            "time_upper_ms": 0.989915,
+            "time_ms": 1.036411,
+            "time_lower_ms": 1.029062,
+            "time_upper_ms": 1.041332,
             "relative_gap": 8.661705138944285e-07
           },
           {
             "iteration_limit": 64,
-            "time_ms": 1.256084,
-            "time_lower_ms": 1.232262,
-            "time_upper_ms": 1.298627,
+            "time_ms": 1.299835,
+            "time_lower_ms": 1.286545,
+            "time_upper_ms": 1.302705,
             "relative_gap": 4.94515797649049e-10
           }
         ]
@@ -735,51 +742,51 @@
         "points": [
           {
             "iteration_limit": 1,
-            "time_ms": 1.448569,
-            "time_lower_ms": 1.399635,
-            "time_upper_ms": 1.507916,
+            "time_ms": 1.290435,
+            "time_lower_ms": 1.288665,
+            "time_upper_ms": 1.306505,
             "relative_gap": 0.3420168995422627
           },
           {
             "iteration_limit": 2,
-            "time_ms": 1.519699,
-            "time_lower_ms": 1.480742,
-            "time_upper_ms": 1.751117,
+            "time_ms": 1.315815,
+            "time_lower_ms": 1.302735,
+            "time_upper_ms": 1.336805,
             "relative_gap": 0.17508432119787048
           },
           {
             "iteration_limit": 4,
-            "time_ms": 1.537007,
-            "time_lower_ms": 1.51732,
-            "time_upper_ms": 1.542054,
+            "time_ms": 1.427977,
+            "time_lower_ms": 1.409116,
+            "time_upper_ms": 1.508507,
             "relative_gap": 0.0574776666065122
           },
           {
             "iteration_limit": 8,
-            "time_ms": 1.669025,
-            "time_lower_ms": 1.628876,
-            "time_upper_ms": 1.671576,
+            "time_ms": 1.539287,
+            "time_lower_ms": 1.523448,
+            "time_upper_ms": 1.556808,
             "relative_gap": 0.015003114834708339
           },
           {
             "iteration_limit": 16,
-            "time_ms": 1.912824,
-            "time_lower_ms": 1.860947,
-            "time_upper_ms": 2.012428,
+            "time_ms": 1.78256,
+            "time_lower_ms": 1.76922,
+            "time_upper_ms": 1.792001,
             "relative_gap": 0.00021957393828062497
           },
           {
             "iteration_limit": 32,
-            "time_ms": 2.380472,
-            "time_lower_ms": 2.364344,
-            "time_upper_ms": 2.383155,
+            "time_ms": 2.353947,
+            "time_lower_ms": 2.130255,
+            "time_upper_ms": 2.552509,
             "relative_gap": 2.8619588987542917e-07
           },
           {
             "iteration_limit": 64,
-            "time_ms": 2.641422,
-            "time_lower_ms": 2.565882,
-            "time_upper_ms": 2.815239,
+            "time_ms": 2.741252,
+            "time_lower_ms": 2.727531,
+            "time_upper_ms": 2.798922,
             "relative_gap": 7.406330834916145e-10
           }
         ]
@@ -792,30 +799,30 @@
         "points": [
           {
             "iteration_limit": 1,
-            "time_ms": 1.100177,
-            "time_lower_ms": 1.098647,
-            "time_upper_ms": 1.139371,
+            "time_ms": 1.144243,
+            "time_lower_ms": 1.142983,
+            "time_upper_ms": 1.174143,
             "relative_gap": 0.2907605701269847
           },
           {
             "iteration_limit": 2,
-            "time_ms": 1.210105,
-            "time_lower_ms": 1.205432,
-            "time_upper_ms": 1.21616,
+            "time_ms": 1.220995,
+            "time_lower_ms": 1.219664,
+            "time_upper_ms": 1.261014,
             "relative_gap": 0.15443731512933734
           },
           {
             "iteration_limit": 4,
-            "time_ms": 1.805274,
-            "time_lower_ms": 1.765576,
-            "time_upper_ms": 1.834468,
+            "time_ms": 1.829441,
+            "time_lower_ms": 1.810651,
+            "time_upper_ms": 1.837291,
             "relative_gap": 2.5544652560550745e-07
           },
           {
             "iteration_limit": 8,
-            "time_ms": 2.144539,
-            "time_lower_ms": 2.098223,
-            "time_upper_ms": 2.244976,
+            "time_ms": 2.189345,
+            "time_lower_ms": 2.171325,
+            "time_upper_ms": 2.239415,
             "relative_gap": 1.6557850161040487e-12
           }
         ]
@@ -828,30 +835,30 @@
         "points": [
           {
             "iteration_limit": 1,
-            "time_ms": 1.592726,
-            "time_lower_ms": 1.548855,
-            "time_upper_ms": 1.612526,
+            "time_ms": 1.472207,
+            "time_lower_ms": 1.470417,
+            "time_upper_ms": 1.490887,
             "relative_gap": 0.2907573907393357
           },
           {
             "iteration_limit": 2,
-            "time_ms": 1.780787,
-            "time_lower_ms": 1.743326,
-            "time_upper_ms": 1.790502,
+            "time_ms": 1.67888,
+            "time_lower_ms": 1.661289,
+            "time_upper_ms": 1.69129,
             "relative_gap": 0.15668460012010427
           },
           {
             "iteration_limit": 4,
-            "time_ms": 2.193316,
-            "time_lower_ms": 2.089741,
-            "time_upper_ms": 2.229264,
+            "time_ms": 2.081684,
+            "time_lower_ms": 2.048763,
+            "time_upper_ms": 2.159465,
             "relative_gap": 9.833467457429496e-07
           },
           {
             "iteration_limit": 8,
-            "time_ms": 2.447933,
-            "time_lower_ms": 2.409903,
-            "time_upper_ms": 2.473798,
+            "time_ms": 2.451568,
+            "time_lower_ms": 2.373357,
+            "time_upper_ms": 2.550859,
             "relative_gap": 5.2348280124520305e-14
           }
         ]
