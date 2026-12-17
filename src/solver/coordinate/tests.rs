@@ -57,7 +57,7 @@ fn gram_cache_waits_for_a_coordinate_sweep() {
     let matrix = LazyMatrix::from_column_parts(&raw, None, None);
     let datafit = Gaussian::new(&[1.0, 0.0, -1.0]).fit_intercept(false);
     let solver = CoordinateDescent::new().precompute_gram(true);
-    let mut work = Workspace::new(&matrix, datafit, &solver).unwrap();
+    let mut work = Workspace::new(&matrix, datafit, &solver, 1).unwrap();
     let null = solve_with_workspace(
         &matrix,
         None,
@@ -82,6 +82,40 @@ fn gram_cache_waits_for_a_coordinate_sweep() {
     assert_eq!(fit.termination, Termination::Converged);
     close(fit.coefficients[0], 0.25);
     assert!(work.gram.is_some());
+}
+
+#[cfg(feature = "faer_v0_24")]
+#[test]
+fn automatic_gram_cache_skips_paths_with_little_coordinate_work() {
+    let rows = 512;
+    let columns = 64;
+    let raw = faer::Mat::from_fn(rows, columns, |i, j| {
+        if (i & (j + 1)).count_ones() % 2 == 0 {
+            1.0
+        } else {
+            -1.0
+        }
+    });
+    let y: Vec<_> = (0..rows).map(|i| raw[(i, 0)]).collect();
+    let design = LazyMatrix::from_column_parts(&raw, None, None);
+    let datafit = Gaussian::new(&y).fit_intercept(false);
+    let points = 8;
+    let solver = CoordinateDescent::new();
+    let mut work = Workspace::new(&design, datafit, &solver, points).unwrap();
+    for i in 0..points {
+        let penalty = L1::new(1.0 - i as f64 * 0.01);
+        let fit = solve_with_workspace(
+            &design,
+            None,
+            datafit,
+            PathPoint::single(&penalty),
+            &solver,
+            &mut work,
+        )
+        .unwrap();
+        assert_eq!(fit.termination, Termination::Converged);
+        assert!(work.gram.is_none());
+    }
 }
 
 #[cfg(feature = "faer_v0_24")]
@@ -116,41 +150,37 @@ fn gram_path_defers_row_checks_and_certifies_each_returned_point() {
         .iter()
         .map(|fit| fit.working_set_diagnostics().full_checks)
         .sum();
-    let gram_checks: usize = path
-        .fits()
-        .iter()
-        .map(|fit| fit.working_set_diagnostics().full_checks)
-        .sum();
-    assert!(
-        gram_checks < row_checks / 4,
-        "{gram_checks} Gram checks, {row_checks} row checks"
-    );
-    for (enabled, default) in path.fits().iter().zip(automatic.fits()) {
-        assert_eq!(enabled.coefficients(), default.coefficients());
-        assert_eq!(
-            enabled.working_set_diagnostics().full_checks,
-            default.working_set_diagnostics().full_checks
-        );
-    }
-
-    for (fit, lambda) in path.fits().iter().zip(lambdas) {
-        let dual = fit.dual_certificate();
-        let residual: Vec<_> = (0..rows)
-            .map(|i| y[i] - x[(i, 0)] * fit.coefficients()[0] - x[(i, 1)] * fit.coefficients()[1])
-            .collect();
-        for j in 0..2 {
-            let correlation: f64 = (0..rows).map(|i| x[(i, j)] * dual[i]).sum();
-            assert!(correlation.abs() <= lambda + 1e-15);
-        }
-        let primal = residual.iter().map(|r| r * r).sum::<f64>() / (2 * rows) as f64
-            + lambda * fit.coefficients().iter().map(|b| b.abs()).sum::<f64>();
-        let dual_objective: f64 = y
+    for cached_path in [&path, &automatic] {
+        let gram_checks: usize = cached_path
+            .fits()
             .iter()
-            .zip(dual)
-            .map(|(&y, &d)| y * d - rows as f64 * d * d / 2.0)
+            .map(|fit| fit.working_set_diagnostics().full_checks)
             .sum();
-        assert_eq!(fit.termination(), Termination::Converged);
-        assert!(primal - dual_objective <= fit.stopping_threshold() + 1e-15);
+        assert!(
+            gram_checks < row_checks / 4,
+            "{gram_checks} Gram checks, {row_checks} row checks"
+        );
+        for (fit, lambda) in cached_path.fits().iter().zip(lambdas) {
+            let dual = fit.dual_certificate();
+            let residual: Vec<_> = (0..rows)
+                .map(|i| {
+                    y[i] - x[(i, 0)] * fit.coefficients()[0] - x[(i, 1)] * fit.coefficients()[1]
+                })
+                .collect();
+            for j in 0..2 {
+                let correlation: f64 = (0..rows).map(|i| x[(i, j)] * dual[i]).sum();
+                assert!(correlation.abs() <= lambda + 1e-15);
+            }
+            let primal = residual.iter().map(|r| r * r).sum::<f64>() / (2 * rows) as f64
+                + lambda * fit.coefficients().iter().map(|b| b.abs()).sum::<f64>();
+            let dual_objective: f64 = y
+                .iter()
+                .zip(dual)
+                .map(|(&y, &d)| y * d - rows as f64 * d * d / 2.0)
+                .sum();
+            assert_eq!(fit.termination(), Termination::Converged);
+            assert!(primal - dual_objective <= fit.stopping_threshold() + 1e-15);
+        }
     }
 }
 
@@ -186,7 +216,8 @@ fn fixed_intercept_diagnostics_share_one_correlation_pass() {
         for fit_intercept in [false, true] {
             for lambda in [0.0, 0.2, 100.0] {
                 let datafit = Gaussian::new(&y).fit_intercept(fit_intercept);
-                let mut work = Workspace::new(&matrix, datafit, &CoordinateDescent::new()).unwrap();
+                let mut work =
+                    Workspace::new(&matrix, datafit, &CoordinateDescent::new(), 1).unwrap();
                 work.coefficients.copy_from_slice(&[0.3, -0.6]);
                 work.intercept = if fit_intercept { 0.5 } else { 0.0 };
                 work.residual
@@ -449,7 +480,7 @@ fn path_workspace_retains_storage_and_rebuilds_screening_at_each_strength() {
     let y = [-3.1, -2.9, 2.9, 3.1];
     let datafit = Gaussian::new(&y).fit_intercept(false);
     let options = CoordinateDescent::new().tolerance(1e-10);
-    let mut work = Workspace::new(&matrix, datafit, &options).unwrap();
+    let mut work = Workspace::new(&matrix, datafit, &options, 1).unwrap();
     let pointers = (
         work.coefficients.as_ptr(),
         work.residual.base.as_ptr(),
@@ -547,7 +578,7 @@ fn path_iteration_limits_keep_optimization_parameters() {
     let matrix = LazyMatrix::from_column_parts(&raw, None, None);
     let datafit = Gaussian::new(&[2.0, 4.0, 8.0]);
     let options = CoordinateDescent::new().tolerance(1e-12).max_iterations(1);
-    let mut work = Workspace::new(&matrix, datafit, &options).unwrap();
+    let mut work = Workspace::new(&matrix, datafit, &options, 1).unwrap();
     let first = solve_with_workspace(
         &matrix,
         None,
@@ -647,6 +678,7 @@ fn full_checks_include_iteration_limits_between_ten_sweep_boundaries() {
             &matrix,
             Gaussian::new(&[-1.0, 1.0]).fit_intercept(false),
             &CoordinateDescent::new(),
+            1,
         )
         .unwrap();
         work.coefficients.copy_from_slice(&fit.coefficients);

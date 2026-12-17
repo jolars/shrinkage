@@ -7,8 +7,9 @@ use lazymatrix::{LazyMatrix, RawColumns};
 use super::ColumnSummary;
 use crate::solver::gram::{CrossProducts, GramKernel};
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub(super) struct PendingGram {
+    remaining_visits: usize,
     // Forks can reach their first sweep at different path points. Share the
     // build result, including an ineligible design, across their workspaces.
     #[cfg(feature = "parallel")]
@@ -16,6 +17,26 @@ pub(super) struct PendingGram {
 }
 
 impl PendingGram {
+    pub(super) fn new(remaining_visits: usize) -> Self {
+        Self {
+            remaining_visits,
+            #[cfg(feature = "parallel")]
+            products: Arc::default(),
+        }
+    }
+
+    pub(super) fn ready(&self) -> bool {
+        #[cfg(feature = "parallel")]
+        if self.products.get().is_some() {
+            return true;
+        }
+        self.remaining_visits == 0
+    }
+
+    pub(super) fn record_visits(&mut self, visits: usize) {
+        self.remaining_visits = self.remaining_visits.saturating_sub(visits);
+    }
+
     fn get_or_build(
         &self,
         build: impl FnOnce() -> Option<CrossProducts>,
@@ -37,7 +58,6 @@ pub(super) struct Gram {
     products: Arc<CrossProducts>,
     pub(super) correlations: Vec<f64>,
     loss: f64,
-    pub(super) last_check: usize,
 }
 
 impl Gram {
@@ -59,7 +79,6 @@ impl Gram {
             products,
             correlations,
             loss: 0.0,
-            last_check: 0,
         })
     }
 
@@ -69,23 +88,15 @@ impl Gram {
             products: Arc::clone(&self.products),
             correlations: vec![0.0; self.correlations.len()],
             loss: 0.0,
-            last_check: 0,
         }
     }
 
-    pub(super) fn reanchor(
-        &mut self,
-        correlations: &[f64],
-        residual_mean: Option<f64>,
-        loss: f64,
-        iteration: usize,
-    ) {
+    pub(super) fn reanchor(&mut self, correlations: &[f64], residual_mean: Option<f64>, loss: f64) {
         self.correlations[..correlations.len()].copy_from_slice(correlations);
         if let Some(mean) = residual_mean {
             self.correlations[correlations.len()] = mean;
         }
         self.loss = loss;
-        self.last_check = iteration;
     }
 
     pub(super) fn subtract(&mut self, j: usize, delta: f64) {

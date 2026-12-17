@@ -56,8 +56,9 @@ class Lasso:
     choice. ``max_iterations`` limits complete sweeps over the current working
     set and must be positive. Paths with at least eight strengths can cache
     cross-products on dense designs with at most 64 features and at least eight
-    rows per feature. Shrinkage checks convergence against the training rows,
-    including at the iteration limit. Options are validated when fitting.
+    rows per feature. Shrinkage builds the cache after enough coordinate visits
+    to cover its build cost and checks convergence against the training rows.
+    Options are validated when fitting.
     Set ``n_threads=1`` for serial fitting. A positive thread budget overrides
     ``SHRINKAGE_NUM_THREADS``.
     """

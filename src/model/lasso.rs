@@ -16,7 +16,7 @@ use lazymatrix::{ColumnStats, RawColumns};
 /// normalized coefficients. Reported coefficients and predictions use the
 /// original input scale.
 ///
-/// Residual updates use `O(n + p)` storage. Eligible tall dense paths
+/// Residual updates use `O(n + p)` storage. Eligible tall dense paths can
 /// automatically cache column cross-products. Use [`Self::precompute_gram`]
 /// to select the update mode explicitly.
 /// Options are validated when [`Self::fit`] is called.

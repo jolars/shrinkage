@@ -95,21 +95,17 @@ impl CoordinateDescent {
 
     /// Precompute dense column cross-products for coordinate sweeps.
     ///
-    /// By default, paths of at least eight points use the cache when the design
-    /// has at most 64 features and at least eight rows per feature. Single fits
-    /// default to residual updates. This setter overrides that choice.
-    /// The first sweep builds the `O(p²)` cache and shares it across the path.
+    /// Paths of at least eight points can start using the cache after enough
+    /// coordinate visits to cover its build cost. The automatic choice applies
+    /// to designs with at most 64 features and at least eight rows per feature.
+    /// Single fits default to residual updates. This setter overrides that
+    /// choice. Setting it to `true` builds the `O(p²)` cache at the first sweep.
+    /// Path points share the cache once it is built.
     /// Cached information can defer checks. Final certification and safe
     /// screening use the training rows.
     /// Designs without dense column access use residual updates.
     pub fn precompute_gram(mut self, enabled: bool) -> Self {
         self.precompute_gram = Some(enabled);
-        self
-    }
-
-    pub(crate) fn for_path(mut self, rows: usize, columns: usize, points: usize) -> Self {
-        self.precompute_gram
-            .get_or_insert(points >= 8 && columns <= 64 && columns <= rows / 8);
         self
     }
 

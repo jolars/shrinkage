@@ -417,6 +417,7 @@ pub(crate) struct Workspace {
     residual: Residual,
     gram: Option<Gram>,
     pending_gram: Option<PendingGram>,
+    last_check: usize,
     reference_loss: f64,
     dual_certificate: Vec<f64>,
     dual_correlations: Vec<f64>,
@@ -439,8 +440,19 @@ impl Workspace {
         matrix: &LazyMatrix<M>,
         datafit: Gaussian<'_>,
         options: &CoordinateDescent,
+        points: usize,
     ) -> Result<Self, NumericalFailure> {
         let n = matrix.nrows() as f64;
+        let columns = matrix.ncols();
+        let pending_gram = match options.precompute_gram {
+            Some(true) => Some(PendingGram::new(0)),
+            None if points >= 8 && columns <= 64 && columns <= matrix.nrows() / 8 => {
+                // Each visit evaluates a column dot product. Wait until their
+                // count reaches the work of forming the symmetric Gram matrix.
+                Some(PendingGram::new(columns * (columns + 1) / 2))
+            }
+            _ => None,
+        };
         let intercept = if datafit.fit_intercept {
             finite(
                 datafit.response.iter().map(|value| value / n).sum(),
@@ -452,7 +464,7 @@ impl Workspace {
         };
         let residual = Residual::new(datafit.response, intercept)?;
         let reference_loss = residual.loss(0)?;
-        let summaries: Vec<_> = (0..matrix.ncols())
+        let summaries: Vec<_> = (0..columns)
             .map(|j| ColumnSummary::new(&matrix.column(j)))
             .collect::<Result<_, _>>()?;
         Ok(Self {
@@ -460,18 +472,19 @@ impl Workspace {
             summaries: summaries.into(),
             #[cfg(not(feature = "parallel"))]
             summaries,
-            coefficients: vec![0.0; matrix.ncols()],
+            coefficients: vec![0.0; columns],
             intercept,
             residual,
             gram: None,
-            pending_gram: (options.precompute_gram == Some(true)).then(PendingGram::default),
+            pending_gram,
+            last_check: 0,
             reference_loss,
             dual_certificate: vec![0.0; matrix.nrows()],
-            dual_correlations: vec![0.0; matrix.ncols()],
-            correlations: vec![0.0; matrix.ncols()],
-            working: WorkingSet::new(matrix.ncols()),
+            dual_correlations: vec![0.0; columns],
+            correlations: vec![0.0; columns],
+            working: WorkingSet::new(columns),
             strong: StrongSet::default(),
-            screened: vec![false; matrix.ncols()],
+            screened: vec![false; columns],
         })
     }
 
@@ -491,6 +504,7 @@ impl Workspace {
             },
             gram: self.gram.as_ref().map(Gram::fork),
             pending_gram: self.pending_gram.clone(),
+            last_check: 0,
             reference_loss: self.reference_loss,
             dual_certificate: vec![0.0; n],
             dual_correlations: vec![0.0; p],
@@ -587,6 +601,7 @@ impl Workspace {
             iteration,
         )?;
         self.refresh_gram(datafit.fit_intercept, check.residual_loss, iteration)?;
+        self.last_check = iteration;
         Ok(check)
     }
 
@@ -601,7 +616,7 @@ impl Workspace {
             let mean = fit_intercept
                 .then(|| self.residual.mean(iteration))
                 .transpose()?;
-            gram.reanchor(&self.correlations, mean, loss, iteration);
+            gram.reanchor(&self.correlations, mean, loss);
         }
         Ok(())
     }
@@ -655,7 +670,7 @@ pub(crate) fn solve_observed<M: RawColumns<f64>, T: SolverObserver + ?Sized>(
     initial: Option<crate::InitialPoint<'_>>,
     observer: &mut T,
 ) -> Result<Solution, NumericalFailure> {
-    let mut work = Workspace::new(matrix, datafit, options)?;
+    let mut work = Workspace::new(matrix, datafit, options, 1)?;
     if let Some(initial) = initial {
         // Public entry points validate the parameters before the numerical kernel.
         work.coefficients.copy_from_slice(initial.coefficients);
@@ -867,7 +882,7 @@ impl<M: RawColumns<f64>, T: SolverObserver + ?Sized> Kernel for CoordinateKernel
         let Some(gram) = &work.gram else {
             return false;
         };
-        if !self.criterion.uses_gap() || iteration - gram.last_check >= GRAM_REFRESH_INTERVAL {
+        if !self.criterion.uses_gap() || iteration - work.last_check >= GRAM_REFRESH_INTERVAL {
             return false;
         }
         let omitted_violation = gram
@@ -977,21 +992,27 @@ impl<M: RawColumns<f64>, T: SolverObserver + ?Sized> Kernel for CoordinateKernel
     }
 
     fn advance(&mut self, iteration: usize) -> Result<bool, Self::Error> {
-        if let Some(pending) = self.work.pending_gram.take() {
-            self.work.gram = Gram::new(
-                &pending,
-                self.matrix,
-                &self.work.summaries,
-                self.datafit.fit_intercept,
-                self.gram_kernel,
-            );
-            if self.work.gram.is_some() {
-                let loss = self.work.residual.loss(iteration)?;
-                self.work
-                    .refresh_gram(self.datafit.fit_intercept, loss, iteration)?;
+        let work = &mut *self.work;
+        if let Some(pending) = &mut work.pending_gram {
+            // A full check provides the residual and correlations for the switch.
+            if work.last_check == iteration && pending.ready() {
+                work.gram = Gram::new(
+                    pending,
+                    self.matrix,
+                    &work.summaries,
+                    self.datafit.fit_intercept,
+                    self.gram_kernel,
+                );
+                work.pending_gram = None;
+                if work.gram.is_some() {
+                    let loss = work.residual.loss(iteration)?;
+                    work.refresh_gram(self.datafit.fit_intercept, loss, iteration)?;
+                }
+            } else {
+                pending.record_visits(work.working.active.len());
             }
         }
-        if self.work.gram.is_some() {
+        if work.gram.is_some() {
             self.advance_sweep::<true>(iteration)
         } else {
             self.advance_sweep::<false>(iteration)
