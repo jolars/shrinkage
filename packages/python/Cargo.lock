@@ -1242,6 +1242,7 @@ dependencies = [
  "num-bigint",
  "num-rational",
  "num-traits",
+ "pulp 0.22.3",
  "rayon",
 ]
 

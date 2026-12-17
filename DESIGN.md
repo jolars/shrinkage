@@ -1390,10 +1390,13 @@ zero coordinate is screened when its absolute dual correlation plus column norm
 times the radius lies strictly below lambda, with conservative rounding guards.
 Working sets retain current nonzeros and restore excluded violators through full
 checks. Residuals refresh before complete checks, including convergence and
-iteration limits. Screening eligibility is rebuilt at each strength and disabled
-at zero penalty. Single fits use adaptive working sets by default. Proximal and
-multivariate paths reuse native products and iteration storage with complete
-mapping checks, including all unpenalized intercepts.
+iteration limits. On tall, narrow dense paths, cached cross-products can also
+track the residual loss and correlations. These estimates can delay a row check
+while the working set keeps making progress. Final diagnostics and safe zero
+screening still use the training rows. Screening eligibility is rebuilt at each
+strength and disabled at zero penalty. Single fits use adaptive working sets by
+default. Proximal and multivariate paths reuse native products and iteration
+storage with complete mapping checks, including all unpenalized intercepts.
 
 ### Cross-validation
 

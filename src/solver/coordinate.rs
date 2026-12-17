@@ -18,6 +18,7 @@ mod gram;
 mod tests;
 
 const CHECK_INTERVAL: usize = 10;
+const GRAM_REFRESH_INTERVAL: usize = 128;
 
 #[cfg(feature = "parallel")]
 type ColumnSummaries = std::sync::Arc<[ColumnSummary]>;
@@ -117,11 +118,16 @@ impl Residual {
             "scaling a coefficient update",
             iteration,
         )?;
-        let mut valid = true;
-        column.raw().for_each_stored(|i, value| {
-            self.base[i] -= multiplier * value;
-            valid &= self.base[i].is_finite();
-        });
+        let valid = if let Some(values) = column.raw().dense_values() {
+            super::dense::subtract_scaled(&mut self.base, values, multiplier)
+        } else {
+            let mut valid = true;
+            column.raw().for_each_stored(|i, value| {
+                self.base[i] -= multiplier * value;
+                valid &= self.base[i].is_finite();
+            });
+            valid
+        };
         if !valid {
             return Err(NumericalFailure {
                 operation: "updating residuals",
@@ -202,6 +208,7 @@ pub(crate) struct Solution {
 
 struct Diagnostics {
     objective: f64,
+    residual_loss: f64,
     kkt_violation: f64,
     dual_objective: f64,
     duality_gap: f64,
@@ -223,8 +230,9 @@ fn diagnostics<M: RawColumns<f64>>(
         "computing the penalty",
         iteration,
     )?;
+    let residual_loss = residual.loss(iteration)?;
     let objective = finite(
-        residual.loss(iteration)? + penalty_value,
+        residual_loss + penalty_value,
         "computing the objective",
         iteration,
     )?;
@@ -335,6 +343,7 @@ fn diagnostics<M: RawColumns<f64>>(
     }
     Ok(Diagnostics {
         objective,
+        residual_loss,
         kkt_violation,
         dual_objective,
         duality_gap,
@@ -455,7 +464,7 @@ impl Workspace {
             intercept,
             residual,
             gram: None,
-            pending_gram: options.precompute_gram.then(PendingGram::default),
+            pending_gram: (options.precompute_gram == Some(true)).then(PendingGram::default),
             reference_loss,
             dual_certificate: vec![0.0; matrix.nrows()],
             dual_correlations: vec![0.0; matrix.ncols()],
@@ -577,22 +586,22 @@ impl Workspace {
             (datafit, penalty),
             iteration,
         )?;
-        self.refresh_gram(datafit.fit_intercept, iteration)?;
+        self.refresh_gram(datafit.fit_intercept, check.residual_loss, iteration)?;
         Ok(check)
     }
 
     fn refresh_gram(
         &mut self,
         fit_intercept: bool,
+        loss: f64,
         iteration: usize,
     ) -> Result<(), NumericalFailure> {
         if let Some(gram) = &mut self.gram {
             // Restart the incremental correlations from the refreshed residual.
-            let p = self.correlations.len();
-            gram.correlations[..p].copy_from_slice(&self.correlations);
-            if fit_intercept {
-                gram.correlations[p] = self.residual.mean(iteration)?;
-            }
+            let mean = fit_intercept
+                .then(|| self.residual.mean(iteration))
+                .transpose()?;
+            gram.reanchor(&self.correlations, mean, loss, iteration);
         }
         Ok(())
     }
@@ -853,6 +862,27 @@ impl<M: RawColumns<f64>, T: SolverObserver + ?Sized> Kernel for CoordinateKernel
         !self.small_working_set() && (!moved || iteration % CHECK_INTERVAL == 0)
     }
 
+    fn defer_full_check(&self, iteration: usize, tolerance: f64) -> bool {
+        let work = &self.work;
+        let Some(gram) = &work.gram else {
+            return false;
+        };
+        if !self.criterion.uses_gap() || iteration - gram.last_check >= GRAM_REFRESH_INTERVAL {
+            return false;
+        }
+        let omitted_violation = gram
+            .correlations
+            .iter()
+            .zip(work.working.selected.iter().zip(&work.screened))
+            .any(|(&correlation, (&selected, &screened))| {
+                !selected && !screened && correlation.abs() > self.penalty.lambda
+            });
+        !omitted_violation
+            && gram
+                .estimate_gap(&work.coefficients, self.penalty.lambda)
+                .is_some_and(|gap| gap > 1.25 * tolerance)
+    }
+
     fn check_full(&mut self, iteration: usize) -> Result<Check<Diagnostics>, Self::Error> {
         let diagnostics = self
             .work
@@ -955,8 +985,11 @@ impl<M: RawColumns<f64>, T: SolverObserver + ?Sized> Kernel for CoordinateKernel
                 self.datafit.fit_intercept,
                 self.gram_kernel,
             );
-            self.work
-                .refresh_gram(self.datafit.fit_intercept, iteration)?;
+            if self.work.gram.is_some() {
+                let loss = self.work.residual.loss(iteration)?;
+                self.work
+                    .refresh_gram(self.datafit.fit_intercept, loss, iteration)?;
+            }
         }
         if self.work.gram.is_some() {
             self.advance_sweep::<true>(iteration)

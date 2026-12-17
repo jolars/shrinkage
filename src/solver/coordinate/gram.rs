@@ -36,6 +36,8 @@ pub(super) struct Gram {
     // Parallel path workspaces share these design-only entries.
     products: Arc<CrossProducts>,
     pub(super) correlations: Vec<f64>,
+    loss: f64,
+    pub(super) last_check: usize,
 }
 
 impl Gram {
@@ -56,6 +58,8 @@ impl Gram {
         Some(Self {
             products,
             correlations,
+            loss: 0.0,
+            last_check: 0,
         })
     }
 
@@ -64,12 +68,70 @@ impl Gram {
         Self {
             products: Arc::clone(&self.products),
             correlations: vec![0.0; self.correlations.len()],
+            loss: 0.0,
+            last_check: 0,
         }
     }
 
+    pub(super) fn reanchor(
+        &mut self,
+        correlations: &[f64],
+        residual_mean: Option<f64>,
+        loss: f64,
+        iteration: usize,
+    ) {
+        self.correlations[..correlations.len()].copy_from_slice(correlations);
+        if let Some(mean) = residual_mean {
+            self.correlations[correlations.len()] = mean;
+        }
+        self.loss = loss;
+        self.last_check = iteration;
+    }
+
     pub(super) fn subtract(&mut self, j: usize, delta: f64) {
-        for (correlation, &product) in self.correlations.iter_mut().zip(self.products.row(j)) {
+        let products = self.products.row(j);
+        self.loss += delta * (0.5 * delta * products[j] - self.correlations[j]);
+        for (correlation, &product) in self.correlations.iter_mut().zip(products) {
             *correlation -= delta * product;
         }
+    }
+
+    // This estimate only schedules row checks. It is not a certificate and
+    // cannot screen features or determine a returned fit's stopping status.
+    pub(super) fn estimate_gap(&self, beta: &[f64], lambda: f64) -> Option<f64> {
+        let p = beta.len();
+        let mean = self.correlations.get(p).copied().unwrap_or(0.0);
+        let intercept_loss = 0.5 * mean * mean;
+        let centered_loss = self.loss - intercept_loss;
+        if !centered_loss.is_finite() || centered_loss < 0.0 {
+            return None;
+        }
+        let correlations = || {
+            self.correlations[..p]
+                .iter()
+                .enumerate()
+                .map(|(j, &correlation)| {
+                    if self.correlations.len() > p {
+                        correlation - mean * self.products.row(p)[j]
+                    } else {
+                        correlation
+                    }
+                })
+        };
+        let maximum = correlations().try_fold(0.0_f64, |maximum, correlation| {
+            correlation
+                .is_finite()
+                .then(|| maximum.max(correlation.abs()))
+        })?;
+        let scale = (lambda / maximum).min(1.0);
+        let slack: f64 =
+            beta.iter()
+                .zip(correlations())
+                .try_fold(0.0, |sum, (&coefficient, correlation)| {
+                    let slack = lambda * coefficient.abs() - scale * correlation * coefficient;
+                    slack.is_finite().then(|| sum + slack.max(0.0))
+                })?;
+        let gap = (1.0 - scale).powi(2) * centered_loss + intercept_loss + slack;
+        gap.is_finite().then_some(gap)
     }
 }

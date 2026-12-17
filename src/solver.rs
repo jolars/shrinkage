@@ -1,6 +1,7 @@
 //! Solver capabilities, configuration, and stopping rules.
 
 mod column_products;
+mod dense;
 pub(crate) mod gram;
 mod observer;
 mod point;
@@ -50,7 +51,7 @@ pub struct CoordinateDescent {
     stopping_criterion: Option<StoppingCriterion>,
     max_iterations: usize,
     screening: bool,
-    precompute_gram: bool,
+    precompute_gram: Option<bool>,
     working_set_policy: WorkingSetPolicy,
 }
 
@@ -62,7 +63,7 @@ impl CoordinateDescent {
             stopping_criterion: None,
             max_iterations: 10_000,
             screening: true,
-            precompute_gram: false,
+            precompute_gram: None,
             working_set_policy: WorkingSetPolicy::Auto,
         }
     }
@@ -94,13 +95,21 @@ impl CoordinateDescent {
 
     /// Precompute dense column cross-products for coordinate sweeps.
     ///
-    /// This is off by default. The cache stores `O(p²)` cross-products for
-    /// `p` features. The first sweep builds the cache, which is reused across a
-    /// regularization path.
-    /// Full stopping and screening checks still use the training rows.
+    /// By default, paths of at least eight points use the cache when the design
+    /// has at most 64 features and at least eight rows per feature. Single fits
+    /// default to residual updates. This setter overrides that choice.
+    /// The first sweep builds the `O(p²)` cache and shares it across the path.
+    /// Cached information can defer checks. Final certification and safe
+    /// screening use the training rows.
     /// Designs without dense column access use residual updates.
     pub fn precompute_gram(mut self, enabled: bool) -> Self {
-        self.precompute_gram = enabled;
+        self.precompute_gram = Some(enabled);
+        self
+    }
+
+    pub(crate) fn for_path(mut self, rows: usize, columns: usize, points: usize) -> Self {
+        self.precompute_gram
+            .get_or_insert(points >= 8 && columns <= 64 && columns <= rows / 8);
         self
     }
 

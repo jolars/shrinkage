@@ -16,8 +16,9 @@ use lazymatrix::{ColumnStats, RawColumns};
 /// normalized coefficients. Reported coefficients and predictions use the
 /// original input scale.
 ///
-/// The default residual solver uses `O(n + p)` storage. Dense fits can opt
-/// into cached cross-products with [`Self::precompute_gram`].
+/// Residual updates use `O(n + p)` storage. Eligible tall dense paths
+/// automatically cache column cross-products. Use [`Self::precompute_gram`]
+/// to select the update mode explicitly.
 /// Options are validated when [`Self::fit`] is called.
 ///
 /// ```
@@ -44,7 +45,7 @@ pub struct Lasso {
     supplied_scales: Option<Vec<f64>>,
     stopping_criterion: Option<StoppingCriterion>,
     max_iterations: usize,
-    precompute_gram: bool,
+    precompute_gram: Option<bool>,
     working_set_policy: WorkingSetPolicy,
 }
 
@@ -64,7 +65,7 @@ impl Lasso {
             supplied_scales: None,
             stopping_criterion: None,
             max_iterations: 10_000,
-            precompute_gram: false,
+            precompute_gram: None,
             working_set_policy: WorkingSetPolicy::Auto,
         }
     }
@@ -149,7 +150,7 @@ impl Lasso {
     ///
     /// See [`CoordinateDescent::precompute_gram`] for storage and eligibility.
     pub fn precompute_gram(mut self, enabled: bool) -> Self {
-        self.precompute_gram = enabled;
+        self.precompute_gram = Some(enabled);
         self
     }
 
@@ -452,8 +453,10 @@ impl Lasso {
     fn solver(&self) -> CoordinateDescent {
         let mut solver = CoordinateDescent::new()
             .max_iterations(self.max_iterations)
-            .precompute_gram(self.precompute_gram)
             .working_set_policy(self.working_set_policy);
+        if let Some(enabled) = self.precompute_gram {
+            solver = solver.precompute_gram(enabled);
+        }
         if let Some(criterion) = self.stopping_criterion {
             solver = solver.terminate_on(criterion);
         }

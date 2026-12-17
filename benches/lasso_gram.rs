@@ -69,7 +69,8 @@ fn tall_lasso(n: usize, p: usize, mixing: f64) {
         let baseline = Lasso::new(strengths[0])
             .fit_intercept(false)
             .normalize(Normalization::None)
-            .tolerance(TOLERANCE);
+            .tolerance(TOLERANCE)
+            .precompute_gram(false);
         let cached = baseline.clone().precompute_gram(true);
         let fit = |model: &Lasso, check| {
             if strengths.len() == 1 {

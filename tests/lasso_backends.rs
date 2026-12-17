@@ -88,7 +88,8 @@ fn gram_fits_and_paths_match_residual_fits() {
         let residual = Lasso::new(0.1)
             .fit_intercept(intercept)
             .normalize(normalization)
-            .tolerance(1e-10);
+            .tolerance(1e-10)
+            .precompute_gram(false);
         let gram = residual.clone().precompute_gram(true);
         let check = |actual: &LassoFit, expected: &LassoFit, lambda| {
             assert_eq!(actual.termination(), Termination::Converged);

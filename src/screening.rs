@@ -354,6 +354,11 @@ impl ScreeningWorkspace {
                 .dual_scaling(&self.correlations, &self.errors)
                 .map_err(|e| FitError::from_component(e, iteration))?;
             let mut upper = analytic.unwrap_or(1.0).max(1.0);
+            // Scaling and recomputing the directed bounds can round an analytic
+            // candidate back onto the boundary. Leave room before testing it.
+            if analytic.is_some() {
+                upper *= 1.0 + rounding;
+            }
             fallback = !upper.is_finite();
             let feasible = |divisor: f64,
                             scratch: &mut [f64],
@@ -409,7 +414,9 @@ impl ScreeningWorkspace {
                 }
             }
             if !fallback {
-                upper *= 1.0 + rounding;
+                if analytic.is_none() {
+                    upper *= 1.0 + rounding;
+                }
                 for theta in &mut self.dual {
                     *theta /= upper;
                 }

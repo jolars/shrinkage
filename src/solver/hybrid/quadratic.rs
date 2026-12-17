@@ -292,8 +292,12 @@ impl Weights {
         iteration: usize,
     ) -> Result<(), FitError<E>> {
         if self.values.is_empty() {
-            for (&a, r) in column.iter().zip(residual) {
-                *r = finite(*r - a * delta, "updating cluster residuals", iteration)?;
+            if !crate::solver::dense::subtract_scaled(residual, column, delta) {
+                return Err(crate::error::NumericalFailure {
+                    operation: "updating cluster residuals",
+                    iteration,
+                }
+                .into());
             }
         } else {
             for ((&a, r), &w) in column.iter().zip(residual).zip(&self.values) {

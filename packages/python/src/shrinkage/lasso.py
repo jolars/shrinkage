@@ -54,10 +54,12 @@ class Lasso:
     By default, positive penalties use relative duality gap ``1e-6`` and zero
     penalty uses absolute KKT violation ``1e-6``. ``stopping`` overrides this
     choice. ``max_iterations`` limits complete sweeps over the current working
-    set and must be positive. Full convergence checks run at initialization,
-    every ten sweeps, and at the iteration limit. Options are validated when
-    fitting. Set ``n_threads=1`` for serial fitting. A positive thread budget
-    overrides ``SHRINKAGE_NUM_THREADS``.
+    set and must be positive. Paths with at least eight strengths can cache
+    cross-products on dense designs with at most 64 features and at least eight
+    rows per feature. Shrinkage checks convergence against the training rows,
+    including at the iteration limit. Options are validated when fitting.
+    Set ``n_threads=1`` for serial fitting. A positive thread budget overrides
+    ``SHRINKAGE_NUM_THREADS``.
     """
 
     lambda_: float

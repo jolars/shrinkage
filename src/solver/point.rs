@@ -71,6 +71,11 @@ pub(super) trait Kernel {
         false
     }
 
+    /// Delay a scheduled check while cached information indicates no need to widen or stop.
+    fn defer_full_check(&self, _iteration: usize, _tolerance: f64) -> bool {
+        false
+    }
+
     fn budget_exhausted(&self) -> bool {
         false
     }
@@ -100,7 +105,12 @@ pub(super) fn solve<K: Kernel>(
                 check_full = false;
             }
         }
-        if check_full {
+        if check_full
+            && (iteration == 0
+                || exhausted
+                || !moved_step
+                || !kernel.defer_full_check(iteration, limits.tolerance))
+        {
             let check = kernel.check_full(iteration)?;
             let termination = if check.value <= limits.tolerance {
                 Some(Termination::Converged)

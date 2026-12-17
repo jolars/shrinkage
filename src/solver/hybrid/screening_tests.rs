@@ -79,6 +79,36 @@ fn gaussian_screening_retains_complete_penalties_and_full_diagnostics() {
 }
 
 #[test]
+fn rounding_margin_preserves_a_tight_gaussian_dual_at_a_clustered_optimum() {
+    let row = [
+        0.46875, 1.1875, 0.21875, 0.640625, 0.0625, 0.046875, 0.0625, 1.3125,
+    ];
+    let x = Matrix::from_rows(&[&row, &row.map(|value| -value)]);
+    let y = [5.09375, -5.09375];
+    let penalty = ClusteredLasso::new(0.546875, 4.0);
+    let problem =
+        PenalizedProblem::new(&x, Gaussian::new(&y), penalty).normalize(Normalization::None);
+    let solver = HybridCoordinateDescent::<Vec<f64>>::new()
+        .max_iterations(1)
+        .terminate_on(StoppingCriterion::duality_gap(1e-8));
+    let fit = solve_observed(
+        &problem,
+        problem.penalty(),
+        &solver,
+        Some(crate::InitialPoint {
+            coefficients: &[1.0; 8],
+            intercept: 0.0,
+        }),
+        &mut NoObserver,
+    )
+    .unwrap();
+
+    assert_eq!(fit.termination(), Termination::Converged);
+    assert_eq!(fit.iterations(), 0);
+    assert!(fit.duality_gap().unwrap() <= fit.stopping_threshold());
+}
+
+#[test]
 fn gaussian_gap_checks_skip_intermediate_iterates_and_certify_the_iteration_limit() {
     let x = Matrix::from_rows(&[
         &[1.0, 2.0, -1.0],

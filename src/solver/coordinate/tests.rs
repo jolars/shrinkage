@@ -84,6 +84,76 @@ fn gram_cache_waits_for_a_coordinate_sweep() {
     assert!(work.gram.is_some());
 }
 
+#[cfg(feature = "faer_v0_24")]
+#[test]
+fn gram_path_defers_row_checks_and_certifies_each_returned_point() {
+    let rows = 256;
+    let x = faer::Mat::from_fn(rows, 2, |i, j| {
+        let common = if i % 2 == 0 { 1.0 } else { -1.0 };
+        let difference = if i % 4 < 2 { 0.1 } else { -0.1 };
+        common + j as f64 * difference
+    });
+    let y: Vec<_> = (0..rows).map(|i| x[(i, 0)] - 1.5 * x[(i, 1)]).collect();
+    let lambdas = [
+        0.001, 0.0009, 0.0008, 0.0007, 0.0006, 0.0005, 0.0004, 0.0003,
+    ];
+    let model = crate::Lasso::new(lambdas[0])
+        .normalize(crate::Normalization::None)
+        .fit_intercept(false)
+        .terminate_on(StoppingCriterion::duality_gap(1e-8));
+    let path = model
+        .clone()
+        .precompute_gram(true)
+        .fit_path(&x, &y, &lambdas)
+        .unwrap();
+    let automatic = model.fit_path(&x, &y, &lambdas).unwrap();
+    let row_path = model
+        .precompute_gram(false)
+        .fit_path(&x, &y, &lambdas)
+        .unwrap();
+    let row_checks: usize = row_path
+        .fits()
+        .iter()
+        .map(|fit| fit.working_set_diagnostics().full_checks)
+        .sum();
+    let gram_checks: usize = path
+        .fits()
+        .iter()
+        .map(|fit| fit.working_set_diagnostics().full_checks)
+        .sum();
+    assert!(
+        gram_checks < row_checks / 4,
+        "{gram_checks} Gram checks, {row_checks} row checks"
+    );
+    for (enabled, default) in path.fits().iter().zip(automatic.fits()) {
+        assert_eq!(enabled.coefficients(), default.coefficients());
+        assert_eq!(
+            enabled.working_set_diagnostics().full_checks,
+            default.working_set_diagnostics().full_checks
+        );
+    }
+
+    for (fit, lambda) in path.fits().iter().zip(lambdas) {
+        let dual = fit.dual_certificate();
+        let residual: Vec<_> = (0..rows)
+            .map(|i| y[i] - x[(i, 0)] * fit.coefficients()[0] - x[(i, 1)] * fit.coefficients()[1])
+            .collect();
+        for j in 0..2 {
+            let correlation: f64 = (0..rows).map(|i| x[(i, j)] * dual[i]).sum();
+            assert!(correlation.abs() <= lambda + 1e-15);
+        }
+        let primal = residual.iter().map(|r| r * r).sum::<f64>() / (2 * rows) as f64
+            + lambda * fit.coefficients().iter().map(|b| b.abs()).sum::<f64>();
+        let dual_objective: f64 = y
+            .iter()
+            .zip(dual)
+            .map(|(&y, &d)| y * d - rows as f64 * d * d / 2.0)
+            .sum();
+        assert_eq!(fit.termination(), Termination::Converged);
+        assert!(primal - dual_objective <= fit.stopping_threshold() + 1e-15);
+    }
+}
+
 #[test]
 fn identity_column_summaries_reuse_the_raw_sum() {
     let raw = Sparse {
