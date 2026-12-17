@@ -67,6 +67,9 @@ test_that("parallel IRLS column summaries preserve a logistic ridge fit", {
   }
   serial <- fit(1L)
   parallel <- fit(2L)
+  expect_identical(serial$diagnostics$termination, "converged")
+  expect_identical(parallel$diagnostics$termination, "converged")
   expect_equal(coef(parallel), coef(serial), tolerance = 1e-8)
-  expect_equal(parallel$objective, serial$objective, tolerance = 1e-10)
+  expect_equal(parallel$diagnostics$objective, serial$diagnostics$objective, tolerance = 1e-10)
+  expect_equal(parallel$diagnostics$stopping_value, serial$diagnostics$stopping_value, tolerance = 1e-8)
 })

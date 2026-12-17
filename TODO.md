@@ -660,9 +660,9 @@ idle workers to path intervals within folds.
   the matrix execution policy. Use them for IRLS weighted column summaries
   and for transposed products on large proximal working sets. Keep these
   kernels serial while path intervals or folds occupy the pool.
-- [ ] Parallelize independent full residual correlations and KKT scans when they
-  dominate coordinate fits. Preserve sequential residual updates within each
-  sweep.
+- [x] Parallelize full residual and dual correlations in Gaussian coordinate
+  descent and full KKT gradients in IRLS. Preserve sequential residual
+  updates within each sweep.
 - [ ] Add parallel forward and transpose products to supported LazyMatrix
   backends for large proximal-gradient fits. Measure dense and sparse
   products and keep all kernels within the fit's thread budget.

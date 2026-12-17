@@ -1,5 +1,6 @@
 //! Quadratic loss models solved by cyclic coordinate descent.
 
+use super::column_products::column_dots;
 use super::observer::{NoObserver, notify, notify_inner};
 use super::point::{self, Check, CheckContext, Kernel, Limits};
 use super::strong::StrongSet;
@@ -837,14 +838,19 @@ where
             CheckScope::Strong => Some(&work.strong.active),
         };
         let count = indices.map_or(work.coefficients.len(), Vec::len);
+        if indices.is_none() {
+            column_dots(self.matrix, &work.derivative, sum, &mut work.gradient);
+        }
         for index in 0..count {
             let j = indices.map_or(index, |indices| indices[index]);
+            if indices.is_some() {
+                work.gradient[j] = self.matrix.column(j).dot_with_sum(&work.derivative, sum);
+            }
             let gradient = finite(
-                self.matrix.column(j).dot_with_sum(&work.derivative, sum),
+                work.gradient[j],
                 "computing the coefficient gradient",
                 iteration,
             )?;
-            work.gradient[j] = gradient;
             let score =
                 checked_violation(self.penalty, j, work.coefficients[j], gradient, iteration)?;
             work.working.scores[j] = score;

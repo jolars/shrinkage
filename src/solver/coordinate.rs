@@ -1,3 +1,4 @@
+use super::column_products::column_dots;
 use super::gram::GramKernel;
 use super::observer::{NoObserver, notify};
 use super::point::{self, Check, CheckContext, Kernel, Limits};
@@ -84,8 +85,21 @@ impl Residual {
         summary: &ColumnSummary,
         iteration: usize,
     ) -> Result<f64, NumericalFailure> {
+        self.add_offset(
+            column.dot_with_sum(&self.base, self.base_sum),
+            summary,
+            iteration,
+        )
+    }
+
+    fn add_offset(
+        &self,
+        dot: f64,
+        summary: &ColumnSummary,
+        iteration: usize,
+    ) -> Result<f64, NumericalFailure> {
         finite(
-            column.dot_with_sum(&self.base, self.base_sum) + self.offset * summary.sum,
+            dot + self.offset * summary.sum,
             "computing a residual correlation",
             iteration,
         )
@@ -255,14 +269,10 @@ fn diagnostics<M: RawColumns<f64>>(
         )?
     };
     let mut max_correlation: f64 = 0.0;
-    for (j, entry) in correlations.iter_mut().enumerate() {
-        let correlation = finite(
-            matrix.column(j).dot_with_sum(dual_certificate, dual_sum),
-            "checking dual feasibility",
-            iteration,
-        )?;
+    column_dots(matrix, dual_certificate, dual_sum, correlations);
+    for (j, &correlation) in correlations.iter().enumerate() {
+        finite(correlation, "checking dual feasibility", iteration)?;
         max_correlation = max_correlation.max(correlation.abs());
-        *entry = correlation;
         if reuse_correlations {
             // Before feasibility scaling, a fixed-intercept candidate is r / n.
             // Its actual matrix products also supply the primal KKT correlations.
@@ -357,8 +367,9 @@ fn kkt_violation<M: RawColumns<f64>>(
         0.0
     };
     let n = matrix.nrows() as f64;
+    column_dots(matrix, &residual.base, residual.base_sum, correlations);
     for (j, &coefficient) in coefficients.iter().enumerate() {
-        let correlation = residual.dot(&matrix.column(j), &summaries[j], iteration)? / n;
+        let correlation = residual.add_offset(correlations[j], &summaries[j], iteration)? / n;
         correlations[j] = correlation;
         let coordinate_violation = if coefficient == 0.0 {
             (correlation.abs() - penalty.lambda).max(0.0)

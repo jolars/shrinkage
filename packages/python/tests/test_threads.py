@@ -20,6 +20,28 @@ from shrinkage import (
 
 
 class ThreadBudgetTests(unittest.TestCase):
+    def test_lasso_full_correlations_preserve_fit_diagnostics(self) -> None:
+        rng = np.random.default_rng(42)
+        x = rng.normal(size=(2048, 128)) + 2.0
+        y = x[:, 0] - x[:, 1] + rng.normal(0.0, 0.1, size=x.shape[0])
+        for intercept in (False, True):
+            with self.subTest(intercept=intercept):
+                serial = Lasso(
+                    0.05, fit_intercept=intercept, normalization="none", n_threads=1
+                ).fit(x, y)
+                threaded = Lasso(
+                    0.05, fit_intercept=intercept, normalization="none", n_threads=4
+                ).fit(x, y)
+                self.assertEqual(serial.termination, "converged")
+                self.assertEqual(threaded.termination, "converged")
+                np.testing.assert_array_equal(
+                    threaded.coefficients, serial.coefficients
+                )
+                np.testing.assert_array_equal(
+                    threaded.dual_certificate, serial.dual_certificate
+                )
+                self.assertEqual(threaded.kkt_violation, serial.kkt_violation)
+
     def test_long_lasso_paths_and_cv_match_serial(self) -> None:
         rng = np.random.default_rng(42)
         x = rng.normal(size=(512, 256))

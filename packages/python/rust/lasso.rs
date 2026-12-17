@@ -93,10 +93,12 @@ impl PyLasso {
         let fit = py.detach(|| {
             data.design
                 .with_execution(self.n_threads, None, 0, |execution| {
-                    with_matrix!(&data.design, |matrix| self
-                        .model
-                        .fit(&execution.matrix(matrix), &data.response)
-                        .map_err(DetachedError::from))
+                    execution.install(|| {
+                        with_matrix!(&data.design, |matrix| self
+                            .model
+                            .fit(&execution.matrix(matrix), &data.response)
+                            .map_err(DetachedError::from))
+                    })
                 })
         });
         fit.map(|fit| PyLassoFit { fit: Arc::new(fit) })

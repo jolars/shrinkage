@@ -1,5 +1,6 @@
 //! Solver capabilities, configuration, and stopping rules.
 
+mod column_products;
 pub(crate) mod gram;
 mod observer;
 mod point;
