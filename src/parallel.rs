@@ -4,8 +4,8 @@ use std::num::NonZeroUsize;
 
 use lazymatrix::{
     ColumnNormalization, ColumnNormalizationStats, ColumnStats, DotSlice, ElemDivAssign,
-    MatTransposeVecInto, MatVecInto, MatrixErrorType, MatrixShape, ParallelColumnStats,
-    QuantileRange, RawColumns, Scalar, ScaledSubSlice, SubScalarAssign, SumEntries,
+    Execution as MatrixExecution, MatTransposeVecInto, MatVecInto, MatrixErrorType, MatrixShape,
+    QuantileRange, RawColumns, Scalar, ScaledSubSlice, SubScalarAssign, SumEntries, WithExecution,
 };
 use rayon::{ThreadPool, ThreadPoolBuildError, ThreadPoolBuilder};
 
@@ -66,11 +66,11 @@ impl Execution<'_> {
         }
     }
 
-    /// Enable parallel normalization on a design while retaining its native
-    /// products and column access.
+    /// Run combined normalization statistics in this pool when available.
+    /// Other matrix operations run serially.
     pub fn matrix<M>(&self, matrix: M) -> ParallelMatrix<'_, M> {
         ParallelMatrix {
-            matrix,
+            matrix: WithExecution::new(matrix, MatrixExecution::serial()),
             pool: self.0,
         }
     }
@@ -79,7 +79,7 @@ impl Execution<'_> {
 /// A matrix whose normalization statistics use an associated execution pool.
 /// Training subsets use serial statistics so fold jobs take priority.
 pub struct ParallelMatrix<'a, M> {
-    matrix: M,
+    matrix: WithExecution<M>,
     pool: Option<&'a ThreadPool>,
 }
 
@@ -115,7 +115,7 @@ macro_rules! column_stats {
     };
 }
 
-impl<M: ParallelColumnStats<f64> + Sync> ColumnStats<f64> for ParallelMatrix<'_, M>
+impl<M: ColumnStats<f64> + Sync> ColumnStats<f64> for ParallelMatrix<'_, M>
 where
     M::Error: Send,
 {
@@ -123,8 +123,20 @@ where
         &self,
         spec: ColumnNormalization,
     ) -> Result<ColumnNormalizationStats<f64>, Self::Error> {
+        self.normalization_stats_with_execution(spec, &MatrixExecution::default())
+    }
+
+    fn normalization_stats_with_execution(
+        &self,
+        spec: ColumnNormalization,
+        execution: &MatrixExecution,
+    ) -> Result<ColumnNormalizationStats<f64>, Self::Error> {
         match self.pool {
-            Some(pool) => pool.install(|| self.matrix.normalization_stats_parallel(spec)),
+            Some(pool) if !execution.is_serial() => pool.install(|| {
+                self.matrix
+                    .as_inner()
+                    .normalization_stats_with_execution(spec, execution)
+            }),
             _ => self.matrix.normalization_stats(spec),
         }
     }
@@ -145,16 +157,19 @@ where
     );
 }
 
-impl<'a, M: RowSubset + ParallelColumnStats<f64> + Sync> RowSubset for ParallelMatrix<'a, M>
+impl<'a, M: RowSubset + Sync> RowSubset for ParallelMatrix<'a, M>
 where
-    M::Subset: ParallelColumnStats<f64> + Sync,
+    M::Subset: Sync,
     M::Error: Send,
 {
     type Subset = ParallelMatrix<'a, M::Subset>;
 
     fn select_rows(&self, rows: &[usize]) -> Result<Self::Subset, FitError<Self::Error>> {
         Ok(ParallelMatrix {
-            matrix: self.matrix.select_rows(rows)?,
+            matrix: WithExecution::new(
+                self.matrix.as_inner().select_rows(rows)?,
+                MatrixExecution::serial(),
+            ),
             pool: None,
         })
     }

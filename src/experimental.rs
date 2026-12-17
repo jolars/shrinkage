@@ -185,6 +185,16 @@ impl<M: ColumnStats<f64> + ?Sized> ColumnStats<f64> for BufferedDesign<'_, M> {
     ) -> Result<ColumnNormalizationStats<f64>, Self::Error> {
         self.matrix.normalization_stats(spec)
     }
+
+    fn normalization_stats_with_execution(
+        &self,
+        spec: lazymatrix::ColumnNormalization,
+        execution: &lazymatrix::Execution,
+    ) -> Result<ColumnNormalizationStats<f64>, Self::Error> {
+        self.matrix
+            .normalization_stats_with_execution(spec, execution)
+    }
+
     delegate_stats!(
         col_means,
         col_sds(df: usize),
