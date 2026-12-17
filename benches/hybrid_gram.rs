@@ -49,7 +49,9 @@ fn tall_slope(n: usize, p: usize, mixing: f64) {
             )
         })
         .collect();
-    let residual = HybridCoordinateDescent::<Col<f64>>::new().tolerance(TOLERANCE);
+    let residual = HybridCoordinateDescent::<Col<f64>>::new()
+        .tolerance(TOLERANCE)
+        .precompute_gram(false);
     let gram = residual.clone().precompute_gram(true);
     for path in [false, true] {
         let fit = |solver: &HybridCoordinateDescent<Col<f64>>, check| -> Vec<f64> {
