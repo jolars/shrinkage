@@ -39,6 +39,15 @@ impl<X, D, P> PenalizedProblem<X, D, P> {
             .with_penalty(self.penalty)
     }
 
+    /// Use the backend's weighted Gram kernel when the solver precomputes a large dense Gram matrix.
+    #[must_use]
+    pub fn with_native_gram(self) -> Self
+    where
+        X: lazymatrix::WeightedGramKernel<f64>,
+    {
+        self.problem.with_native_gram().with_penalty(self.penalty)
+    }
+
     /// Supply centers in training-column order, checked when fitting.
     pub fn with_centers(self, centers: Vec<f64>) -> Self {
         self.problem

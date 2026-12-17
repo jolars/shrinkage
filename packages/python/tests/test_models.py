@@ -135,6 +135,32 @@ class ModelTests(unittest.TestCase):
             self.assertEqual(fit.termination, "converged")
             np.testing.assert_allclose(fit.predict(x), baseline, rtol=0.0, atol=1e-8)
 
+    def test_native_gram_matches_hybrid_row_fit_on_tall_dense_design(self) -> None:
+        rng = np.random.default_rng(42)
+        x = rng.normal(size=(8192, 40)) + 4.0
+        y = x[:, 0] - x[:, 1] + 0.1 * rng.normal(size=x.shape[0])
+        penalties = [
+            Slope(np.linspace(0.08, 0.01, x.shape[1])),
+            Slope([0.01] * x.shape[1]),
+        ]
+        problem = Problem(x, Gaussian(y), penalties[0])
+        stopping = StoppingCriterion.proximal_gradient_mapping(1e-8)
+        native = HybridCoordinateDescent(
+            n_threads=2, precompute_gram=True, stopping=stopping
+        )
+        rows = HybridCoordinateDescent(
+            n_threads=2, precompute_gram=False, stopping=stopping
+        )
+        expected = problem.fit_path_with(rows, penalties)
+        actual = problem.fit_path_with(native, penalties)
+        for fit, reference in zip(actual.fits, expected.fits, strict=True):
+            self.assertEqual(fit.termination, "converged")
+            self.assertEqual(reference.termination, "converged")
+            self.assertAlmostEqual(fit.objective, reference.objective, places=10)
+            np.testing.assert_allclose(
+                fit.predict(x), reference.predict(x), rtol=1e-7, atol=1e-7
+            )
+
     def test_structured_gaussian_fits_match_known_optima(self) -> None:
         beta = np.array([1.0, -0.5, 1.0, 0.25, -0.25])
         x = np.eye(len(beta))

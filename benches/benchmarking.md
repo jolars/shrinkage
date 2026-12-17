@@ -55,10 +55,12 @@ devenv shell -- cargo bench --locked --no-default-features \
 
 The lasso harness compares two single fits and a 20-strength warm path on each
 tall dense design. The `hybrid_gram` harness compares a single SLOPE fit and a
-six-strength warm SLOPE path on the same designs. Both alternate residual and
-Gram updates for nine paired runs and include preprocessing, cache construction,
-and convergence checks in the timer. They independently check the objective and
-stationarity on the original rows before timing.
+six-strength warm SLOPE path on the same designs. It compares residual updates,
+Gram updates with column-based construction, and Gram updates with LazyMatrix's
+native kernel. The hybrid harness uses four workers with `parallel`. Both
+harnesses vary the method order across nine repeats and include preprocessing,
+cache construction, and convergence checks in the timer. They independently
+check the objective and stationarity on the original rows before timing.
 
 ## Parallel Gaussian lasso paths
 

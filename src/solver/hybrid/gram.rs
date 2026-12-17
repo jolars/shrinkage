@@ -4,7 +4,7 @@ use std::convert::Infallible;
 
 use lazymatrix::{LazyMatrix, MatrixErrorType, MatrixShape, RawColumn, RawColumns};
 
-use crate::solver::gram::CrossProducts;
+use crate::solver::gram::{CrossProducts, GramKernel};
 
 /// Compact rows have the same averaged cross-products as the original design.
 /// The block solver can sum their columns as membership and signs change.
@@ -24,13 +24,14 @@ impl CompactGaussian {
     pub(super) fn new<M: RawColumns<f64>>(
         matrix: &LazyMatrix<M>,
         fit_intercept: bool,
+        kernel: Option<GramKernel<M>>,
     ) -> Option<Self> {
         let p = matrix.ncols();
         let size = p.checked_add(usize::from(fit_intercept))?;
         if size >= matrix.nrows() {
             return None;
         }
-        let gram = CrossProducts::new(matrix, fit_intercept, |j| {
+        let gram = CrossProducts::new(matrix, fit_intercept, kernel, |j| {
             let column = matrix.column(j);
             (column.sum(), column.norm_squared())
         })?;
@@ -355,7 +356,7 @@ mod tests {
         };
         let close = |a: f64, b: f64| assert!((a - b).abs() < 1e-12, "{a} != {b}");
         for fit_intercept in [false, true] {
-            let mut gram = CompactGaussian::new(&matrix, fit_intercept).unwrap();
+            let mut gram = CompactGaussian::new(&matrix, fit_intercept, None).unwrap();
             let anchor = [0.5, -0.2];
             let anchor_intercept = if fit_intercept { 0.7 } else { 0.0 };
             let (g, intercept_gradient) = gradient(anchor, anchor_intercept);
@@ -397,9 +398,23 @@ mod tests {
                 None,
                 None,
             );
-            assert!(CompactGaussian::new(&matrix, false).is_none());
-            assert!(CompactGaussian::new(&matrix, true).is_none());
+            assert!(CompactGaussian::new(&matrix, false, None).is_none());
+            assert!(CompactGaussian::new(&matrix, true, None).is_none());
         }
+    }
+
+    #[cfg(feature = "faer_v0_24")]
+    #[test]
+    fn native_gram_rejects_nearly_dependent_columns() {
+        let rows = 2048;
+        let columns = 33;
+        let x = faer::Mat::from_fn(rows, columns, |i, j| {
+            let feature = if j == 1 { 0 } else { j };
+            let value = if i % 64 == feature { 1.0 } else { -1.0 };
+            value + if i == 0 && j == 1 { 1e-9 } else { 0.0 }
+        });
+        let matrix = LazyMatrix::from_column_parts(&x, None, None);
+        assert!(CompactGaussian::new(&matrix, true, Some(GramKernel::native())).is_none());
     }
 
     #[test]
@@ -412,6 +427,6 @@ mod tests {
             None,
             None,
         );
-        assert!(CompactGaussian::new(&matrix, false).is_none());
+        assert!(CompactGaussian::new(&matrix, false, None).is_none());
     }
 }

@@ -60,6 +60,7 @@ fn gram_cache_waits_for_a_coordinate_sweep() {
     let mut work = Workspace::new(&matrix, datafit, &solver).unwrap();
     let null = solve_with_workspace(
         &matrix,
+        None,
         datafit,
         PathPoint::single(&L1::new(1.0)),
         &solver,
@@ -71,6 +72,7 @@ fn gram_cache_waits_for_a_coordinate_sweep() {
 
     let fit = solve_with_workspace(
         &matrix,
+        None,
         datafit,
         PathPoint::single(&L1::new(0.5)),
         &solver,
@@ -231,6 +233,7 @@ fn subnormal_dual_candidates_preserve_residual_kkt_correlations() {
     for target in [f64::from_bits(1), f64::from_bits(3), f64::MIN_POSITIVE] {
         let fit = solve(
             &matrix,
+            None,
             Gaussian::new(&[target, 0.0, 0.0, 0.0]).fit_intercept(false),
             L1::new(0.0),
             &CoordinateDescent::new().tolerance(1e-190).max_iterations(1),
@@ -389,6 +392,7 @@ fn path_workspace_retains_storage_and_rebuilds_screening_at_each_strength() {
     );
     let first = solve_with_workspace(
         &matrix,
+        None,
         datafit,
         PathPoint {
             penalty: &L1::new(1.0),
@@ -404,6 +408,7 @@ fn path_workspace_retains_storage_and_rebuilds_screening_at_each_strength() {
     assert!(!work.working.selected[1]);
     let repeated = solve_with_workspace(
         &matrix,
+        None,
         datafit,
         PathPoint {
             penalty: &L1::new(1.0),
@@ -417,6 +422,7 @@ fn path_workspace_retains_storage_and_rebuilds_screening_at_each_strength() {
     assert_eq!(repeated.iterations, 0);
     let weaker = solve_with_workspace(
         &matrix,
+        None,
         datafit,
         PathPoint {
             penalty: &L1::new(0.01),
@@ -446,6 +452,7 @@ fn path_workspace_retains_storage_and_rebuilds_screening_at_each_strength() {
     );
     let zero = solve_with_workspace(
         &matrix,
+        None,
         datafit,
         PathPoint {
             penalty: &L1::new(0.0),
@@ -473,6 +480,7 @@ fn path_iteration_limits_keep_optimization_parameters() {
     let mut work = Workspace::new(&matrix, datafit, &options).unwrap();
     let first = solve_with_workspace(
         &matrix,
+        None,
         datafit,
         PathPoint {
             penalty: &L1::new(0.1),
@@ -485,6 +493,7 @@ fn path_iteration_limits_keep_optimization_parameters() {
     .unwrap();
     let second = solve_with_workspace(
         &matrix,
+        None,
         datafit,
         PathPoint {
             penalty: &L1::new(0.1),
@@ -525,6 +534,7 @@ fn full_checks_run_when_coordinates_stop_moving() {
                 .terminate_on(criterion);
             let fit = solve(
                 &matrix,
+                None,
                 Gaussian::new(&[-2.0, 2.0]).fit_intercept(false),
                 L1::new(0.5),
                 &options,
@@ -550,6 +560,7 @@ fn full_checks_include_iteration_limits_between_ten_sweep_boundaries() {
     for limit in [1, 7, 10, 11, 23] {
         let fit = solve(
             &matrix,
+            None,
             Gaussian::new(&[-1.0, 1.0]).fit_intercept(false),
             L1::new(0.0),
             &CoordinateDescent::new()
@@ -604,6 +615,7 @@ fn automatic_initial_set_includes_the_initial_kkt_violators() {
     ] {
         let fit = solve(
             &matrix,
+            None,
             Gaussian::new(&y).fit_intercept(false),
             L1::new(0.01),
             &CoordinateDescent::new()
@@ -638,6 +650,7 @@ fn restricted_kkt_progress_admits_an_excluded_feature_before_the_sweep_limit() {
     let y = [1.0, 1.9 / orthogonal, 0.5];
     let fit = solve(
         &matrix,
+        None,
         Gaussian::new(&y).fit_intercept(false),
         L1::new(0.01),
         &CoordinateDescent::new()
@@ -666,6 +679,7 @@ fn restricted_progress_expands_the_working_set_until_all_violations_are_resolved
     let matrix = LazyMatrix::from_column_parts(&raw, None, None);
     let fit = solve(
         &matrix,
+        None,
         Gaussian::new(&[1.0; 24]).fit_intercept(false),
         L1::new(0.01),
         &CoordinateDescent::new()

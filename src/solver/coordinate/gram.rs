@@ -5,7 +5,7 @@ use std::sync::OnceLock;
 use lazymatrix::{LazyMatrix, RawColumns};
 
 use super::ColumnSummary;
-use crate::solver::gram::CrossProducts;
+use crate::solver::gram::{CrossProducts, GramKernel};
 
 #[derive(Clone, Default)]
 pub(super) struct PendingGram {
@@ -44,9 +44,10 @@ impl Gram {
         matrix: &LazyMatrix<M>,
         summaries: &[ColumnSummary],
         fit_intercept: bool,
+        kernel: Option<GramKernel<M>>,
     ) -> Option<Self> {
         let products = pending.get_or_build(|| {
-            CrossProducts::new(matrix, fit_intercept, |j| {
+            CrossProducts::new(matrix, fit_intercept, kernel, |j| {
                 let summary = &summaries[j];
                 (summary.sum, summary.norm_squared)
             })

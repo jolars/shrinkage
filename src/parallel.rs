@@ -5,7 +5,8 @@ use std::num::NonZeroUsize;
 use lazymatrix::{
     ColumnNormalization, ColumnNormalizationStats, ColumnStats, DotSlice, ElemDivAssign,
     Execution as MatrixExecution, MatTransposeVecInto, MatVecInto, MatrixErrorType, MatrixShape,
-    QuantileRange, RawColumns, Scalar, ScaledSubSlice, SubScalarAssign, SumEntries, WithExecution,
+    MatrixWrite, QuantileRange, RawColumns, Scalar, ScaledSubSlice, SubScalarAssign, SumEntries,
+    VectorView, WeightedGramKernel, WithExecution,
 };
 use rayon::{ThreadPool, ThreadPoolBuildError, ThreadPoolBuilder};
 
@@ -244,6 +245,39 @@ impl<M: MatTransposeVecInto<X, Y>, X, Y> MatTransposeVecInto<X, Y> for ParallelM
     {
         self.product_matrix()
             .mat_transpose_vec_normalized_into(x, centers, scales, out)
+    }
+}
+
+impl<M: WeightedGramKernel<f64>> WeightedGramKernel<f64> for ParallelMatrix<'_, M> {
+    fn weighted_gram_normalized_into<W, O>(
+        &self,
+        weights: &W,
+        centers: Option<&[f64]>,
+        scales: Option<&[f64]>,
+        out: &mut O,
+    ) -> Result<(), Self::Error>
+    where
+        W: VectorView<f64> + ?Sized,
+        O: MatrixWrite<f64> + ?Sized,
+    {
+        self.product_matrix()
+            .weighted_gram_normalized_into(weights, centers, scales, out)
+    }
+
+    fn weighted_gram_normalized_with_execution<W, O>(
+        &self,
+        weights: &W,
+        centers: Option<&[f64]>,
+        scales: Option<&[f64]>,
+        out: &mut O,
+        execution: &MatrixExecution,
+    ) -> Result<(), Self::Error>
+    where
+        W: VectorView<f64> + ?Sized,
+        O: MatrixWrite<f64> + ?Sized,
+    {
+        self.product_matrix()
+            .weighted_gram_normalized_with_execution(weights, centers, scales, out, execution)
     }
 }
 

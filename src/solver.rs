@@ -1,6 +1,6 @@
 //! Solver capabilities, configuration, and stopping rules.
 
-mod gram;
+pub(crate) mod gram;
 mod observer;
 mod point;
 mod strong;

@@ -594,7 +594,11 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
         V: ProximalVector,
     {
         self.gram_attempted = true;
-        if let Some(mut gram) = CompactGaussian::new(design.matrix(), datafit.fits_intercept()) {
+        if let Some(mut gram) = CompactGaussian::new(
+            design.matrix(),
+            datafit.fits_intercept(),
+            design.gram_kernel(),
+        ) {
             let intercept_gradient = match self.full_intercept_gradient {
                 Some(gradient) => gradient,
                 None => self.prepare_selected(design, datafit, iteration, Selection::Full)?,

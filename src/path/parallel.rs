@@ -3,15 +3,17 @@ use std::ops::Range;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
-use lazymatrix::{ColumnStats, LazyMatrix, RawColumns};
+use lazymatrix::{ColumnStats, RawColumns};
 use rayon::ScopeFifo;
 
 use super::coordinate::{null_gradient, validate_explicit, validate_penalties};
 use super::{PathPoint, PathProgress};
 use crate::error::invalid;
+use crate::problem::Prepared;
 use crate::solver::coordinate::{
     Solution, WarmStart, Workspace, solve_anchor, solve_with_workspace,
 };
+use crate::solver::gram::GramKernel;
 use crate::{
     CoordinateDescent, FitError, Gaussian, L1, LassoFit, PathFit, PathOptions, PathPenalty,
     PathSolver, PenalizedProblem, PenaltyMaximum, Problem, RegularizationPathSolver, Solver,
@@ -207,7 +209,7 @@ where
         validate_explicit(solver, self, &penalties)?;
         let prepared = self.prepare(self.datafit().fits_intercept())?;
         let pool = IntervalPool::new(
-            &prepared.matrix,
+            &prepared,
             *self.datafit(),
             &penalties,
             *solver,
@@ -280,7 +282,7 @@ where
         let null = super::null_deviance(self.datafit(), prepared.matrix.nrows())?;
         let progress = PathProgress::new(options, null, sequence.penalties.len())?;
         let pool = IntervalPool::new(
-            &prepared.matrix,
+            &prepared,
             datafit,
             &sequence.penalties,
             *solver,
@@ -430,7 +432,8 @@ impl Schedule {
 }
 
 struct IntervalPool<'a, M> {
-    matrix: &'a LazyMatrix<M>,
+    prepared: &'a Prepared<M>,
+    gram_kernel: Option<GramKernel<M>>,
     datafit: Gaussian<'a>,
     penalties: &'a [L1],
     solver: CoordinateDescent,
@@ -442,7 +445,7 @@ struct IntervalPool<'a, M> {
 
 impl<'a, M: RawColumns<f64> + Sync> IntervalPool<'a, M> {
     fn new(
-        matrix: &'a LazyMatrix<M>,
+        prepared: &'a Prepared<M>,
         datafit: Gaussian<'a>,
         penalties: &'a [L1],
         solver: CoordinateDescent,
@@ -450,7 +453,7 @@ impl<'a, M: RawColumns<f64> + Sync> IntervalPool<'a, M> {
         spare: &'a SpareWorkers,
         progress: Option<PathProgress>,
     ) -> Result<Self, crate::error::NumericalFailure> {
-        let template = Workspace::new(matrix, datafit, &solver)?;
+        let template = Workspace::new(&prepared.matrix, datafit, &solver)?;
         let count = penalties.len();
         let schedule = Schedule {
             ready: VecDeque::new(),
@@ -468,7 +471,10 @@ impl<'a, M: RawColumns<f64> + Sync> IntervalPool<'a, M> {
             error: None,
         };
         Ok(Self {
-            matrix,
+            prepared,
+            // Interval workers can wait on the shared Gram cache. Its builder
+            // must finish without waiting for work from the same Rayon pool.
+            gram_kernel: prepared.gram_kernel.map(GramKernel::serial),
             datafit,
             penalties,
             solver,
@@ -549,7 +555,8 @@ impl<'a, M: RawColumns<f64> + Sync> IntervalPool<'a, M> {
             on_path: true,
         };
         producer.previous = match solve_anchor(
-            self.matrix,
+            &self.prepared.matrix,
+            self.gram_kernel,
             self.datafit,
             point,
             &solver,
@@ -612,12 +619,18 @@ impl<'a, M: RawColumns<f64> + Sync> IntervalPool<'a, M> {
                 previous: previous.as_ref(),
                 on_path: true,
             };
-            let result =
-                solve_with_workspace(self.matrix, self.datafit, point, &self.solver, &mut work)
-                    .and_then(|solution| {
-                        let deviance = track_deviance.then(|| work.deviance()).transpose()?;
-                        Ok((solution, deviance))
-                    });
+            let result = solve_with_workspace(
+                &self.prepared.matrix,
+                self.gram_kernel,
+                self.datafit,
+                point,
+                &self.solver,
+                &mut work,
+            )
+            .and_then(|solution| {
+                let deviance = track_deviance.then(|| work.deviance()).transpose()?;
+                Ok((solution, deviance))
+            });
             previous = result.as_ref().ok().and_then(|(solution, _)| {
                 (solution.termination == Termination::Converged).then_some(*penalty)
             });

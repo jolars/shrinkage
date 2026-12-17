@@ -1,3 +1,4 @@
+use super::gram::GramKernel;
 use super::observer::{NoObserver, notify};
 use super::point::{self, Check, CheckContext, Kernel, Limits};
 use super::strong::StrongSet;
@@ -609,15 +610,25 @@ impl Workspace {
 
 pub(crate) fn solve<M: RawColumns<f64>>(
     matrix: &LazyMatrix<M>,
+    gram_kernel: Option<GramKernel<M>>,
     datafit: Gaussian<'_>,
     penalty: L1,
     options: &CoordinateDescent,
 ) -> Result<Solution, NumericalFailure> {
-    solve_observed(matrix, datafit, penalty, options, None, &mut NoObserver)
+    solve_observed(
+        matrix,
+        gram_kernel,
+        datafit,
+        penalty,
+        options,
+        None,
+        &mut NoObserver,
+    )
 }
 
 pub(crate) fn solve_observed<M: RawColumns<f64>, T: SolverObserver + ?Sized>(
     matrix: &LazyMatrix<M>,
+    gram_kernel: Option<GramKernel<M>>,
     datafit: Gaussian<'_>,
     penalty: L1,
     options: &CoordinateDescent,
@@ -640,6 +651,7 @@ pub(crate) fn solve_observed<M: RawColumns<f64>, T: SolverObserver + ?Sized>(
     }
     solve_with_workspace_observed(
         matrix,
+        gram_kernel,
         datafit,
         PathPoint::single(&penalty),
         options,
@@ -650,24 +662,41 @@ pub(crate) fn solve_observed<M: RawColumns<f64>, T: SolverObserver + ?Sized>(
 
 pub(crate) fn solve_with_workspace<M: RawColumns<f64>>(
     matrix: &LazyMatrix<M>,
+    gram_kernel: Option<GramKernel<M>>,
     datafit: Gaussian<'_>,
     path_point: PathPoint<'_, L1>,
     options: &CoordinateDescent,
     work: &mut Workspace,
 ) -> Result<Solution, NumericalFailure> {
-    solve_with_workspace_observed(matrix, datafit, path_point, options, work, &mut NoObserver)
+    solve_with_workspace_observed(
+        matrix,
+        gram_kernel,
+        datafit,
+        path_point,
+        options,
+        work,
+        &mut NoObserver,
+    )
 }
 
 pub(crate) fn solve_with_workspace_observed<M: RawColumns<f64>, T: SolverObserver + ?Sized>(
     matrix: &LazyMatrix<M>,
+    gram_kernel: Option<GramKernel<M>>,
     datafit: Gaussian<'_>,
     path_point: PathPoint<'_, L1>,
     options: &CoordinateDescent,
     work: &mut Workspace,
     observer: &mut T,
 ) -> Result<Solution, NumericalFailure> {
-    let (outcome, criterion, threshold) =
-        run_point(matrix, datafit, path_point, options, work, observer)?;
+    let (outcome, criterion, threshold) = run_point(
+        matrix,
+        gram_kernel,
+        datafit,
+        path_point,
+        options,
+        work,
+        observer,
+    )?;
     let check = outcome.check.diagnostics;
     Ok(Solution {
         coefficients: work.coefficients.clone(),
@@ -690,17 +719,27 @@ pub(crate) fn solve_with_workspace_observed<M: RawColumns<f64>, T: SolverObserve
 #[cfg(feature = "parallel")]
 pub(crate) fn solve_anchor<M: RawColumns<f64>>(
     matrix: &LazyMatrix<M>,
+    gram_kernel: Option<GramKernel<M>>,
     datafit: Gaussian<'_>,
     path_point: PathPoint<'_, L1>,
     options: &CoordinateDescent,
     work: &mut Workspace,
 ) -> Result<Termination, NumericalFailure> {
-    let (outcome, _, _) = run_point(matrix, datafit, path_point, options, work, &mut NoObserver)?;
+    let (outcome, _, _) = run_point(
+        matrix,
+        gram_kernel,
+        datafit,
+        path_point,
+        options,
+        work,
+        &mut NoObserver,
+    )?;
     Ok(outcome.termination)
 }
 
 fn run_point<M: RawColumns<f64>, T: SolverObserver + ?Sized>(
     matrix: &LazyMatrix<M>,
+    gram_kernel: Option<GramKernel<M>>,
     datafit: Gaussian<'_>,
     path_point: PathPoint<'_, L1>,
     options: &CoordinateDescent,
@@ -745,6 +784,7 @@ fn run_point<M: RawColumns<f64>, T: SolverObserver + ?Sized>(
     let outcome = point::solve(
         &mut CoordinateKernel {
             matrix,
+            gram_kernel,
             datafit,
             penalty,
             options,
@@ -773,6 +813,7 @@ fn run_point<M: RawColumns<f64>, T: SolverObserver + ?Sized>(
 
 struct CoordinateKernel<'s, 'a, M, T: ?Sized> {
     matrix: &'s LazyMatrix<M>,
+    gram_kernel: Option<GramKernel<M>>,
     datafit: Gaussian<'a>,
     penalty: L1,
     options: &'s CoordinateDescent,
@@ -901,6 +942,7 @@ impl<M: RawColumns<f64>, T: SolverObserver + ?Sized> Kernel for CoordinateKernel
                 self.matrix,
                 &self.work.summaries,
                 self.datafit.fit_intercept,
+                self.gram_kernel,
             );
             self.work
                 .refresh_gram(self.datafit.fit_intercept, iteration)?;

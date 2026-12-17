@@ -182,7 +182,7 @@ pub(super) fn solve<M: ModelMatrix>(
                     match method {
                         Method::Hybrid(solver) => {
                             fit!(
-                                PenalizedProblem::new(matrix, datafit, base),
+                                PenalizedProblem::new(matrix, datafit, base).with_native_gram(),
                                 solver,
                                 |fit| { PointFit::model(NativeFit::Hybrid(Box::new(fit)), family) }
                             )

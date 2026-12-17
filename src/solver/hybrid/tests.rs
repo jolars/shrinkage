@@ -191,7 +191,7 @@ mod gram_fits {
         let datafit = Gaussian::new(&y).fit_intercept(false);
         let problem = Problem::new(&x, datafit).normalize(crate::Normalization::None);
         let mut design = NativeDesign::<_, Array1<f64>>::new(problem.prepare(false).unwrap());
-        assert!(CompactGaussian::new(design.matrix(), false).is_some());
+        assert!(CompactGaussian::new(design.matrix(), false, None).is_some());
         let penalty = ClusteredLasso::new(0.0, 0.0);
         let mut fit = |gram| {
             let mut work = Workspace::new(8, 4);

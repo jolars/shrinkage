@@ -11,7 +11,9 @@ use std::{num::NonZeroUsize, sync::Arc};
 use faer::Col;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use shrinkage::lazymatrix::{ColumnStats, MatTransposeVecInto, MatVecInto, RawColumns};
+use shrinkage::lazymatrix::{
+    ColumnStats, MatTransposeVecInto, MatVecInto, RawColumns, WeightedGramKernel,
+};
 use shrinkage::{
     Binomial, ChainFusedLasso, ClusteredLasso, Gaussian, GraphFusedLasso, GroupLinf,
     HybridCoordinateDescent, HybridFit, HybridStep, HypergraphTotalVariation, MatrixDesign,
@@ -278,6 +280,7 @@ trait ModelMatrix:
     + ColumnStats<f64, Error = std::convert::Infallible>
     + MatVecInto<Col<f64>>
     + MatTransposeVecInto<Col<f64>>
+    + WeightedGramKernel<f64>
 {
 }
 
@@ -286,6 +289,7 @@ impl<M> ModelMatrix for M where
         + ColumnStats<f64, Error = std::convert::Infallible>
         + MatVecInto<Col<f64>>
         + MatTransposeVecInto<Col<f64>>
+        + WeightedGramKernel<f64>
 {
 }
 
@@ -314,6 +318,7 @@ impl Method {
                 let penalty = $penalty;
                 match self {
                     Self::Hybrid(solver) => PenalizedProblem::new(matrix, datafit, penalty)
+                        .with_native_gram()
                         .normalize(normalization)
                         .fit_with(&solver)
                         .map(|fit| NativeFit::Hybrid(Box::new(fit)))

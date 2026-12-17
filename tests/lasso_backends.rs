@@ -24,6 +24,55 @@ const Y: [f64; 6] = [1.0, 4.0, 2.0, 3.0, 8.0, 5.0];
 
 #[cfg(feature = "faer_v0_24")]
 #[test]
+fn native_gram_matches_coordinate_fits_and_paths() {
+    let rows = 2048;
+    let x = faer::Mat::from_fn(rows, 33, |i, j| {
+        3.0 + ((i as f64 + 0.5) * (j + 1) as f64 * 0.03).sin()
+    });
+    let y: Vec<_> = (0..rows).map(|i| 2.0 * x[(i, 0)] - x[(i, 4)]).collect();
+    let penalties = [L1::new(0.1), L1::new(0.02)];
+    let reference = PenalizedProblem::new(&x, Gaussian::new(&y), penalties[0]);
+    let native = reference.clone().with_native_gram();
+    let solver = CoordinateDescent::new()
+        .precompute_gram(true)
+        .tolerance(1e-10);
+    let check = |actual: &LassoFit, expected: &LassoFit| {
+        assert_eq!(actual.termination(), Termination::Converged);
+        assert!(actual.kkt_violation() <= 1e-10);
+        close(actual.objective(), expected.objective());
+        close(actual.intercept(), expected.intercept());
+        for (&actual, &expected) in actual.coefficients().iter().zip(expected.coefficients()) {
+            close(actual, expected);
+        }
+    };
+    check(
+        &native.fit_with(&solver).unwrap(),
+        &reference.fit_with(&solver).unwrap(),
+    );
+    let expected = reference
+        .fit_path_with(&solver, penalties.to_vec())
+        .unwrap();
+    let actual = native.fit_path_with(&solver, penalties.to_vec()).unwrap();
+    for (actual, expected) in actual.fits().iter().zip(expected.fits()) {
+        check(actual, expected);
+    }
+    #[cfg(feature = "parallel")]
+    {
+        let parallel = shrinkage::ParallelPathOptions::new().anchor_stride(1);
+        let actual = rayon::ThreadPoolBuilder::new()
+            .num_threads(2)
+            .build()
+            .unwrap()
+            .install(|| native.fit_path_parallel_with(&solver, penalties.to_vec(), &parallel))
+            .unwrap();
+        for (actual, expected) in actual.fits().iter().zip(expected.fits()) {
+            check(actual, expected);
+        }
+    }
+}
+
+#[cfg(feature = "faer_v0_24")]
+#[test]
 fn gram_fits_and_paths_match_residual_fits() {
     let (dense, sparse) = faer_matrices();
     let strengths = [0.8, 0.1, 0.05, 0.4, 0.01, 0.0];

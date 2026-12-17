@@ -3,7 +3,7 @@ use std::num::NonZeroUsize;
 use extendr_api::Result;
 use extendr_api::prelude::*;
 use faer::Col;
-use shrinkage_core::lazymatrix::{MatTransposeVecInto, MatVecInto};
+use shrinkage_core::lazymatrix::{MatTransposeVecInto, MatVecInto, WeightedGramKernel};
 use shrinkage_core::parallel::Execution;
 use shrinkage_core::{
     Binomial, CoefficientLayout, CoordinateDescent, CrossValidation, CrossValidationDatafit,
@@ -183,7 +183,11 @@ impl Request {
 
     pub(crate) fn fit<M>(&self, x: &M, y: &[f64], stored_values: usize) -> Result<List>
     where
-        M: RowSubset + MatVecInto<Col<f64>> + MatTransposeVecInto<Col<f64>> + Sync,
+        M: RowSubset
+            + MatVecInto<Col<f64>>
+            + MatTransposeVecInto<Col<f64>>
+            + WeightedGramKernel<f64>
+            + Sync,
         M::Subset: MatVecInto<Col<f64>> + MatTransposeVecInto<Col<f64>> + Sync,
         M::Error: std::fmt::Display + Send,
     {
@@ -199,7 +203,11 @@ impl Request {
 
     fn fit_with_execution<M>(&self, x: &M, y: &[f64], execution: &Execution<'_>) -> Result<List>
     where
-        M: RowSubset + MatVecInto<Col<f64>> + MatTransposeVecInto<Col<f64>> + Sync,
+        M: RowSubset
+            + MatVecInto<Col<f64>>
+            + MatTransposeVecInto<Col<f64>>
+            + WeightedGramKernel<f64>
+            + Sync,
         M::Subset: MatVecInto<Col<f64>> + MatTransposeVecInto<Col<f64>>,
         M::Error: std::fmt::Display + Send,
     {
@@ -326,7 +334,7 @@ impl Request {
         execution: &Execution<'_>,
     ) -> Result<List>
     where
-        M: RowSubset + Sync,
+        M: RowSubset + WeightedGramKernel<f64> + Sync,
         M::Error: std::fmt::Display + Send,
         D: CrossValidationDatafit + Send + Sync,
         P: PathPenalty<AtStrength = P> + PenaltyRecord + Clone + Send,
@@ -387,7 +395,7 @@ impl Request {
         execution: &Execution<'_>,
     ) -> Result<List>
     where
-        M: Sync,
+        M: WeightedGramKernel<f64> + Sync,
         D: Send,
         P: PenaltyRecord + Clone + Send,
         F: FitRecord + Send,
@@ -399,8 +407,9 @@ impl Request {
         <S as PathSolver<Problem<&'m M, D>, P>>::Error: std::fmt::Display + Send,
         <S as RegularizationPathSolver<Problem<&'m M, D>, P>>::Error: std::fmt::Display + Send,
     {
-        let problem =
-            PenalizedProblem::new(x, datafit, points[0].clone()).normalize(self.normalization);
+        let problem = PenalizedProblem::new(x, datafit, points[0].clone())
+            .with_native_gram()
+            .normalize(self.normalization);
         // Only the Rust solver runs in the pool. R objects are built on the caller.
         match self.operation {
             Operation::Single => {

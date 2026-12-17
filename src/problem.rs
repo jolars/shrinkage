@@ -11,6 +11,7 @@ pub use runtime::{
 };
 
 use crate::error::{finite, invalid};
+use crate::solver::gram::GramKernel;
 use crate::solver::{ObservedSolver, Solver, SolverObserver, coordinate};
 use crate::{
     LassoError, LassoFit, Normalization, PathFit, PathPenalty, PathRequest, PenaltyMaximum,
@@ -63,6 +64,7 @@ pub struct Problem<X, D> {
     normalization: Normalization,
     supplied_centers: Option<Vec<f64>>,
     supplied_scales: Option<Vec<f64>>,
+    gram_kernel: Option<GramKernel<X>>,
 }
 
 impl<X, D> Problem<X, D> {
@@ -74,6 +76,7 @@ impl<X, D> Problem<X, D> {
             normalization: Normalization::Auto,
             supplied_centers: None,
             supplied_scales: None,
+            gram_kernel: None,
         }
     }
 
@@ -105,6 +108,19 @@ impl<X, D> Problem<X, D> {
     /// Select lazy training-column normalization.
     pub fn normalize(mut self, normalization: Normalization) -> Self {
         self.normalization = normalization;
+        self
+    }
+
+    /// Use the backend's weighted Gram kernel when precomputing a large dense Gram matrix.
+    ///
+    /// The solver still decides whether to precompute the Gram matrix. Designs can
+    /// use this method when they implement LazyMatrix's normalized Gram capability.
+    #[must_use]
+    pub fn with_native_gram(mut self) -> Self
+    where
+        X: lazymatrix::WeightedGramKernel<f64>,
+    {
+        self.gram_kernel = Some(GramKernel::native());
         self
     }
 
@@ -264,7 +280,13 @@ where
         let datafit = *problem.datafit();
         datafit.validate(problem.design.nrows())?;
         let prepared = problem.prepare(datafit.fit_intercept)?;
-        let solution = coordinate::solve(&prepared.matrix, datafit, *penalty, self)?;
+        let solution = coordinate::solve(
+            &prepared.matrix,
+            prepared.gram_kernel,
+            datafit,
+            *penalty,
+            self,
+        )?;
         LassoFit::from_solution(solution, prepared.into_preprocessing())
     }
 }
@@ -290,6 +312,7 @@ where
         }
         let solution = coordinate::solve_observed(
             &prepared.matrix,
+            prepared.gram_kernel,
             datafit,
             *penalty,
             self,
@@ -300,14 +323,14 @@ where
     }
 }
 
-impl<M, D> Problem<&M, D>
+impl<'a, M, D> Problem<&'a M, D>
 where
     M: RawColumns<f64> + ColumnStats<f64> + ?Sized,
 {
     pub(crate) fn prepare(
         &self,
         fit_intercept: bool,
-    ) -> Result<Prepared<&M>, LassoError<M::Error>> {
+    ) -> Result<Prepared<&'a M>, LassoError<M::Error>> {
         let x = self.design;
         if x.nrows() == 0 {
             return Err(invalid("training data must have at least one observation"));
@@ -317,21 +340,23 @@ where
     }
 }
 
-impl<M, D> Problem<&M, D>
+impl<'a, M, D> Problem<&'a M, D>
 where
     M: lazymatrix::MatrixShape + ColumnStats<f64> + ?Sized,
 {
     pub(crate) fn prepare_normalization(
         &self,
         fit_intercept: bool,
-    ) -> Result<Prepared<&M>, LassoError<M::Error>> {
-        prepare_normalization(
+    ) -> Result<Prepared<&'a M>, LassoError<M::Error>> {
+        let mut prepared = prepare_normalization(
             self.design,
             self.normalization,
             self.centers(),
             self.scales(),
             fit_intercept,
-        )
+        )?;
+        prepared.gram_kernel = self.gram_kernel;
+        Ok(prepared)
     }
 }
 
@@ -396,6 +421,7 @@ where
     }
     Ok(Prepared {
         matrix: params.apply(x),
+        gram_kernel: None,
         spec,
         supplied_centers: supplied_centers.is_some(),
         supplied_scales: supplied_scales.is_some(),
@@ -404,6 +430,7 @@ where
 
 pub(crate) struct Prepared<M> {
     pub matrix: LazyMatrix<M>,
+    pub(crate) gram_kernel: Option<GramKernel<M>>,
     spec: lazymatrix::ColumnNormalization,
     supplied_centers: bool,
     supplied_scales: bool,
@@ -418,6 +445,7 @@ impl<M: lazymatrix::MatrixShape> Prepared<M> {
         let (matrix, params) = self.matrix.into_parts();
         Prepared {
             matrix: LazyMatrix::from_parts(transform(matrix), params),
+            gram_kernel: None,
             spec: self.spec,
             supplied_centers: self.supplied_centers,
             supplied_scales: self.supplied_scales,

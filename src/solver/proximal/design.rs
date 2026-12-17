@@ -113,6 +113,10 @@ impl<M: MatrixShape, V: ProximalVector> NativeDesign<M, V> {
         &self.prepared.matrix
     }
 
+    pub(crate) fn gram_kernel(&self) -> Option<crate::solver::gram::GramKernel<M>> {
+        self.prepared.gram_kernel
+    }
+
     pub(crate) fn new(prepared: Prepared<M>) -> Self {
         let n = prepared.matrix.nrows();
         let p = prepared.matrix.ncols();
