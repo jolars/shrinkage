@@ -111,8 +111,8 @@ penalty_slope <- function(weights) {
 #'   mixing ratio or a SLOPE rank profile.
 #' @param nlambda Requested number of points.
 #' @param lambda_min_ratio Fraction of the starting strength at the last point.
-#'   The default is 0.01 when there are fewer observations than features, and
-#'   0.0001 otherwise. In CV, the smallest training fold determines the default.
+#'   The default is 0.0001 when observations outnumber features, and 0.01
+#'   otherwise. In CV, the smallest training fold determines the default.
 #' @param lambda_start Optional starting strength. By default it is computed
 #'   from the data and penalty.
 #' @param early_stopping Whether an automatic path can stop based on deviance.

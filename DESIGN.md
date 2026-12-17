@@ -1328,7 +1328,7 @@ runtime explicit paths continue to accept arbitrary smooth datafits and complete
 proximal terms. Dispatch stays outside scalar loops.
 
 Automatic sequences use 100 log-spaced points by default. Their endpoint ratio
-is `0.01` when observations are fewer than features, or `0.0001` otherwise.
+is `0.0001` when observations outnumber features, or `0.01` otherwise.
 `PathOptions` overrides length, ratio, or starting strength. A zero start yields
 a sequence of zero values. Thresholds use the optimization-scale gradient at
 zero coefficients with enabled intercepts optimized. Gaussian null intercepts

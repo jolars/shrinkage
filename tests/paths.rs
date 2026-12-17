@@ -402,6 +402,7 @@ fn correlated_paths_reintroduce_features_and_pass_full_kkt_checks() {
 fn dimension_defaults_and_numerical_failures_are_explicit() {
     for (x, ratio) in [
         (Matrix::from_rows(&[&[-1.0], &[1.0]]), 0.0001),
+        (Matrix::from_rows(&[&[-1.0, 0.0], &[1.0, 1.0]]), 0.01),
         (
             Matrix::from_rows(&[&[-1.0, -2.0, -3.0], &[1.0, 2.0, 3.0]]),
             0.01,

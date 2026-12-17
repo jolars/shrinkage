@@ -542,6 +542,13 @@ fn automatic_paths_keep_zero_anchors_single_points_and_common_default_ratios() {
         assert_eq!(fold.path().lambdas(), Some([0.0; 6].as_slice()));
     }
     assert_eq!(result.minimum_index(), 0);
+    let square_training_fold = model
+        .cross_validate_regularization_path(&Matrix::empty(7, 3), &y, &options, &cv)
+        .unwrap();
+    assert_eq!(
+        square_training_fold.relative_strengths().unwrap().last(),
+        Some(&0.01)
+    );
     let single = model
         .cross_validate_regularization_path(&x, &y, &PathOptions::new().nlambda(1), &cv)
         .unwrap();

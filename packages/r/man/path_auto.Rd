@@ -23,8 +23,8 @@ mixing ratio or a SLOPE rank profile.}
 \item{nlambda}{Requested number of points.}
 
 \item{lambda_min_ratio}{Fraction of the starting strength at the last point.
-The default is 0.01 when there are fewer observations than features, and
-0.0001 otherwise. In CV, the smallest training fold determines the default.}
+The default is 0.0001 when observations outnumber features, and 0.01
+otherwise. In CV, the smallest training fold determines the default.}
 
 \item{lambda_start}{Optional starting strength. By default it is computed
 from the data and penalty.}

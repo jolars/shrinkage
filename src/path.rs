@@ -38,8 +38,8 @@ impl PenaltyMaximum {
 
 /// Options for a decreasing, log-spaced automatic regularization sequence.
 ///
-/// Defaults to 100 points and an endpoint ratio of `0.01` when observations
-/// are fewer than features, or `0.0001` otherwise. Automatic paths stop early
+/// Defaults to 100 points and an endpoint ratio of `0.0001` when observations
+/// outnumber features, or `0.01` otherwise. Automatic paths stop early
 /// on deviance by default, after at least five points. Disable early stopping
 /// to fit the entire sequence. Losses without deviance support fit every point.
 /// Options are checked when fitting. A zero start generates zero strengths.
@@ -169,9 +169,7 @@ impl PathOptions {
                 "penalty path anchor must be finite and nonnegative",
             ));
         }
-        let ratio = self
-            .lambda_min_ratio
-            .unwrap_or(if nobs < nfeatures { 0.01 } else { 0.0001 });
+        let ratio = self.endpoint_ratio(nobs, nfeatures);
         let mut lambdas = Vec::with_capacity(self.nlambda);
         for point in 0..self.nlambda {
             let value = if point == 0 || start == 0.0 {
@@ -196,10 +194,13 @@ impl PathOptions {
         })
     }
 
+    fn endpoint_ratio(&self, nobs: usize, nfeatures: usize) -> f64 {
+        self.lambda_min_ratio
+            .unwrap_or(if nobs > nfeatures { 0.0001 } else { 0.01 })
+    }
+
     pub(crate) fn cross_validation(self, nobs: usize, nfeatures: usize) -> (Self, Vec<f64>) {
-        let ratio = self
-            .lambda_min_ratio
-            .unwrap_or(if nobs < nfeatures { 0.01 } else { 0.0001 });
+        let ratio = self.endpoint_ratio(nobs, nfeatures);
         let options = self.lambda_min_ratio(ratio).early_stopping(false);
         let fractions = (0..self.nlambda)
             .map(|point| {

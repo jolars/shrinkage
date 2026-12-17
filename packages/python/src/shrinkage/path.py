@@ -37,8 +37,8 @@ class PathOptions:
     """Generate a decreasing log-spaced sequence on the optimization scale.
 
     ``nlambda`` and ``min_points`` must be positive. The endpoint ratio is in
-    ``(0, 1]`` and defaults to ``0.01`` when samples are fewer than features,
-    or ``0.0001`` otherwise. ``lambda_start`` overrides the anchor without
+    ``(0, 1]`` and defaults to ``0.0001`` when samples outnumber features,
+    or ``0.01`` otherwise. ``lambda_start`` overrides the anchor without
     changing the reported true zero threshold. A zero anchor gives all zeros.
 
     Early stopping requires converged points and at least ``min_points`` fits.
