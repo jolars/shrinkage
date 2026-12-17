@@ -1341,7 +1341,15 @@ where
     })
 }
 
-struct QuadraticKernel<'s, 'a, M, V, W, P: ReducedCoordinatePenalty, T: ?Sized> {
+struct QuadraticKernel<
+    's,
+    'a,
+    M: lazymatrix::MatrixErrorType,
+    V,
+    W,
+    P: ReducedCoordinatePenalty,
+    T: ?Sized,
+> {
     design: &'s mut NativeDesign<M, V>,
     datafit: Model<'a>,
     penalty: &'s P,
@@ -1360,7 +1368,9 @@ struct QuadraticKernel<'s, 'a, M, V, W, P: ReducedCoordinatePenalty, T: ?Sized> 
     screening_interval: usize,
 }
 
-impl<M, V, W, P: ReducedCoordinatePenalty, T: ?Sized> QuadraticKernel<'_, '_, M, V, W, P, T> {
+impl<M: lazymatrix::MatrixErrorType, V, W, P: ReducedCoordinatePenalty, T: ?Sized>
+    QuadraticKernel<'_, '_, M, V, W, P, T>
+{
     fn screening_due(&self, iteration: usize) -> bool {
         self.options.screening && self.screening_possible && iteration >= self.next_screening
     }

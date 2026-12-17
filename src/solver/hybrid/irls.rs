@@ -285,7 +285,15 @@ where
     Ok(solution)
 }
 
-struct LogisticKernel<'s, 'a, M, V, W, P: ReducedCoordinatePenalty, T: ?Sized> {
+struct LogisticKernel<
+    's,
+    'a,
+    M: lazymatrix::MatrixErrorType,
+    V,
+    W,
+    P: ReducedCoordinatePenalty,
+    T: ?Sized,
+> {
     design: &'s mut NativeDesign<M, V>,
     datafit: Binomial<'a>,
     penalty: &'s P,

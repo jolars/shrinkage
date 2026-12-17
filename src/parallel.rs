@@ -136,11 +136,13 @@ pub struct ParallelMatrix<'a, M> {
 }
 
 impl<M> ParallelMatrix<'_, M> {
-    fn product_matrix(&self) -> WithExecution<&M> {
-        let execution = if self
-            .product_pool
+    fn parallel_products(&self) -> bool {
+        self.product_pool
             .is_some_and(|pool| pool.current_thread_index().is_some())
-        {
+    }
+
+    fn product_matrix(&self) -> WithExecution<&M> {
+        let execution = if self.parallel_products() {
             MatrixExecution::default()
         } else {
             MatrixExecution::serial()
@@ -170,6 +172,17 @@ impl<M: RawColumns<f64>> RawColumns<f64> for ParallelMatrix<'_, M> {
 
     fn raw_column(&self, j: usize) -> Self::Column<'_> {
         self.matrix.raw_column(j)
+    }
+
+    fn shared_columns<'a>(&'a self) -> Option<impl RawColumns<f64> + Sync + 'a>
+    where
+        f64: Send + Sync + 'a,
+    {
+        if self.parallel_products() {
+            self.matrix.as_inner().shared_columns()
+        } else {
+            None
+        }
     }
 }
 
@@ -320,6 +333,39 @@ impl<M: WeightedGramKernel<f64>> WeightedGramKernel<f64> for ParallelMatrix<'_, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "faer_v0_24")]
+    #[test]
+    fn shared_columns_follow_the_matrix_product_policy() {
+        let x = faer::Mat::<f64>::zeros(2048, 128);
+        for (points, folds, parallel) in [
+            (0, None, true),
+            (8, None, true),
+            (64, None, false),
+            (0, Some(2), false),
+        ] {
+            Execution::with_path_pool(
+                NonZeroUsize::new(2),
+                x.nrows() * x.ncols(),
+                x.ncols(),
+                folds,
+                points,
+                |execution| {
+                    let matrix = execution.matrix(&x);
+                    assert!(matrix.shared_columns().is_none());
+                    execution.install(|| {
+                        assert_eq!(matrix.shared_columns().is_some(), parallel);
+                        let serial =
+                            execution.matrix(WithExecution::new(&x, MatrixExecution::serial()));
+                        assert!(serial.shared_columns().is_none());
+                        let subset = matrix.select_rows(&[0, 1]).unwrap();
+                        assert!(subset.shared_columns().is_none());
+                    });
+                },
+            )
+            .unwrap();
+        }
+    }
 
     #[test]
     fn long_paths_budget_workers_independently_of_matrix_kernels() {

@@ -1,7 +1,8 @@
 //! Coarse design operations for the shared proximal iteration.
 
 use lazymatrix::{
-    LazyColumn, LazyMatrix, MatTransposeVecInto, MatVecInto, MatrixShape, RawColumn, RawColumns,
+    LazyColumn, LazyMatrix, MatTransposeVecInto, MatVecInto, MatrixErrorType, MatrixShape,
+    RawColumn, RawColumns,
 };
 
 use crate::error::{finite, invalid};
@@ -88,7 +89,7 @@ pub trait SelectedColumns {
     ) -> Result<(), FitError<Self::Error>>;
 }
 
-pub(crate) struct NativeDesign<M, V> {
+pub(crate) struct NativeDesign<M: MatrixErrorType, V> {
     prepared: Prepared<M>,
     parameters: V,
     predictor: V,
@@ -98,17 +99,23 @@ pub(crate) struct NativeDesign<M, V> {
 }
 
 type SelectedProduct<M> = fn(&LazyMatrix<M>, &[f64], &[usize], &mut [f64]) -> Result<(), FitError>;
+type SelectedTranspose<M> = fn(
+    &LazyMatrix<M>,
+    &[f64],
+    &[usize],
+    &mut [f64],
+) -> Result<(), FitError<<M as MatrixErrorType>::Error>>;
 type ColumnBounds<M> = fn(&LazyMatrix<M>, &mut [f64], &mut [f64]) -> Result<(), FitError>;
 
-struct ColumnOperations<M> {
+struct ColumnOperations<M: MatrixErrorType> {
     norms: fn(&LazyMatrix<M>, &mut [f64]) -> Result<(), FitError>,
     error_scales: fn(&LazyMatrix<M>, &mut [f64]) -> Result<(), FitError>,
     bounds: ColumnBounds<M>,
     forward: SelectedProduct<M>,
-    transpose: SelectedProduct<M>,
+    transpose: SelectedTranspose<M>,
 }
 
-impl<M: MatrixShape, V: ProximalVector> NativeDesign<M, V> {
+impl<M: MatrixShape + MatrixErrorType, V: ProximalVector> NativeDesign<M, V> {
     pub(crate) fn matrix(&self) -> &lazymatrix::LazyMatrix<M> {
         &self.prepared.matrix
     }
@@ -135,7 +142,7 @@ impl<M: MatrixShape, V: ProximalVector> NativeDesign<M, V> {
     }
 }
 
-impl<M: RawColumns<f64>, V: ProximalVector> NativeDesign<M, V> {
+impl<M: RawColumns<f64> + MatrixErrorType, V: ProximalVector> NativeDesign<M, V> {
     pub(crate) fn new_screenable(prepared: Prepared<M>) -> Self {
         let mut design = Self::new(prepared);
         design.columns = Some(ColumnOperations {
@@ -298,7 +305,6 @@ where
             .as_ref()
             .ok_or_else(|| invalid("screening requires normalized column access"))?;
         (columns.transpose)(&self.prepared.matrix, input, active, output)
-            .map_err(|error| FitError::from_component(error, 0))
     }
 }
 
@@ -441,18 +447,47 @@ fn forward_active<M: RawColumns<f64>>(
     Ok(())
 }
 
-fn transpose_active<M: RawColumns<f64>>(
+fn transpose_active<M: RawColumns<f64> + MatrixErrorType>(
     matrix: &LazyMatrix<M>,
     input: &[f64],
     active: &[usize],
     output: &mut [f64],
-) -> Result<(), FitError> {
+) -> Result<(), FitError<M::Error>> {
     if input.len() != matrix.nrows() || output.len() != matrix.ncols() {
         return Err(invalid(
             "transposed product dimensions must match the prepared design",
         ));
     }
-    validate_active(active, matrix.ncols())?;
+    validate_active(active, matrix.ncols()).map_err(|error| FitError::from_component(error, 0))?;
+    // LazyMatrix scales each selected entry during the dot product. The
+    // per-column reduction below is cheaper until the selection is large
+    // enough to amortize that extra work and the worker dispatch.
+    #[cfg(feature = "parallel")]
+    if active.len() > 1
+        && input.len().saturating_mul(active.len()) >= 4 * 1024 * 1024
+        && matrix.data().shared_columns().is_some()
+    {
+        matrix
+            .select_columns(active)
+            .mat_transpose_vec_into(input, &mut output[..active.len()])
+            .map_err(|source| FitError::Backend {
+                operation: "computing a selected transposed design product",
+                source,
+            })?;
+        // Scatter the compact result backward so writes cannot clobber it.
+        let mut end = output.len();
+        for (local, &j) in active.iter().enumerate().rev() {
+            output[j] = finite(
+                output[local],
+                "computing a selected transposed design product",
+                0,
+            )?;
+            output[j + 1..end].fill(0.0);
+            end = j;
+        }
+        output[..end].fill(0.0);
+        return Ok(());
+    }
     let sum = input.iter().sum();
     output.fill(0.0);
     for &j in active {
@@ -559,6 +594,35 @@ mod tests {
         let mut full = [0.0; 3];
         design.transpose(&[1.0, 2.0, -1.0, 0.5], &mut full).unwrap();
         assert_eq!(full, [0.25, -8.5, 0.0]);
+    }
+
+    #[cfg(all(feature = "parallel", feature = "faer_v0_24"))]
+    #[test]
+    fn parallel_selected_transpose_preserves_normalization_and_scatter() {
+        use crate::parallel::Execution;
+        use std::num::NonZeroUsize;
+
+        let rows = 32768;
+        let cols = 257;
+        let x = faer::Mat::from_fn(rows, cols, |i, j| ((i * (j + 1)) % 19) as f64);
+        let input: Vec<f64> = (0..rows).map(|i| (i % 7) as f64 - 2.0).collect();
+        let active: Vec<usize> = (1..cols).step_by(2).collect();
+        Execution::with_pool(NonZeroUsize::new(2), rows * cols, cols, None, |execution| {
+            let matrix = LazyMatrix::from_column_parts(
+                execution.matrix(&x),
+                Some(vec![2.0; cols]),
+                Some(vec![4.0; cols]),
+            );
+            let mut expected = vec![f64::NAN; cols];
+            transpose_active(&matrix, &input, &active, &mut expected).unwrap();
+            execution.install(|| {
+                assert!(matrix.data().shared_columns().is_some());
+                let mut actual = vec![f64::NAN; cols];
+                transpose_active(&matrix, &input, &active, &mut actual).unwrap();
+                assert_eq!(actual, expected);
+            });
+        })
+        .unwrap();
     }
 
     #[test]

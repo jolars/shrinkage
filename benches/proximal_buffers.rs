@@ -152,6 +152,68 @@ where
     group.finish();
 }
 
+#[cfg(feature = "parallel")]
+fn selected_transpose<M>(c: &mut Criterion, storage: &str, matrix: &M, n: usize, p: usize)
+where
+    M: RawColumns<f64>
+        + ColumnStats<f64>
+        + MatVecInto<Col<f64>>
+        + MatTransposeVecInto<Col<f64>>
+        + Sync,
+    M::Error: std::error::Error + Send + 'static,
+{
+    use std::{num::NonZeroUsize, time::Instant};
+
+    use shrinkage::parallel::Execution;
+
+    let input: Vec<_> = (0..n).map(|i| (i % 7) as f64 - 3.0).collect();
+    let active: Vec<_> = (1..p).step_by(2).collect();
+    let normalized = LazyMatrix::new(matrix, MatrixNormalization::standardize()).unwrap();
+    let input_sum = input.iter().sum();
+    let mut expected = vec![0.0; p];
+    for &j in &active {
+        expected[j] = normalized.column(j).dot_with_sum(&input, input_sum);
+    }
+
+    let mut group = c.benchmark_group(format!("selected_transpose_{storage}_{n}x{p}"));
+    for threads in [1, 4] {
+        Execution::with_pool(NonZeroUsize::new(threads), n * p, p, None, |execution| {
+            group.bench_function(threads.to_string(), |b| {
+                b.iter_custom(|iterations| {
+                    execution.install(|| {
+                        let design = execution.matrix(matrix);
+                        let native = MatrixDesign::<_, Col<f64>>::new(&design);
+                        let mut prepared = native
+                            .prepare(Normalization::Standardize, None, None, false)
+                            .unwrap();
+                        let selected = prepared.selected_columns().unwrap();
+                        let mut gradient = vec![0.0; p];
+                        selected
+                            .transpose_active(&input, &active, &mut gradient)
+                            .unwrap();
+                        for (&a, &b) in gradient.iter().zip(&expected) {
+                            assert!((a - b).abs() <= 1e-10 * (1.0 + b.abs()));
+                        }
+                        let start = Instant::now();
+                        for _ in 0..iterations {
+                            selected
+                                .transpose_active(
+                                    black_box(&input),
+                                    &active,
+                                    black_box(&mut gradient),
+                                )
+                                .unwrap();
+                        }
+                        start.elapsed()
+                    })
+                })
+            });
+        })
+        .unwrap();
+    }
+    group.finish();
+}
+
 fn benchmark(c: &mut Criterion) {
     for (n, p) in [(1_024, 64), (16_384, 16)] {
         copies::<Vec<f64>>(c, "vec", n, p);
@@ -163,6 +225,13 @@ fn benchmark(c: &mut Criterion) {
         let (dense, sparse, _) = fixture::dataset(n, p);
         products(c, "dense", &dense, n, p);
         products(c, "csc", &sparse, n, p);
+    }
+    #[cfg(feature = "parallel")]
+    for n in [8192, 32768] {
+        let p = 256;
+        let (dense, sparse, _) = fixture::dataset(n, p);
+        selected_transpose(c, "dense", &dense, n, p);
+        selected_transpose(c, "csc", &sparse, n, p);
     }
 }
 

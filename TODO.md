@@ -656,10 +656,10 @@ idle workers to path intervals within folds.
   size, and let CV retain workers beyond the fold count when paths can use
   them. Share idle workers across eligible folds, including when every
   worker started on a fold. Use the full budget for the full-data refit.
-- [ ] Forward LazyMatrix's shared column views through `ParallelMatrix` when a
-  single fit owns the pool. Use them for IRLS weighted column summaries and
-  for transposed products on large proximal working sets. Keep these kernels
-  serial while path intervals or folds occupy the pool.
+- [x] Forward LazyMatrix's shared column views through `ParallelMatrix` under
+  the matrix execution policy. Use them for IRLS weighted column summaries
+  and for transposed products on large proximal working sets. Keep these
+  kernels serial while path intervals or folds occupy the pool.
 - [ ] Parallelize independent full residual correlations and KKT scans when they
   dominate coordinate fits. Preserve sequential residual updates within each
   sweep.

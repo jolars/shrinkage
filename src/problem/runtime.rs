@@ -182,7 +182,7 @@ where
     }
 }
 
-struct ErasedDesign<M, V>(NativeDesign<M, V>);
+struct ErasedDesign<M: lazymatrix::MatrixErrorType, V>(NativeDesign<M, V>);
 
 impl<M, V> ProximalDesign for ErasedDesign<M, V>
 where

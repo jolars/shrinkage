@@ -49,3 +49,24 @@ test_that("long Gaussian lasso paths and CV agree across thread budgets", {
   expect_equal(parallel$fold_scores, serial$fold_scores, tolerance = 1e-6)
   expect_equal(coef(parallel$path), coef(serial$path), tolerance = 1e-6)
 })
+
+test_that("parallel IRLS column summaries preserve a logistic ridge fit", {
+  withr::local_seed(42)
+  x <- matrix(rnorm(2048 * 128), nrow = 2048)
+  y <- rbinom(nrow(x), 1, plogis(x[, 1] + x[, 2]))
+  fit <- function(threads) {
+    shrinkage(
+      x,
+      y,
+      loss_binomial(),
+      penalty_ridge(0.1),
+      solver = "irls",
+      tolerance = 1e-8,
+      n_threads = threads
+    )
+  }
+  serial <- fit(1L)
+  parallel <- fit(2L)
+  expect_equal(coef(parallel), coef(serial), tolerance = 1e-8)
+  expect_equal(parallel$objective, serial$objective, tolerance = 1e-10)
+})
