@@ -15,10 +15,10 @@ concurrency:
 
 jobs:
   build:
+    name: Build documentation site
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: jolars/setup-diplodocus@v1
       - name: Install Rust toolchains
         run: |
           rustup toolchain install
@@ -39,6 +39,8 @@ jobs:
           cache-dependency-path: |
             docs/package-lock.json
             docs/widget/package-lock.json
+      - name: Install documentation dependencies
+        run: npm --prefix docs ci --ignore-scripts
       - name: Install WebAssembly and browser tools
         run: |
           cargo +1.98.0 install --locked wasm-bindgen-cli --version 0.2.127
@@ -81,19 +83,17 @@ jobs:
           rm -rf "$library_dir"
       - name: Check documentation and figures
         run: |
-          uv run --no-sync --project packages/python diplodocus check --config diplodocus.yaml
+          uv run --no-sync --project packages/python ./docs/node_modules/.bin/diplodocus check --config diplodocus.yaml
           uv run --script scripts/penalty_regions.py --check
           uv run --script scripts/optimization_figure.py --check
       - name: Build documentation
         run: |
-          uv run --no-sync --project packages/python diplodocus build --config diplodocus.yaml --output docs/site
+          uv run --no-sync --project packages/python ./docs/node_modules/.bin/diplodocus build --config diplodocus.yaml --output docs/site
           python scripts/prepare_documentation.py
       - name: Check the landing-page explorer
         run: npm --prefix docs/widget run test:browser
         env:
           SHRINKAGE_DOCS_SITE: ${{ github.workspace }}/docs/site
-      - name: Install deployment dependencies
-        run: npm --prefix docs ci --ignore-scripts
       - name: Check Worker package
         run: npm --prefix docs run check
       - uses: actions/upload-artifact@v7

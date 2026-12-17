@@ -388,6 +388,7 @@ tasks:
   docs:prepare:
     internal: true
     cmds:
+      - npm --prefix docs ci --ignore-scripts
       - cp CONTRIBUTING.md docs/pages/contributing.md
       - task: python:install
       - task: r:docs:prepare
@@ -397,7 +398,7 @@ tasks:
     desc: Preview the shared Rust, Python, and R documentation
     deps: [docs:prepare, docs:widget:build]
     cmds:
-      - uv run --locked --group docs --project packages/python diplodocus serve --config diplodocus.yaml --output docs/site
+      - uv run --locked --group docs --project packages/python ./docs/node_modules/.bin/diplodocus serve --config diplodocus.yaml --output docs/site
 
   docs:figures:
     desc: Regenerate the penalty constraint figures
@@ -414,8 +415,8 @@ tasks:
     desc: Validate and build the shared documentation site
     deps: [docs:prepare, docs:widget:build]
     cmds:
-      - uv run --locked --group docs --project packages/python diplodocus check --config diplodocus.yaml
-      - uv run --locked --group docs --project packages/python diplodocus build --config diplodocus.yaml --output docs/site
+      - uv run --locked --group docs --project packages/python ./docs/node_modules/.bin/diplodocus check --config diplodocus.yaml
+      - uv run --locked --group docs --project packages/python ./docs/node_modules/.bin/diplodocus build --config diplodocus.yaml --output docs/site
       - python scripts/prepare_documentation.py
 
   docs:check:
@@ -424,6 +425,5 @@ tasks:
       - task: docs:widget:check
       - task: docs:figures:check
       - task: docs:build
-      - npm --prefix docs ci --ignore-scripts
       - npm --prefix docs run check
       - SHRINKAGE_DOCS_SITE="{{.ROOT_DIR}}/docs/site" npm --prefix docs/widget run test:browser

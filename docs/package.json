@@ -8,8 +8,9 @@
     "deploy": "wrangler deploy"
   },
   "devDependencies": {
-    "wrangler": "4.173.1",
-    "versionary": "1.11.1"
+    "diplodocus": "0.23.0",
+    "versionary": "1.11.1",
+    "wrangler": "4.173.1"
   },
   "overrides": {
     "miniflare": {

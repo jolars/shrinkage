@@ -32,11 +32,6 @@ in
       buildInputs = (old.buildInputs or [ ]) ++ [ pkgs.sqlite ];
       nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [ pkgs.pkg-config ];
     }))
-    (inputs.diplodocus.packages.${pkgs.stdenv.hostPlatform.system}.default.overrideAttrs (old: {
-      patches = (old.patches or [ ]) ++ [
-        ./docs/diplodocus-generated-inputs.patch
-      ];
-    }))
   ]
   ++ lib.optionals pkgs.stdenv.isLinux [
     pkgs.perf
