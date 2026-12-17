@@ -314,6 +314,7 @@ fn path_error<E>(error: FitError) -> FitError<E> {
 pub(crate) struct SpareWorkers {
     capacity: usize,
     available: AtomicUsize,
+    remaining_folds: AtomicUsize,
 }
 
 impl SpareWorkers {
@@ -321,15 +322,24 @@ impl SpareWorkers {
         Self {
             capacity: count,
             available: AtomicUsize::new(count),
+            remaining_folds: AtomicUsize::new(0),
         }
     }
 
     pub(crate) fn for_folds(folds: usize) -> Self {
-        Self::new(rayon::current_num_threads().saturating_sub(folds))
+        let workers = rayon::current_num_threads();
+        Self {
+            capacity: workers.saturating_sub(1),
+            available: AtomicUsize::new(workers.saturating_sub(folds)),
+            remaining_folds: AtomicUsize::new(folds),
+        }
     }
 
     pub(crate) fn fold_finished(&self) {
-        self.available.fetch_add(1, Relaxed);
+        // A queued fold takes the worker before any interval refiners do.
+        if self.remaining_folds.fetch_sub(1, Relaxed) <= self.capacity + 1 {
+            self.available.fetch_add(1, Relaxed);
+        }
     }
 
     fn acquire(&self) -> Option<Permit<'_>> {
@@ -745,10 +755,11 @@ mod tests {
                     let permits: Vec<_> = (0..spare).map(|_| budget.acquire().unwrap()).collect();
                     assert!(budget.acquire().is_none());
                     drop(permits);
-                    if spare > 0 {
+                    for remaining in (1..folds).rev() {
                         budget.fold_finished();
-                        let permits: Vec<_> =
-                            (0..=spare).map(|_| budget.acquire().unwrap()).collect();
+                        let permits: Vec<_> = (0..workers.saturating_sub(remaining))
+                            .map(|_| budget.acquire().unwrap())
+                            .collect();
                         assert!(budget.acquire().is_none());
                         drop(permits);
                     }

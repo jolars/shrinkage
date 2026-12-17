@@ -650,7 +650,7 @@ idle workers to path intervals within folds.
   and CSC inputs. Measure peak memory from concurrent fold copies. Use the
   results to refine the automatic worker budget and limit fold concurrency
   where copying the training designs would use too much memory.
-- [ ] Wire the existing Gaussian lasso interval scheduler into Python and R
+- [x] Wire the existing Gaussian lasso interval scheduler into Python and R
   paths and CV. Enable interval scheduling where it beats sequential warm
   starts at matched accuracy. Size the pool for path work as well as matrix
   size, and let CV retain workers beyond the fold count when paths can use

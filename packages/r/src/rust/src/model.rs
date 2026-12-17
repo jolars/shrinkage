@@ -191,26 +191,6 @@ impl Request {
         M::Subset: MatVecInto<Col<f64>> + MatTransposeVecInto<Col<f64>> + Sync,
         M::Error: std::fmt::Display + Send,
     {
-        Execution::with_pool(
-            Some(self.n_threads),
-            stored_values,
-            x.ncols(),
-            self.cv.as_ref().map(|cv| cv.folds().nfolds()),
-            |execution| self.fit_with_execution(&execution.matrix(x), y, execution),
-        )
-        .map_err(error)?
-    }
-
-    fn fit_with_execution<M>(&self, x: &M, y: &[f64], execution: &Execution<'_>) -> Result<List>
-    where
-        M: RowSubset
-            + MatVecInto<Col<f64>>
-            + MatTransposeVecInto<Col<f64>>
-            + WeightedGramKernel<f64>
-            + Sync,
-        M::Subset: MatVecInto<Col<f64>> + MatTransposeVecInto<Col<f64>>,
-        M::Error: std::fmt::Display + Send,
-    {
         let name = string(&self.penalties[0], "name")?;
         let mixed = self.penalties[1..]
             .iter()
@@ -236,6 +216,50 @@ impl Request {
         } else {
             self.solver.as_str()
         };
+        let path_points = if solver == "coordinate_descent"
+            && self.loss == Loss::Gaussian
+            && name == "l1"
+            && !mixed
+        {
+            match self.operation {
+                Operation::Single => 0,
+                Operation::Explicit => self.penalties.len(),
+                Operation::Automatic(options) => options.requested_points(),
+            }
+        } else {
+            0
+        };
+        Execution::with_path_pool(
+            Some(self.n_threads),
+            stored_values,
+            x.ncols(),
+            self.cv.as_ref().map(|cv| cv.folds().nfolds()),
+            path_points,
+            |execution| {
+                self.fit_with_execution(&execution.matrix(x), y, execution, &name, mixed, solver)
+            },
+        )
+        .map_err(error)?
+    }
+
+    fn fit_with_execution<M>(
+        &self,
+        x: &M,
+        y: &[f64],
+        execution: &Execution<'_>,
+        name: &str,
+        mixed: bool,
+        solver: &str,
+    ) -> Result<List>
+    where
+        M: RowSubset
+            + MatVecInto<Col<f64>>
+            + MatTransposeVecInto<Col<f64>>
+            + WeightedGramKernel<f64>
+            + Sync,
+        M::Subset: MatVecInto<Col<f64>> + MatTransposeVecInto<Col<f64>> + Sync,
+        M::Error: std::fmt::Display + Send,
+    {
         let mismatch = || {
             error(format!(
                 "solver '{solver}' does not support this loss and penalty combination"
@@ -303,11 +327,41 @@ impl Request {
                 self.points(|spec| Proximal::parse(spec, x.ncols()))?
             );
         }
-        match name.as_str() {
+        match name {
             "l1" => {
                 let points = self.points(penalty::l1)?;
                 if solver == "coordinate_descent" && self.loss == Loss::Gaussian {
-                    self.solve(x, gaussian, points, &coordinate(), execution)
+                    let solver = coordinate();
+                    match (execution.path_options(), &self.cv) {
+                        (Some(parallel), Some(cv)) => {
+                            let problem = PenalizedProblem::new(x, gaussian, points[0])
+                                .normalize(self.normalization);
+                            let automatic = match self.operation {
+                                Operation::Automatic(options) => Some(options),
+                                _ => None,
+                            };
+                            let result = execution
+                                .install(move || match automatic {
+                                    Some(options) => problem
+                                        .cross_validate_regularization_path_with_parallel_paths(
+                                            &solver, &options, cv, parallel,
+                                        ),
+                                    None => problem.cross_validate_path_with_parallel_paths(
+                                        &solver, points, cv, parallel,
+                                    ),
+                                })
+                                .map_err(error)?;
+                            Ok(cv_result(&result))
+                        }
+                        (Some(parallel), None) => self.solve_without_cv(
+                            x,
+                            gaussian,
+                            points,
+                            &solver.parallel_paths(parallel),
+                            execution,
+                        ),
+                        (None, _) => self.solve(x, gaussian, points, &solver, execution),
+                    }
                 } else {
                     coordinate_penalty!(points)
                 }

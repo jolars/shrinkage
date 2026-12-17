@@ -30,6 +30,13 @@ impl Request {
             )),
         }
     }
+
+    fn points(&self) -> usize {
+        match self {
+            Self::Explicit(lambdas) => lambdas.len(),
+            Self::Automatic(options) => options.requested_points(),
+        }
+    }
 }
 
 fn point(fit: LassoFit) -> path::PointFit {
@@ -85,7 +92,7 @@ impl PyLasso {
         // All buffer exports have ended, and the closure reads only Rust-owned data.
         let fit = py.detach(|| {
             data.design
-                .with_execution(self.n_threads, None, |execution| {
+                .with_execution(self.n_threads, None, 0, |execution| {
                     with_matrix!(&data.design, |matrix| self
                         .model
                         .fit(&execution.matrix(matrix), &data.response)
@@ -114,27 +121,39 @@ impl PyLasso {
         }
         py.detach(|| {
             data.design
-                .with_execution(self.n_threads, None, |execution| {
-                    with_matrix!(&data.design, |matrix| {
-                        let matrix = &execution.matrix(matrix);
-                        let path = match &request {
-                            Request::Explicit(lambdas) => {
-                                self.model.fit_path(matrix, &data.response, lambdas)
+                .with_execution(self.n_threads, None, request.points(), |execution| {
+                    execution.install(|| {
+                        with_matrix!(&data.design, |matrix| {
+                            let matrix = &execution.matrix(matrix);
+                            let path = match (&request, execution.path_options()) {
+                                (Request::Explicit(lambdas), Some(parallel)) => self
+                                    .model
+                                    .fit_path_parallel(matrix, &data.response, lambdas, parallel),
+                                (Request::Automatic(options), Some(parallel)) => {
+                                    self.model.fit_regularization_path_parallel(
+                                        matrix,
+                                        &data.response,
+                                        options,
+                                        parallel,
+                                    )
+                                }
+                                (Request::Explicit(lambdas), None) => {
+                                    self.model.fit_path(matrix, &data.response, lambdas)
+                                }
+                                (Request::Automatic(options), None) => self
+                                    .model
+                                    .fit_regularization_path(matrix, &data.response, options),
                             }
-                            Request::Automatic(options) => {
-                                self.model
-                                    .fit_regularization_path(matrix, &data.response, options)
-                            }
-                        }
-                        .map_err(DetachedError::from)?;
-                        Ok(path::collect(
-                            path,
-                            Family::Gaussian,
-                            "coordinate_descent",
-                            matrix.ncols(),
-                            point,
-                            penalty,
-                        ))
+                            .map_err(DetachedError::from)?;
+                            Ok(path::collect(
+                                path,
+                                Family::Gaussian,
+                                "coordinate_descent",
+                                matrix.ncols(),
+                                point,
+                                penalty,
+                            ))
+                        })
                     })
                 })
         })
@@ -158,41 +177,64 @@ impl PyLasso {
         let data = Inputs::from_python(x, y, copy)?;
         py.detach(|| {
             let cv = cv.build(&data.response)?;
-            data.design
-                .with_execution(self.n_threads, Some(cv.folds().nfolds()), |execution| {
+            data.design.with_execution(
+                self.n_threads,
+                Some(cv.folds().nfolds()),
+                request.points(),
+                |execution| {
                     execution.install(|| {
                         with_matrix!(&data.design, |matrix| {
                             let matrix = &execution.matrix(matrix);
-                            let result = match (&request, execution.is_parallel()) {
-                                (Request::Explicit(lambdas), true) => {
-                                    self.model.cross_validate_path_parallel(
-                                        matrix,
-                                        &data.response,
-                                        lambdas,
-                                        &cv,
-                                    )
+                            let result =
+                                match (&request, execution.path_options(), execution.is_parallel())
+                                {
+                                    (Request::Explicit(lambdas), Some(parallel), _) => {
+                                        self.model.cross_validate_path_with_parallel_paths(
+                                            matrix,
+                                            &data.response,
+                                            lambdas,
+                                            &cv,
+                                            parallel,
+                                        )
+                                    }
+                                    (Request::Automatic(options), Some(parallel), _) => self
+                                        .model
+                                        .cross_validate_regularization_path_with_parallel_paths(
+                                            matrix,
+                                            &data.response,
+                                            options,
+                                            &cv,
+                                            parallel,
+                                        ),
+                                    (Request::Explicit(lambdas), None, true) => {
+                                        self.model.cross_validate_path_parallel(
+                                            matrix,
+                                            &data.response,
+                                            lambdas,
+                                            &cv,
+                                        )
+                                    }
+                                    (Request::Automatic(options), None, true) => {
+                                        self.model.cross_validate_regularization_path_parallel(
+                                            matrix,
+                                            &data.response,
+                                            options,
+                                            &cv,
+                                        )
+                                    }
+                                    (Request::Explicit(lambdas), None, false) => self
+                                        .model
+                                        .cross_validate_path(matrix, &data.response, lambdas, &cv),
+                                    (Request::Automatic(options), None, false) => {
+                                        self.model.cross_validate_regularization_path(
+                                            matrix,
+                                            &data.response,
+                                            options,
+                                            &cv,
+                                        )
+                                    }
                                 }
-                                (Request::Automatic(options), true) => {
-                                    self.model.cross_validate_regularization_path_parallel(
-                                        matrix,
-                                        &data.response,
-                                        options,
-                                        &cv,
-                                    )
-                                }
-                                (Request::Explicit(lambdas), false) => self
-                                    .model
-                                    .cross_validate_path(matrix, &data.response, lambdas, &cv),
-                                (Request::Automatic(options), false) => {
-                                    self.model.cross_validate_regularization_path(
-                                        matrix,
-                                        &data.response,
-                                        options,
-                                        &cv,
-                                    )
-                                }
-                            }
-                            .map_err(DetachedError::from)?;
+                                .map_err(DetachedError::from)?;
                             Ok(cross_validation::collect(
                                 result,
                                 Family::Gaussian,
@@ -203,7 +245,8 @@ impl PyLasso {
                             ))
                         })
                     })
-                })
+                },
+            )
         })
         .map_err(DetachedError::into_python)
     }

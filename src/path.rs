@@ -75,6 +75,11 @@ impl PathOptions {
         self
     }
 
+    /// Maximum number of points requested for the automatic sequence.
+    pub fn requested_points(&self) -> usize {
+        self.nlambda
+    }
+
     /// Set the finite endpoint ratio in `(0, 1]`.
     pub fn lambda_min_ratio(mut self, ratio: f64) -> Self {
         self.lambda_min_ratio = Some(ratio);

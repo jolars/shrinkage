@@ -69,9 +69,9 @@ devenv shell -- cargo bench --locked --no-default-features \
   --features parallel,faer_v0_24 --bench parallel_paths
 ```
 
-The benchmark fits 100 strengths on a correlated dense design. It compares
-serial and interval paths, then compares serial cross-validation, concurrent
-folds, and folds with interval refinement. It uses four folds and an
+The benchmark fits 64 and 100 strengths on a correlated dense design. It
+compares serial and interval paths, then compares serial cross-validation,
+concurrent folds, and folds with interval refinement. It uses four folds and an
 eight-worker Rayon pool. Timings include preprocessing, fitting, and, for
 cross-validation, scoring and the full-data refit. The harness independently
 checks the objective and KKT violation of the complete paths before timing.

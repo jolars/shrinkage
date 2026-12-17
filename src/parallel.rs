@@ -10,12 +10,13 @@ use lazymatrix::{
 };
 use rayon::{ThreadPool, ThreadPoolBuildError, ThreadPoolBuilder};
 
-use crate::{FitError, RowSubset};
+use crate::{FitError, ParallelPathOptions, RowSubset};
 
 /// Worker pool shared by the phases of one fit.
 pub struct Execution<'a> {
     pool: Option<&'a ThreadPool>,
     parallel_products: bool,
+    path_options: Option<ParallelPathOptions>,
 }
 
 impl Execution<'_> {
@@ -35,6 +36,25 @@ impl Execution<'_> {
         folds: Option<usize>,
         fit: impl FnOnce(&Execution<'_>) -> T,
     ) -> Result<T, ThreadPoolBuildError> {
+        Self::with_path_pool(requested, stored_values, columns, folds, 0, fit)
+    }
+
+    /// Set up a worker pool for a Gaussian lasso path, optionally within CV.
+    ///
+    /// Pass the number of requested path points. A zero count selects the
+    /// ordinary fit or fold budget. Eligible long paths can use workers beyond
+    /// the feature or fold count.
+    ///
+    /// # Errors
+    /// Returns an error if Rayon cannot start the requested workers.
+    pub fn with_path_pool<T>(
+        requested: Option<NonZeroUsize>,
+        stored_values: usize,
+        columns: usize,
+        folds: Option<usize>,
+        points: usize,
+        fit: impl FnOnce(&Execution<'_>) -> T,
+    ) -> Result<T, ThreadPoolBuildError> {
         let threads = requested.map_or_else(
             || {
                 std::thread::available_parallelism()
@@ -48,11 +68,21 @@ impl Execution<'_> {
         } else {
             columns
         });
+        // The interval benchmark confirms a gain below the matrix-only cutoff
+        // for longer paths. Keep sequential warm starts for smaller workloads.
+        let path_options = (points >= 64 && stored_values >= 128 * 1024 && threads > 1)
+            .then(ParallelPathOptions::new);
+        let tasks = if path_options.is_some() {
+            folds.unwrap_or(1).saturating_add(points.div_ceil(8))
+        } else {
+            tasks
+        };
         let threads = threads.min(tasks);
         if threads <= 1 {
             return Ok(fit(&Execution {
                 pool: None,
                 parallel_products: false,
+                path_options: None,
             }));
         }
         ThreadPoolBuilder::new().num_threads(threads).build_scoped(
@@ -60,7 +90,8 @@ impl Execution<'_> {
             |pool| {
                 fit(&Execution {
                     pool: Some(pool),
-                    parallel_products: folds.is_none(),
+                    parallel_products: folds.is_none() && path_options.is_none(),
+                    path_options,
                 })
             },
         )
@@ -69,6 +100,11 @@ impl Execution<'_> {
     /// Whether there are workers available for parallel fitting.
     pub fn is_parallel(&self) -> bool {
         self.pool.is_some()
+    }
+
+    /// Interval options when the path qualifies for parallel scheduling.
+    pub fn path_options(&self) -> Option<&ParallelPathOptions> {
+        self.path_options.as_ref()
     }
 
     /// Run native work inside this fit's Rayon pool or inline for serial work.
@@ -284,6 +320,33 @@ impl<M: WeightedGramKernel<f64>> WeightedGramKernel<f64> for ParallelMatrix<'_, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_paths_budget_workers_independently_of_matrix_kernels() {
+        for (points, entries, folds, workers, intervals) in [
+            (64, 128 * 1024, None, 4, true),
+            (64, 128 * 1024, Some(2), 4, true),
+            (63, 128 * 1024, Some(2), 2, false),
+            (64, 128 * 1024 - 1, None, 1, false),
+        ] {
+            Execution::with_path_pool(
+                NonZeroUsize::new(4),
+                entries,
+                256,
+                folds,
+                points,
+                |execution| {
+                    assert_eq!(
+                        execution.pool.map_or(1, ThreadPool::current_num_threads),
+                        workers
+                    );
+                    assert_eq!(execution.path_options().is_some(), intervals);
+                    assert!(!execution.parallel_products);
+                },
+            )
+            .unwrap();
+        }
+    }
 
     #[test]
     fn matrix_products_use_the_fit_pool_only_for_large_non_cv_designs() {

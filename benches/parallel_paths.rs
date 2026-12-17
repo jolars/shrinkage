@@ -72,9 +72,15 @@ fn check_path(path: &PathFit<LassoFit, L1>, x: &Mat<f64>, y: &[f64]) {
 }
 
 fn benchmark_paths(c: &mut Criterion) {
+    benchmark_case(c, "gaussian_lasso_path", "gaussian_lasso_cv", 100);
+    benchmark_case(c, "lasso_path_cutoff", "lasso_cv_cutoff", 64);
+}
+
+fn benchmark_case(c: &mut Criterion, path_group: &str, cv_group: &str, points: usize) {
     let (x, y) = dataset(512, 256);
     let model = Lasso::new(1.0).tolerance(TOLERANCE);
     let options = PathOptions::new()
+        .nlambda(points)
         .early_stopping(false)
         .lambda_min_ratio(0.01);
     let parallel = ParallelPathOptions::new();
@@ -96,14 +102,14 @@ fn benchmark_paths(c: &mut Criterion) {
     let serial = serial_path();
     let interval = parallel_path();
     for path in [&serial, &interval] {
-        assert_eq!(path.len(), 100);
+        assert_eq!(path.len(), points);
         check_path(path, &x, &y);
     }
     for (serial, interval) in serial.fits().iter().zip(interval.fits()) {
         assert!((serial.objective() - interval.objective()).abs() < 1e-8);
     }
 
-    let mut group = c.benchmark_group("gaussian_lasso_path");
+    let mut group = c.benchmark_group(path_group);
     group.bench_function("serial", |b| b.iter(serial_path));
     group.bench_function("interval_pool", |b| b.iter(parallel_path));
     group.finish();
@@ -146,7 +152,7 @@ fn benchmark_paths(c: &mut Criterion) {
         }
     }
 
-    let mut group = c.benchmark_group("gaussian_lasso_cv");
+    let mut group = c.benchmark_group(cv_group);
     group.bench_function("serial", |b| b.iter(serial_cv));
     group.bench_function("fold_parallel", |b| b.iter(fold_cv));
     group.bench_function("interval_pool", |b| b.iter(interval_cv));

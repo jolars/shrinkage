@@ -11,13 +11,44 @@ from shrinkage import (
     Gaussian,
     HybridCoordinateDescent,
     Lasso,
+    PathOptions,
     PenalizedRegressor,
     Problem,
     ProximalGradient,
+    StoppingCriterion,
 )
 
 
 class ThreadBudgetTests(unittest.TestCase):
+    def test_long_lasso_paths_and_cv_match_serial(self) -> None:
+        rng = np.random.default_rng(42)
+        x = rng.normal(size=(512, 256))
+        y = x[:, 0] - x[:, 4] + rng.normal(0.0, 0.1, size=x.shape[0])
+        options = PathOptions(nlambda=64, lambda_min_ratio=0.1, early_stopping=False)
+        cv = CrossValidation(n_folds=2, seed=17)
+        stopping = StoppingCriterion.kkt_violation(1e-8)
+        serial = Lasso(0.1, n_threads=1, stopping=stopping)
+        threaded = Lasso(0.1, n_threads=4, stopping=stopping)
+        expected = serial.fit_regularization_path(x, y, options)
+        actual = threaded.fit_regularization_path(x, y, options)
+        np.testing.assert_array_equal(actual.lambdas, expected.lambdas)
+        assert actual.lambdas is not None
+        expected_cv = serial.cross_validate_path(x, y, actual.lambdas, cv=cv)
+        actual_cv = threaded.cross_validate_path(x, y, actual.lambdas, cv=cv)
+        np.testing.assert_allclose(
+            actual_cv.fold_scores, expected_cv.fold_scores, rtol=0, atol=1e-7
+        )
+        self.assertEqual(actual_cv.selected_index, expected_cv.selected_index)
+        for path, reference in (
+            (actual, expected),
+            (actual_cv.refit_path, expected_cv.refit_path),
+        ):
+            self.assertEqual(len(path.fits), 64)
+            for fit, expected_fit in zip(path.fits, reference.fits, strict=True):
+                self.assertEqual(fit.termination, "converged")
+                self.assertLessEqual(fit.kkt_violation, 1e-8)
+                self.assertAlmostEqual(fit.objective, expected_fit.objective, places=10)
+
     def test_invalid_thread_budget(self) -> None:
         x = np.arange(8, dtype=np.float64).reshape(4, 2)
         y = np.arange(4, dtype=np.float64)

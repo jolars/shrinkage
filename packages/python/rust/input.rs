@@ -60,6 +60,7 @@ impl Design {
         &self,
         requested: Option<NonZeroUsize>,
         folds: Option<usize>,
+        path_points: usize,
         fit: impl FnOnce(&shrinkage::parallel::Execution<'_>) -> Result<T, crate::common::DetachedError>,
     ) -> Result<T, crate::common::DetachedError> {
         use crate::common::DetachedError;
@@ -82,7 +83,7 @@ impl Design {
             Self::Dense(dense) => (dense.columns.as_slice().len(), dense.shape.1),
             Self::Csc(sparse) => (sparse.val().len(), sparse.ncols()),
         };
-        Execution::with_pool(requested, stored_values, columns, folds, fit)
+        Execution::with_path_pool(requested, stored_values, columns, folds, path_points, fit)
             .map_err(DetachedError::runtime)?
     }
 

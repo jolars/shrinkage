@@ -32,3 +32,20 @@ test_that("threaded proximal paths agree with serial paths", {
   expect_equal(coef(threaded), coef(serial), tolerance = 1e-8)
   expect_identical(threaded$penalties, serial$penalties)
 })
+
+test_that("long Gaussian lasso paths and CV agree across thread budgets", {
+  withr::local_seed(42)
+  x <- matrix(rnorm(512 * 256), nrow = 512)
+  y <- x[, 1] - x[, 5] + rnorm(nrow(x), sd = 0.1)
+  penalty <- path_auto(nlambda = 64L, lambda_min_ratio = 0.1, early_stopping = FALSE)
+  serial <- shrinkage(x, y, penalty = penalty, tolerance = 1e-8, n_threads = 1L)
+  parallel <- shrinkage(x, y, penalty = penalty, tolerance = 1e-8, n_threads = 4L)
+  expect_length(parallel$fits, 64L)
+  expect_equal(coef(parallel), coef(serial), tolerance = 1e-6)
+
+  cv <- cv_options(nfolds = 2L, seed = 17L)
+  serial <- shrinkage(x, y, penalty = penalty, cv = cv, tolerance = 1e-8, n_threads = 1L)
+  parallel <- shrinkage(x, y, penalty = penalty, cv = cv, tolerance = 1e-8, n_threads = 4L)
+  expect_equal(parallel$fold_scores, serial$fold_scores, tolerance = 1e-6)
+  expect_equal(coef(parallel$path), coef(serial$path), tolerance = 1e-6)
+})

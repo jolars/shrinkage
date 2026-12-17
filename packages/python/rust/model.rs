@@ -451,7 +451,7 @@ impl PySolver {
         let fit = py
             .detach(move || {
                 data.design
-                    .with_execution(self.n_threads, None, |execution| {
+                    .with_execution(self.n_threads, None, 0, |execution| {
                         execution.install(|| {
                             with_matrix!(&data.design, |matrix| method.solve(
                                 &execution.matrix(matrix),
@@ -498,7 +498,7 @@ impl PySolver {
         }
         py.detach(move || {
             data.design
-                .with_execution(self.n_threads, None, |execution| {
+                .with_execution(self.n_threads, None, 0, |execution| {
                     execution.install(|| {
                         with_matrix!(&data.design, |matrix| path::solve(
                             method,
@@ -542,7 +542,7 @@ impl PySolver {
         py.detach(move || {
             let cv = cv.build(&data.response)?;
             data.design
-                .with_execution(self.n_threads, Some(cv.folds().nfolds()), |execution| {
+                .with_execution(self.n_threads, Some(cv.folds().nfolds()), 0, |execution| {
                     execution.install(|| {
                         with_matrix!(&data.design, |matrix| cross_validation::solve(
                             method,
