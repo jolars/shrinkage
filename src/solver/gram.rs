@@ -109,12 +109,14 @@ pub(super) struct CrossProducts {
 impl CrossProducts {
     pub(super) fn new<M: RawColumns<f64>>(
         matrix: &LazyMatrix<M>,
+        selected: Option<&[usize]>,
         fit_intercept: bool,
         kernel: Option<GramKernel<M>>,
         summarize: impl Fn(usize) -> (f64, f64),
     ) -> Option<Self> {
-        let p = matrix.ncols();
-        if p == 0 || (0..p).any(|j| !matrix.column(j).raw().is_dense()) {
+        let p = selected.map_or(matrix.ncols(), <[usize]>::len);
+        let source = |j| selected.map_or(j, |selected| selected[j]);
+        if p == 0 || (0..p).any(|j| !matrix.column(source(j)).raw().is_dense()) {
             return None;
         }
         let size = p.checked_add(usize::from(fit_intercept))?;
@@ -124,7 +126,11 @@ impl CrossProducts {
         let rows = matrix.nrows();
         let n = rows as f64;
         let native = kernel
-            .filter(|_| rows >= p && rows.saturating_mul(p).saturating_mul(p) >= 1_500_000)
+            .filter(|_| {
+                selected.is_none()
+                    && rows >= p
+                    && rows.saturating_mul(p).saturating_mul(p) >= 1_500_000
+            })
             .is_some_and(|kernel| {
                 let ok = kernel.compute(
                     matrix,
@@ -142,7 +148,7 @@ impl CrossProducts {
         let mut column = if native { Vec::new() } else { vec![0.0; rows] };
         let mut nonzero = Vec::new();
         for j in 0..p {
-            let (sum, norm_squared) = summarize(j);
+            let (sum, norm_squared) = summarize(source(j));
             if !sum.is_finite() || !norm_squared.is_finite() {
                 return None;
             }
@@ -162,10 +168,10 @@ impl CrossProducts {
                 column.fill(0.0);
                 // Apply normalization before multiplying to preserve variation
                 // around large column centers.
-                matrix.column(j).scaled_add_to(1.0 / n, &mut column);
+                matrix.column(source(j)).scaled_add_to(1.0 / n, &mut column);
                 let sum = column.iter().sum();
                 for &k in &nonzero {
-                    let product = matrix.column(k).dot_with_sum(&column, sum);
+                    let product = matrix.column(source(k)).dot_with_sum(&column, sum);
                     if !product.is_finite() {
                         return None;
                     }
@@ -204,8 +210,9 @@ mod tests {
             let column = matrix.column(j);
             (column.sum(), column.norm_squared())
         };
-        let reference = CrossProducts::new(&matrix, true, None, summary).unwrap();
-        let gram = CrossProducts::new(&matrix, true, Some(GramKernel::native()), summary).unwrap();
+        let reference = CrossProducts::new(&matrix, None, true, None, summary).unwrap();
+        let gram =
+            CrossProducts::new(&matrix, None, true, Some(GramKernel::native()), summary).unwrap();
         assert_eq!(gram.size(), p + 1);
         for j in 0..=p {
             for (&actual, &expected) in gram.row(j).iter().zip(reference.row(j)) {
@@ -229,7 +236,7 @@ mod tests {
             },
             serial: false,
         };
-        let gram = CrossProducts::new(&matrix, false, Some(bad_kernel), summary).unwrap();
+        let gram = CrossProducts::new(&matrix, None, false, Some(bad_kernel), summary).unwrap();
         assert_eq!(gram.row(0)[1], 0.0);
     }
 }

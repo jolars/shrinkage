@@ -328,10 +328,12 @@ impl<V> HybridCoordinateDescent<V> {
     ///
     /// By default, clustered lasso attempts Gram updates with at most 128
     /// features for a single fit or 256 features for a regularization path.
+    /// These limits apply to the working set when using a restricted factor.
     /// Other penalties attempt Gram updates at any eligible width. Pass `true`
     /// to bypass the feature limits or `false` to use row updates.
-    /// The first sweep builds the factor and compact columns for reuse across
-    /// a path. They use `O(p²)` storage for `p` features.
+    /// The first eligible sweep builds the factor and compact columns. If the
+    /// full design is ineligible, the solver can factor the active columns and
+    /// reuse the factor while it covers the working set.
     /// Full stopping and screening checks use the original rows. Fits with
     /// sparse input, an unreliable factor, or logistic loss use row updates.
     pub fn precompute_gram(mut self, enabled: bool) -> Self {
@@ -339,13 +341,12 @@ impl<V> HybridCoordinateDescent<V> {
         self
     }
 
-    fn precompute_gram_for<P: ReducedCoordinatePenalty>(
-        &self,
-        features: usize,
-        on_path: bool,
-    ) -> bool {
-        self.precompute_gram
-            .unwrap_or_else(|| features <= P::gram_feature_limit(on_path))
+    fn gram_limit<P: ReducedCoordinatePenalty>(&self, on_path: bool) -> usize {
+        match self.precompute_gram {
+            Some(false) => 0,
+            Some(true) => usize::MAX,
+            None => P::gram_feature_limit(on_path),
+        }
     }
 
     /// Select backtracking or a computed fixed curvature upper bound.
@@ -538,6 +539,7 @@ struct Workspace<P: ReducedCoordinatePenalty = ClusteredLasso> {
     product: Vec<f64>,
     gram: Option<CompactGaussian>,
     gram_attempted: bool,
+    gram_selection: Vec<usize>,
     state: P::State,
     pending: P::State,
     weights: Weights,
@@ -563,6 +565,7 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
             product: vec![0.0; n],
             gram: None,
             gram_attempted: false,
+            gram_selection: Vec::new(),
             state: P::State::new(n, p),
             pending: P::State::new(n, p),
             weights: Weights::default(),
@@ -582,23 +585,67 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
         self.pending.set_screened(&self.working.zeroed);
     }
 
+    fn can_factor_full(&self, limit: usize) -> bool {
+        !self.gram_attempted && (1..=limit).contains(&self.coefficients.len())
+    }
+
+    fn can_factor_working(&self, limit: usize) -> bool {
+        let active = &self.working.active;
+        self.working.initialized
+            && active.len() < self.coefficients.len()
+            && (1..=limit).contains(&active.len())
+            && self.gram_selection != *active
+    }
+
+    fn discard_uncovered_factor(&mut self, nrows: usize) {
+        if self
+            .gram
+            .as_ref()
+            .is_some_and(|gram| !gram.covers(&self.working.active))
+        {
+            self.gram = None;
+            self.gram_selection.clear();
+            self.reset_partitions(nrows);
+        }
+    }
+
     fn start_gram_sweeps<M, V>(
         &mut self,
         design: &mut NativeDesign<M, V>,
         datafit: Model<'_>,
         penalty: &P,
         iteration: usize,
+        limit: usize,
     ) -> Result<(), FitError<M::Error>>
     where
         M: RawColumns<f64> + MatVecInto<V> + MatTransposeVecInto<V>,
         V: ProximalVector,
     {
-        self.gram_attempted = true;
-        if let Some(mut gram) = CompactGaussian::new(
-            design.matrix(),
-            datafit.fits_intercept(),
-            design.gram_kernel(),
-        ) {
+        let factor = if self.can_factor_full(limit) {
+            self.gram_attempted = true;
+            CompactGaussian::new(
+                design.matrix(),
+                None,
+                datafit.fits_intercept(),
+                design.gram_kernel(),
+            )
+        } else {
+            None
+        };
+        let factor = factor.or_else(|| {
+            if self.can_factor_working(limit) {
+                self.gram_selection.clone_from(&self.working.active);
+                CompactGaussian::new(
+                    design.matrix(),
+                    Some(&self.gram_selection),
+                    datafit.fits_intercept(),
+                    None,
+                )
+            } else {
+                None
+            }
+        });
+        if let Some(mut gram) = factor {
             let intercept_gradient = match self.full_intercept_gradient {
                 Some(gradient) => gradient,
                 None => self.prepare_selected(design, datafit, iteration, Selection::Full)?,
@@ -668,13 +715,13 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
         let datafit = datafit.into();
         self.full_intercept_gradient = None;
         if !matches!(selection, Selection::Full) {
-            if let Some(gram) = &mut self.gram {
+            let active = match selection {
+                Selection::Working if self.working.initialized => &self.working.active,
+                Selection::Strong => &self.strong.active,
+                _ => &self.screening.active,
+            };
+            if let Some(gram) = self.gram.as_mut().filter(|gram| gram.covers(active)) {
                 if gram.refresh_residual::<true>(&self.coefficients, self.intercept) {
-                    let active = match selection {
-                        Selection::Working if self.working.initialized => &self.working.active,
-                        Selection::Strong => &self.strong.active,
-                        _ => &self.screening.active,
-                    };
                     let intercept_gradient = gram.gradient(active, &mut self.gradient);
                     if intercept_gradient.is_finite() && self.gradient.iter().all(|g| g.is_finite())
                     {
@@ -1237,7 +1284,7 @@ where
         QuadraticControl {
             threshold,
             fixed_working_set: false,
-            precompute_gram: false,
+            gram_limit: 0,
         },
         work,
         &mut NoObserver,
@@ -1247,7 +1294,7 @@ where
 struct QuadraticControl {
     threshold: f64,
     fixed_working_set: bool,
-    precompute_gram: bool,
+    gram_limit: usize,
 }
 
 fn iterate_quadratic_observed<'a, M, V, W, P, T>(
@@ -1268,7 +1315,7 @@ where
     let QuadraticControl {
         threshold,
         fixed_working_set,
-        precompute_gram,
+        gram_limit,
     } = control;
     let stationarity_tolerance = options.criterion.stationarity_tolerance(threshold);
     datafit
@@ -1287,6 +1334,11 @@ where
     work.pending.set_weights(datafit.weights());
     let curvature = initial_curvature(design, datafit.fits_intercept(), &work.weights, options)?;
     let screening_possible = penalty.screening_possible(design.ncols());
+    let gram_limit = gram_limit.min(
+        design
+            .nrows()
+            .saturating_sub(1 + usize::from(datafit.fits_intercept())),
+    );
     let mut kernel = QuadraticKernel {
         design,
         datafit,
@@ -1305,7 +1357,7 @@ where
         },
         since_pg: options.cluster_sweeps,
         fixed_working_set,
-        precompute_gram,
+        gram_limit,
         screening_possible,
         next_screening: 0,
         screening_interval: options.check_every,
@@ -1362,7 +1414,7 @@ struct QuadraticKernel<
     progress: Progress,
     since_pg: usize,
     fixed_working_set: bool,
-    precompute_gram: bool,
+    gram_limit: usize,
     screening_possible: bool,
     next_screening: usize,
     screening_interval: usize,
@@ -1507,6 +1559,7 @@ where
             context,
             self.stationarity_tolerance,
         );
+        work.discard_uncovered_factor(self.design.nrows());
         work.pending.set_screened(&work.working.zeroed);
         if finished {
             // Record the partition at the returned coefficients, including an
@@ -1555,6 +1608,7 @@ where
             iteration,
         )?;
         if mapping.is_some() {
+            self.work.discard_uncovered_factor(self.design.nrows());
             self.work.state.set_screened(&self.work.working.zeroed);
             self.work.pending.set_screened(&self.work.working.zeroed);
             self.since_pg = self.options.cluster_sweeps;
@@ -1586,7 +1640,8 @@ where
         let datafit = self.datafit;
         let penalty = self.penalty;
         let options = self.options;
-        let gram_pending = self.precompute_gram && !work.gram_attempted;
+        let gram_pending = work.gram.is_none()
+            && (work.can_factor_full(self.gram_limit) || work.can_factor_working(self.gram_limit));
         let previous_intercept = work.intercept;
         work.direction.copy_from_slice(&work.coefficients);
         let moved_step;
@@ -1668,7 +1723,7 @@ where
             );
         } else {
             if gram_pending {
-                work.start_gram_sweeps(design, datafit, penalty, iteration)?;
+                work.start_gram_sweeps(design, datafit, penalty, iteration, self.gram_limit)?;
             }
             work.sweep(design, datafit, penalty, iteration, self.observer)?;
             work.full_intercept_gradient = None;
@@ -1811,7 +1866,6 @@ where
     work.pending.set_screened(&work.screening.zeroed);
     work.strong
         .begin(&path_point, work.working.diagnostics.policy, &work.gradient);
-    let precompute_gram = options.precompute_gram_for::<P>(design.ncols(), path_point.on_path);
     let progress = iterate_quadratic_observed(
         design,
         datafit.into(),
@@ -1820,7 +1874,7 @@ where
         QuadraticControl {
             threshold,
             fixed_working_set: false,
-            precompute_gram,
+            gram_limit: options.gram_limit::<P>(path_point.on_path),
         },
         work,
         observer,

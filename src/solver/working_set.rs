@@ -147,6 +147,10 @@ impl Workspace {
         }
     }
 
+    pub(super) fn record_coordinate(&mut self, index: usize, coefficient: f64) {
+        self.history[index] |= coefficient != 0.0;
+    }
+
     pub(super) fn size_from_violations(&mut self, tolerance: f64) {
         debug_assert!(!self.initialized);
         self.diagnostics.policy = WorkingSetPolicy::Adaptive {

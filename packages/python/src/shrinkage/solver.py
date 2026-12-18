@@ -99,12 +99,13 @@ class HybridCoordinateDescent:
     after outer updates.
     Screening and working sets are enabled independently by default.
     The default, ``precompute_gram=None``, uses compact Gram updates on eligible
-    tall, dense Gaussian designs. For clustered lasso, the default allows up to
-    128 features for a single fit and 256 features for a regularization path.
-    Set ``precompute_gram=True`` to bypass these limits or ``False`` to use row
-    updates. Sparse fits, logistic fits, and dense fits with an unreliable Gram
-    factor use row updates. Full convergence and screening checks use the
-    original rows.
+    tall, dense Gaussian designs. When the full design is ineligible, the
+    solver can factor the active columns. For clustered lasso, the default
+    allows up to 128 features in the factor for a single fit and 256 for a
+    regularization path. Set ``precompute_gram=True`` to bypass these limits or
+    ``False`` to use row updates. Sparse fits, logistic fits, and designs with
+    no reliable factor use row updates. Full convergence and screening checks
+    use the original rows.
     Set ``n_threads`` to override ``SHRINKAGE_NUM_THREADS``. Use ``1`` for
     serial fitting.
     """

@@ -71,9 +71,13 @@ pub(super) trait Kernel {
         false
     }
 
-    /// Delay a scheduled check while cached information indicates no need to widen or stop.
-    fn defer_full_check(&self, _iteration: usize, _tolerance: f64) -> bool {
-        false
+    /// Check progress with information that suffices to continue the search.
+    fn check_intermediate(
+        &mut self,
+        _iteration: usize,
+        _tolerance: f64,
+    ) -> Option<Check<Self::Diagnostics>> {
+        None
     }
 
     fn budget_exhausted(&self) -> bool {
@@ -105,19 +109,25 @@ pub(super) fn solve<K: Kernel>(
                 check_full = false;
             }
         }
-        if check_full
-            && (iteration == 0
-                || exhausted
-                || !moved_step
-                || !kernel.defer_full_check(iteration, limits.tolerance))
-        {
-            let check = kernel.check_full(iteration)?;
-            let termination = if check.value <= limits.tolerance {
-                Some(Termination::Converged)
-            } else if exhausted {
-                Some(Termination::IterationLimit)
-            } else {
+        if check_full {
+            let intermediate = if exhausted || !moved_step {
                 None
+            } else {
+                kernel.check_intermediate(iteration, limits.tolerance)
+            };
+            let (check, termination) = match intermediate {
+                Some(check) => (check, None),
+                None => {
+                    let check = kernel.check_full(iteration)?;
+                    let termination = if check.value <= limits.tolerance {
+                        Some(Termination::Converged)
+                    } else if exhausted {
+                        Some(Termination::IterationLimit)
+                    } else {
+                        None
+                    };
+                    (check, termination)
+                }
             };
             let stalled = iteration > 0 && !moved;
             discover = kernel.update_set(

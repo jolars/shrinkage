@@ -101,8 +101,8 @@ impl CoordinateDescent {
     /// Single fits default to residual updates. This setter overrides that
     /// choice. Setting it to `true` builds the `O(p²)` cache at the first sweep.
     /// Path points share the cache once it is built.
-    /// Cached information can defer checks. Final certification and safe
-    /// screening use the training rows.
+    /// Intermediate working-set checks can use the cache. Final certification
+    /// and safe screening use the training rows.
     /// Designs without dense column access use residual updates.
     pub fn precompute_gram(mut self, enabled: bool) -> Self {
         self.precompute_gram = Some(enabled);

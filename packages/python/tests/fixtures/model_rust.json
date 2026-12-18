@@ -12241,7 +12241,7 @@
           0.0,
           0.08220043628152998
         ],
-        "coordinate_sweeps": 5,
+        "coordinate_sweeps": 3,
         "diagnostic_checks": 2,
         "dual_certificate": [
           -0.009217477763764137,
@@ -12256,7 +12256,7 @@
         "dual_objective": 0.6366855713916704,
         "duality_gap": 8.150451147716241e-12,
         "intercept": 1.0373083725475976,
-        "iterations": 6,
+        "iterations": 4,
         "objective": 0.6366855713960933,
         "outer_backtracks": 0,
         "outer_iterations": 0,
@@ -12291,9 +12291,9 @@
         "termination": "converged",
         "working_set_diagnostics": {
           "active_dimension": 3,
-          "block_visits": 10,
+          "block_visits": 6,
           "expansions": 0,
-          "feature_visits": 18,
+          "feature_visits": 12,
           "full_checks": 2,
           "peak_active_dimension": 3,
           "policy": {

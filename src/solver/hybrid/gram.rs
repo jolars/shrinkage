@@ -10,6 +10,8 @@ use crate::solver::gram::{CrossProducts, GramKernel};
 /// The block solver can sum their columns as membership and signs change.
 pub(super) struct CompactGaussian {
     columns: Vec<f64>,
+    features: Vec<usize>,
+    positions: Vec<usize>,
     lower: Vec<f64>,
     anchor: Vec<f64>,
     anchor_intercept: f64,
@@ -23,15 +25,16 @@ pub(super) struct CompactGaussian {
 impl CompactGaussian {
     pub(super) fn new<M: RawColumns<f64>>(
         matrix: &LazyMatrix<M>,
+        selected: Option<&[usize]>,
         fit_intercept: bool,
         kernel: Option<GramKernel<M>>,
     ) -> Option<Self> {
-        let p = matrix.ncols();
+        let p = selected.map_or(matrix.ncols(), <[usize]>::len);
         let size = p.checked_add(usize::from(fit_intercept))?;
         if size >= matrix.nrows() {
             return None;
         }
-        let gram = CrossProducts::new(matrix, fit_intercept, kernel, |j| {
+        let gram = CrossProducts::new(matrix, selected, fit_intercept, kernel, |j| {
             let column = matrix.column(j);
             (column.sum(), column.norm_squared())
         })?;
@@ -43,7 +46,9 @@ impl CompactGaussian {
         }
         let norm_error_scale = roundoff * trace.sqrt();
         let mut columns = Vec::new();
-        columns.try_reserve_exact(p.checked_mul(size)?).ok()?;
+        columns
+            .try_reserve_exact(p.checked_add(1)?.checked_mul(size)?)
+            .ok()?;
         let scale = (size as f64).sqrt();
         for j in usize::from(fit_intercept)..size {
             let start = columns.len();
@@ -52,8 +57,18 @@ impl CompactGaussian {
                 rotate_intercept(&mut columns[start..], scale);
             }
         }
+        // The partitions retain original feature indices and penalty masses.
+        // Excluded features borrow the same zero column in compact space.
+        columns.resize(columns.len() + size, 0.0);
+        let features = selected.map_or_else(|| (0..p).collect(), <[usize]>::to_vec);
+        let mut positions = vec![p; matrix.ncols()];
+        for (index, &feature) in features.iter().enumerate() {
+            positions[feature] = index;
+        }
         columns.iter().all(|x| x.is_finite()).then(|| Self {
             columns,
+            features,
+            positions,
             lower,
             anchor: vec![0.0; p],
             anchor_intercept: 0.0,
@@ -69,11 +84,19 @@ impl CompactGaussian {
         self.product.len()
     }
 
+    pub(super) fn covers(&self, selected: &[usize]) -> bool {
+        self.features.len() == self.positions.len()
+            || selected
+                .iter()
+                .all(|&j| self.positions[j] < self.features.len())
+    }
+
     pub(super) fn matrix(&self) -> LazyMatrix<Columns<'_>> {
         LazyMatrix::from_column_parts(
             Columns {
                 values: &self.columns,
                 nrows: self.nrows(),
+                positions: &self.positions,
             },
             None,
             None,
@@ -96,7 +119,7 @@ impl CompactGaussian {
             .fit_intercept
             .then_some(intercept_gradient)
             .into_iter()
-            .chain(gradient.iter().copied());
+            .chain(self.features.iter().map(|&j| gradient[j]));
         // Solve L u = -gradient. The residual in compact rows is sqrt(size) Q u.
         for (i, g) in rhs.enumerate() {
             let row = &self.lower[i * size..][..=i];
@@ -116,7 +139,9 @@ impl CompactGaussian {
         if self.anchor_residual.iter().any(|r| !r.is_finite()) {
             return None;
         }
-        self.anchor.copy_from_slice(coefficients);
+        for (value, &j) in self.anchor.iter_mut().zip(&self.features) {
+            *value = coefficients[j];
+        }
         self.anchor_intercept = intercept;
         self.product.copy_from_slice(&self.anchor_residual);
         Some(&self.product)
@@ -139,12 +164,13 @@ impl CompactGaussian {
                 *magnitude = base.abs() + delta_intercept.abs();
             }
         }
-        for ((&coefficient, &anchor), column) in coefficients
+        for ((&j, &anchor), column) in self
+            .features
             .iter()
             .zip(&self.anchor)
             .zip(self.columns.chunks_exact(size))
         {
-            let change = anchor - coefficient;
+            let change = anchor - coefficients[j];
             if CHECK {
                 if change != 0.0 {
                     for ((r, magnitude), &entry) in
@@ -173,6 +199,7 @@ impl CompactGaussian {
     }
 
     pub(super) fn gradient(&self, selected: &[usize], gradient: &mut [f64]) -> f64 {
+        debug_assert!(self.covers(selected));
         let matrix = self.matrix();
         let n = self.nrows() as f64;
         gradient.fill(0.0);
@@ -195,8 +222,8 @@ impl CompactGaussian {
     ) -> Option<bool> {
         let size = self.nrows();
         self.product.fill(intercept);
-        for (&d, column) in direction.iter().zip(self.columns.chunks_exact(size)) {
-            add_scaled(&mut self.product, column, d);
+        for (&j, column) in self.features.iter().zip(self.columns.chunks_exact(size)) {
+            add_scaled(&mut self.product, column, direction[j]);
         }
         let image = self
             .product
@@ -276,6 +303,7 @@ fn rotate_intercept(values: &mut [f64], scale: f64) {
 pub(super) struct Columns<'a> {
     values: &'a [f64],
     nrows: usize,
+    positions: &'a [usize],
 }
 
 impl MatrixShape for Columns<'_> {
@@ -284,7 +312,7 @@ impl MatrixShape for Columns<'_> {
     }
 
     fn ncols(&self) -> usize {
-        self.values.len() / self.nrows
+        self.positions.len()
     }
 }
 
@@ -299,7 +327,7 @@ impl RawColumns<f64> for Columns<'_> {
         Self: 'a;
 
     fn raw_column(&self, j: usize) -> Self::Column<'_> {
-        Column(&self.values[j * self.nrows..][..self.nrows])
+        Column(&self.values[self.positions[j] * self.nrows..][..self.nrows])
     }
 }
 
@@ -336,6 +364,7 @@ mod tests {
             Columns {
                 values: &values,
                 nrows: 5,
+                positions: &[0, 1],
             },
             Some(vec![0.25, -0.5]),
             Some(vec![0.5, 2.0]),
@@ -356,7 +385,7 @@ mod tests {
         };
         let close = |a: f64, b: f64| assert!((a - b).abs() < 1e-12, "{a} != {b}");
         for fit_intercept in [false, true] {
-            let mut gram = CompactGaussian::new(&matrix, fit_intercept, None).unwrap();
+            let mut gram = CompactGaussian::new(&matrix, None, fit_intercept, None).unwrap();
             let anchor = [0.5, -0.2];
             let anchor_intercept = if fit_intercept { 0.7 } else { 0.0 };
             let (g, intercept_gradient) = gradient(anchor, anchor_intercept);
@@ -394,12 +423,13 @@ mod tests {
                 Columns {
                     values: &values,
                     nrows: 4,
+                    positions: &[0, 1],
                 },
                 None,
                 None,
             );
-            assert!(CompactGaussian::new(&matrix, false, None).is_none());
-            assert!(CompactGaussian::new(&matrix, true, None).is_none());
+            assert!(CompactGaussian::new(&matrix, None, false, None).is_none());
+            assert!(CompactGaussian::new(&matrix, None, true, None).is_none());
         }
     }
 
@@ -414,7 +444,7 @@ mod tests {
             value + if i == 0 && j == 1 { 1e-9 } else { 0.0 }
         });
         let matrix = LazyMatrix::from_column_parts(&x, None, None);
-        assert!(CompactGaussian::new(&matrix, true, Some(GramKernel::native())).is_none());
+        assert!(CompactGaussian::new(&matrix, None, true, Some(GramKernel::native())).is_none());
     }
 
     #[test]
@@ -423,10 +453,11 @@ mod tests {
             Columns {
                 values: &[3.15e-162; 4],
                 nrows: 4,
+                positions: &[0],
             },
             None,
             None,
         );
-        assert!(CompactGaussian::new(&matrix, false, None).is_none());
+        assert!(CompactGaussian::new(&matrix, None, false, None).is_none());
     }
 }

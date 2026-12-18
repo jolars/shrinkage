@@ -17,13 +17,9 @@ fn close(actual: f64, expected: f64) {
 #[test]
 fn slope_gram_precomputation_has_no_default_feature_limit() {
     let solver = HybridCoordinateDescent::<()>::default();
-    assert!(solver.precompute_gram_for::<Slope>(1_024, false));
-    assert!(solver.precompute_gram_for::<Slope>(1_024, true));
-    assert!(
-        !solver
-            .precompute_gram(false)
-            .precompute_gram_for::<Slope>(1_024, true)
-    );
+    assert_eq!(solver.gram_limit::<Slope>(false), usize::MAX);
+    assert_eq!(solver.gram_limit::<Slope>(true), usize::MAX);
+    assert_eq!(solver.precompute_gram(false).gram_limit::<Slope>(true), 0);
 }
 
 #[cfg(feature = "ndarray_v0_17")]
@@ -144,6 +140,54 @@ mod gram_fits {
     }
 
     #[test]
+    fn restricted_gram_handles_a_rank_deficient_full_design() {
+        let n = 64;
+        let x = Array2::from_shape_fn((n, 4).f(), |(i, j)| {
+            let first = if i & 1 == 0 { 1.0 } else { -1.0 };
+            let second = if i & 2 == 0 { 1.0 } else { -1.0 };
+            let unused = if i & 4 == 0 { 1.0 } else { -1.0 };
+            match j {
+                0 => first,
+                1 => first + second * 0.25,
+                _ => unused,
+            }
+        });
+        let y: Vec<_> = (0..n).map(|i| 1.3 * x[(i, 0)] - 0.6 * x[(i, 1)]).collect();
+        let datafit = Gaussian::new(&y);
+        let problem = Problem::new(&x, datafit).normalize(crate::Normalization::None);
+        let prepared = problem.prepare(true).unwrap();
+        assert!(CompactGaussian::new(&prepared.matrix, None, true, None).is_none());
+        let mut design = NativeDesign::<_, Array1<f64>>::new_screenable(prepared);
+        let mut work = Workspace::new(n, x.ncols());
+        let penalty = ClusteredLasso::new(0.01, 0.002);
+        let solver = HybridCoordinateDescent::new()
+            .precompute_gram(true)
+            .working_set_policy(WorkingSetPolicy::Adaptive {
+                initial_size: 2,
+                prune: false,
+            })
+            .terminate_on(StoppingCriterion::duality_gap(1e-8));
+        let solution = iterate_observed(
+            &mut design,
+            datafit,
+            PathPoint::single(&penalty),
+            &solver,
+            1e-8,
+            &mut work,
+            &mut NoObserver,
+        )
+        .unwrap();
+        assert_eq!(solution.proximal.termination, Termination::Converged);
+        assert!(solution.coordinate_sweeps > 0);
+        assert_eq!(work.gram.as_ref().map(CompactGaussian::nrows), Some(3));
+        let cold = crate::PenalizedProblem::new(&x, datafit, penalty)
+            .normalize(crate::Normalization::None)
+            .fit_with(&solver.precompute_gram(false))
+            .unwrap();
+        close(solution.proximal.objective, cold.objective());
+    }
+
+    #[test]
     fn cached_gram_reanchors_after_a_large_pg_step() {
         let x = Array2::ones((4, 1));
         let datafit = Gaussian::new(&[1.3; 4]).fit_intercept(false);
@@ -191,7 +235,7 @@ mod gram_fits {
         let datafit = Gaussian::new(&y).fit_intercept(false);
         let problem = Problem::new(&x, datafit).normalize(crate::Normalization::None);
         let mut design = NativeDesign::<_, Array1<f64>>::new(problem.prepare(false).unwrap());
-        assert!(CompactGaussian::new(design.matrix(), false, None).is_some());
+        assert!(CompactGaussian::new(design.matrix(), None, false, None).is_some());
         let penalty = ClusteredLasso::new(0.0, 0.0);
         let mut fit = |gram| {
             let mut work = Workspace::new(8, 4);

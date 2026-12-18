@@ -18,7 +18,6 @@ mod gram;
 mod tests;
 
 const CHECK_INTERVAL: usize = 10;
-const GRAM_REFRESH_INTERVAL: usize = 128;
 
 #[cfg(feature = "parallel")]
 type ColumnSummaries = std::sync::Arc<[ColumnSummary]>;
@@ -86,11 +85,8 @@ impl Residual {
         summary: &ColumnSummary,
         iteration: usize,
     ) -> Result<f64, NumericalFailure> {
-        self.add_offset(
-            column.dot_with_sum(&self.base, self.base_sum),
-            summary,
-            iteration,
-        )
+        let dot = super::dense::column_dot(column, &self.base, self.base_sum);
+        self.add_offset(dot, summary, iteration)
     }
 
     fn add_offset(
@@ -529,6 +525,9 @@ impl Workspace {
         self.coefficients.copy_from_slice(&seed.coefficients);
         self.intercept = seed.intercept;
         self.correlations.copy_from_slice(&seed.correlations);
+        if let Some(gram) = &mut self.gram {
+            gram.discard_anchor();
+        }
         self.working.reset_history();
     }
 
@@ -537,6 +536,9 @@ impl Workspace {
         self.coefficients.fill(0.0);
         self.intercept = template.intercept;
         self.correlations.fill(0.0);
+        if let Some(gram) = &mut self.gram {
+            gram.discard_anchor();
+        }
         self.working.reset_history();
     }
 
@@ -616,7 +618,14 @@ impl Workspace {
             let mean = fit_intercept
                 .then(|| self.residual.mean(iteration))
                 .transpose()?;
-            gram.reanchor(&self.correlations, mean, loss);
+            gram.reanchor(
+                &self.coefficients,
+                self.intercept,
+                &self.correlations,
+                mean,
+                loss,
+                iteration,
+            );
         }
         Ok(())
     }
@@ -732,7 +741,10 @@ pub(crate) fn solve_with_workspace_observed<M: RawColumns<f64>, T: SolverObserve
         work,
         observer,
     )?;
-    let check = outcome.check.diagnostics;
+    let check = outcome
+        .check
+        .diagnostics
+        .expect("returned point has a row check");
     Ok(Solution {
         coefficients: work.coefficients.clone(),
         intercept: work.intercept,
@@ -780,7 +792,7 @@ fn run_point<M: RawColumns<f64>, T: SolverObserver + ?Sized>(
     options: &CoordinateDescent,
     work: &mut Workspace,
     observer: &mut T,
-) -> Result<(point::Outcome<Diagnostics>, StoppingCriterion, f64), NumericalFailure> {
+) -> Result<(point::Outcome<Option<Diagnostics>>, StoppingCriterion, f64), NumericalFailure> {
     let penalty = *path_point.penalty;
     let criterion = options.criterion(penalty);
     let n = matrix.nrows() as f64;
@@ -804,6 +816,9 @@ fn run_point<M: RawColumns<f64>, T: SolverObserver + ?Sized>(
         &work.coefficients,
     );
     work.screened.fill(false);
+    if let Some(gram) = &mut work.gram {
+        gram.begin_point();
+    }
     work.strong.begin(
         &path_point,
         work.working.diagnostics.policy,
@@ -869,7 +884,7 @@ impl<M: RawColumns<f64>, T: SolverObserver + ?Sized> CoordinateKernel<'_, '_, M,
 
 impl<M: RawColumns<f64>, T: SolverObserver + ?Sized> Kernel for CoordinateKernel<'_, '_, M, T> {
     type Error = NumericalFailure;
-    type Diagnostics = Diagnostics;
+    type Diagnostics = Option<Diagnostics>;
 
     const RESTRICTED_PROGRESS_FRACTION: f64 = point::COORDINATE_PROGRESS_FRACTION;
 
@@ -877,45 +892,67 @@ impl<M: RawColumns<f64>, T: SolverObserver + ?Sized> Kernel for CoordinateKernel
         !self.small_working_set() && (!moved || iteration % CHECK_INTERVAL == 0)
     }
 
-    fn defer_full_check(&self, iteration: usize, tolerance: f64) -> bool {
-        let work = &self.work;
-        let Some(gram) = &work.gram else {
-            return false;
+    fn check_intermediate(
+        &mut self,
+        iteration: usize,
+        tolerance: f64,
+    ) -> Option<Check<Self::Diagnostics>> {
+        let work = &mut *self.work;
+        let gram = work.gram.as_mut()?;
+        let p = work.coefficients.len();
+        let lambda = self.penalty.lambda;
+        gram.refresh(&work.coefficients, work.intercept, iteration)?;
+        let gap = if self.criterion.uses_gap() {
+            let gap = gram.estimate_gap(&work.coefficients, lambda)?;
+            if gap <= tolerance {
+                return None;
+            }
+            Some(gap)
+        } else {
+            None
         };
-        if !self.criterion.uses_gap() || iteration - work.last_check >= GRAM_REFRESH_INTERVAL {
-            return false;
+        let mut stationarity = gram.correlations.get(p).copied().unwrap_or(0.0).abs();
+        for ((score, &coefficient), &correlation) in work
+            .working
+            .scores
+            .iter_mut()
+            .zip(&work.coefficients)
+            .zip(&gram.correlations)
+        {
+            if !correlation.is_finite() {
+                return None;
+            }
+            *score = coordinate_violation(coefficient, correlation, lambda);
+            stationarity = stationarity.max(*score);
         }
-        let omitted_violation = gram
-            .correlations
-            .iter()
-            .zip(work.working.selected.iter().zip(&work.screened))
-            .any(|(&correlation, (&selected, &screened))| {
-                !selected && !screened && correlation.abs() > self.penalty.lambda
-            });
-        !omitted_violation
-            && gram
-                .estimate_gap(&work.coefficients, self.penalty.lambda)
-                .is_some_and(|gap| gap > 1.25 * tolerance)
+        let value = gap.unwrap_or(stationarity);
+        (stationarity.is_finite() && value > tolerance).then_some(Check {
+            value,
+            stationarity,
+            diagnostics: None,
+        })
     }
 
-    fn check_full(&mut self, iteration: usize) -> Result<Check<Diagnostics>, Self::Error> {
+    fn check_full(&mut self, iteration: usize) -> Result<Check<Self::Diagnostics>, Self::Error> {
         let diagnostics = self
             .work
             .diagnose(self.matrix, self.datafit, self.penalty, iteration)?;
         Ok(Check {
             value: stopping_value(&diagnostics, self.criterion),
             stationarity: diagnostics.kkt_violation,
-            diagnostics,
+            diagnostics: Some(diagnostics),
         })
     }
 
     fn update_set(
         &mut self,
-        check: &Check<Diagnostics>,
+        check: &Check<Self::Diagnostics>,
         context: CheckContext,
     ) -> Result<bool, Self::Error> {
         let work = &mut *self.work;
-        self.eligible = work.screen(self.penalty, self.options, &check.diagnostics);
+        if let Some(row_check) = &check.diagnostics {
+            self.eligible = work.screen(self.penalty, self.options, row_check);
+        }
         if context.iteration == 0
             && self.options.working_set_policy == WorkingSetPolicy::Auto
             && work.working.diagnostics.policy != WorkingSetPolicy::EverActive
@@ -1033,7 +1070,8 @@ impl<M: RawColumns<f64>, T: SolverObserver + ?Sized> CoordinateKernel<'_, '_, M,
         let n = self.n;
         let iterations = iteration + 1;
         let mut moved = false;
-        for &j in &work.working.active {
+        for index in 0..work.working.active.len() {
+            let j = work.working.active[index];
             work.working.diagnostics.feature_visits += 1;
             let summary = &work.summaries[j];
             if summary.norm_squared == 0.0 {
@@ -1075,6 +1113,7 @@ impl<M: RawColumns<f64>, T: SolverObserver + ?Sized> CoordinateKernel<'_, '_, M,
                     )?;
                 }
                 work.coefficients[j] = updated;
+                work.working.record_coordinate(j, updated);
                 moved = true;
                 notify(
                     observer,
@@ -1111,7 +1150,6 @@ impl<M: RawColumns<f64>, T: SolverObserver + ?Sized> CoordinateKernel<'_, '_, M,
                 StepKind::Intercept,
             );
         }
-        work.working.record(&work.coefficients);
         Ok(moved)
     }
 }

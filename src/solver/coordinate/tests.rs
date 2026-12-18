@@ -120,7 +120,7 @@ fn automatic_gram_cache_skips_paths_with_little_coordinate_work() {
 
 #[cfg(feature = "faer_v0_24")]
 #[test]
-fn gram_path_defers_row_checks_and_certifies_each_returned_point() {
+fn gram_path_checks_progress_in_gram_space_and_certifies_each_returned_point() {
     let rows = 256;
     let x = faer::Mat::from_fn(rows, 2, |i, j| {
         let common = if i % 2 == 0 { 1.0 } else { -1.0 };
@@ -141,15 +141,6 @@ fn gram_path_defers_row_checks_and_certifies_each_returned_point() {
         .fit_path(&x, &y, &lambdas)
         .unwrap();
     let automatic = model.fit_path(&x, &y, &lambdas).unwrap();
-    let row_path = model
-        .precompute_gram(false)
-        .fit_path(&x, &y, &lambdas)
-        .unwrap();
-    let row_checks: usize = row_path
-        .fits()
-        .iter()
-        .map(|fit| fit.working_set_diagnostics().full_checks)
-        .sum();
     for cached_path in [&path, &automatic] {
         let gram_checks: usize = cached_path
             .fits()
@@ -157,8 +148,9 @@ fn gram_path_defers_row_checks_and_certifies_each_returned_point() {
             .map(|fit| fit.working_set_diagnostics().full_checks)
             .sum();
         assert!(
-            gram_checks < row_checks / 4,
-            "{gram_checks} Gram checks, {row_checks} row checks"
+            gram_checks <= lambdas.len() + 4,
+            "{gram_checks} checks on training rows for {} path points",
+            lambdas.len()
         );
         for (fit, lambda) in cached_path.fits().iter().zip(lambdas) {
             let dual = fit.dual_certificate();

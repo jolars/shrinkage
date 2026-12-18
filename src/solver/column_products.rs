@@ -1,6 +1,6 @@
 use lazymatrix::{LazyMatrix, RawColumns};
 
-/// Compute independent normalized dots without changing the order within a column.
+/// Compute independent normalized dots with the same reduction on every worker.
 /// The caller checks arithmetic and reduces the results in feature order.
 pub(super) fn column_dots<M: RawColumns<f64>>(
     matrix: &LazyMatrix<M>,
@@ -31,7 +31,7 @@ pub(super) fn column_dots<M: RawColumns<f64>>(
                     .with_min_len(chunk)
                     .enumerate()
                     .for_each(|(j, value)| {
-                        *value = shared.column(j).dot_with_sum(input, input_sum);
+                        *value = super::dense::column_dot(&shared.column(j), input, input_sum);
                     });
                 return;
             }
@@ -39,7 +39,7 @@ pub(super) fn column_dots<M: RawColumns<f64>>(
     }
 
     for (j, value) in output.iter_mut().enumerate() {
-        *value = matrix.column(j).dot_with_sum(input, input_sum);
+        *value = super::dense::column_dot(&matrix.column(j), input, input_sum);
     }
 }
 

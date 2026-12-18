@@ -7,6 +7,8 @@ use lazymatrix::{LazyMatrix, RawColumns};
 use super::ColumnSummary;
 use crate::solver::gram::{CrossProducts, GramKernel};
 
+const REFRESH_INTERVAL: usize = 128;
+
 #[derive(Clone)]
 pub(super) struct PendingGram {
     remaining_visits: usize,
@@ -58,6 +60,14 @@ pub(super) struct Gram {
     products: Arc<CrossProducts>,
     pub(super) correlations: Vec<f64>,
     loss: f64,
+    anchor: Option<Anchor>,
+    last_refresh: usize,
+}
+
+struct Anchor {
+    parameters: Vec<f64>,
+    correlations: Vec<f64>,
+    loss: f64,
 }
 
 impl Gram {
@@ -69,7 +79,7 @@ impl Gram {
         kernel: Option<GramKernel<M>>,
     ) -> Option<Self> {
         let products = pending.get_or_build(|| {
-            CrossProducts::new(matrix, fit_intercept, kernel, |j| {
+            CrossProducts::new(matrix, None, fit_intercept, kernel, |j| {
                 let summary = &summaries[j];
                 (summary.sum, summary.norm_squared)
             })
@@ -79,6 +89,8 @@ impl Gram {
             products,
             correlations,
             loss: 0.0,
+            anchor: None,
+            last_refresh: 0,
         })
     }
 
@@ -88,15 +100,88 @@ impl Gram {
             products: Arc::clone(&self.products),
             correlations: vec![0.0; self.correlations.len()],
             loss: 0.0,
+            anchor: None,
+            last_refresh: 0,
         }
     }
 
-    pub(super) fn reanchor(&mut self, correlations: &[f64], residual_mean: Option<f64>, loss: f64) {
+    pub(super) fn begin_point(&mut self) {
+        self.last_refresh = 0;
+    }
+
+    #[cfg(feature = "parallel")]
+    pub(super) fn discard_anchor(&mut self) {
+        self.anchor = None;
+    }
+
+    pub(super) fn reanchor(
+        &mut self,
+        coefficients: &[f64],
+        intercept: f64,
+        correlations: &[f64],
+        residual_mean: Option<f64>,
+        loss: f64,
+        iteration: usize,
+    ) {
+        let p = correlations.len();
+        let size = self.correlations.len();
+        let anchor = self.anchor.get_or_insert_with(|| Anchor {
+            parameters: vec![0.0; size],
+            correlations: vec![0.0; size],
+            loss,
+        });
+        anchor.parameters[..p].copy_from_slice(coefficients);
         self.correlations[..correlations.len()].copy_from_slice(correlations);
         if let Some(mean) = residual_mean {
-            self.correlations[correlations.len()] = mean;
+            anchor.parameters[p] = intercept;
+            self.correlations[p] = mean;
         }
+        anchor.correlations.copy_from_slice(&self.correlations);
+        anchor.loss = loss;
         self.loss = loss;
+        self.last_refresh = iteration;
+    }
+
+    pub(super) fn refresh(
+        &mut self,
+        coefficients: &[f64],
+        intercept: f64,
+        iteration: usize,
+    ) -> Option<()> {
+        let anchor = self.anchor.as_ref()?;
+        if iteration - self.last_refresh < REFRESH_INTERVAL {
+            return Some(());
+        }
+
+        // Recompute from the last row certificate using the change in the
+        // parameters. This avoids accumulating sweep error or subtracting the
+        // full fitted loss from the null loss near an exact fit.
+        let changes = || {
+            coefficients
+                .iter()
+                .copied()
+                .chain((coefficients.len() < anchor.parameters.len()).then_some(intercept))
+                .zip(&anchor.parameters)
+                .map(|(value, &base)| value - base)
+        };
+        self.correlations.copy_from_slice(&anchor.correlations);
+        for (j, change) in changes().enumerate() {
+            if change != 0.0 {
+                for (correlation, &product) in
+                    self.correlations.iter_mut().zip(self.products.row(j))
+                {
+                    *correlation -= change * product;
+                }
+            }
+        }
+        self.loss = anchor.loss;
+        for ((change, &before), &after) in
+            changes().zip(&anchor.correlations).zip(&self.correlations)
+        {
+            self.loss -= change * (0.5 * before + 0.5 * after);
+        }
+        self.last_refresh = iteration;
+        Some(())
     }
 
     pub(super) fn subtract(&mut self, j: usize, delta: f64) {
@@ -107,8 +192,7 @@ impl Gram {
         }
     }
 
-    // This estimate only schedules row checks. It is not a certificate and
-    // cannot screen features or determine a returned fit's stopping status.
+    // The estimate can guide the working set. Certification uses the rows.
     pub(super) fn estimate_gap(&self, beta: &[f64], lambda: f64) -> Option<f64> {
         let p = beta.len();
         let mean = self.correlations.get(p).copied().unwrap_or(0.0);

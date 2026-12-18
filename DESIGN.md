@@ -1379,7 +1379,9 @@ native products, partition buffers, and logistic IRLS buffers. Budgets and
 diagnostic counters reset per point. Screening restrictions reset, partitions
 rebuild for the new penalty, and weighted summaries refresh for each quadratic
 model. Automatic working sets resolve to `EverActive` and retain activation
-history. Full original-loss checks certify every returned point.
+history. Gaussian sweeps can use a compact factor of the active columns when the
+full design cannot be factored. The factor can be reused while it covers the
+working set. Full original-loss checks certify every returned point.
 `task bench:paths` compares complete warm paths and cold fits at identical
 strengths and tolerances, including allocations and peak live storage.
 
@@ -1392,12 +1394,13 @@ Working sets retain current nonzeros and restore excluded violators through full
 checks. Residuals refresh before complete checks, including convergence and
 iteration limits. Tall, narrow dense paths can build a cross-product cache once
 their coordinate visits reach the estimated cost of building it. The cache
-tracks the residual loss and correlations and can delay a row check while the
-working set keeps making progress. Final diagnostics and safe zero screening
-still use the training rows. Screening eligibility is rebuilt at each strength
-and disabled at zero penalty. Single fits use adaptive working sets by default.
-Proximal and multivariate paths reuse native products and iteration storage with
-complete mapping checks, including all unpenalized intercepts.
+tracks the residual loss and correlations for intermediate working-set checks.
+Periodic refreshes use the change in parameters since the last training-row
+check. Final diagnostics and safe zero screening use the training rows.
+Screening eligibility is rebuilt at each strength and disabled at zero penalty.
+Single fits use adaptive working sets by default. Proximal and multivariate
+paths reuse native products and iteration storage with complete mapping checks,
+including all unpenalized intercepts.
 
 ### Cross-validation
 
