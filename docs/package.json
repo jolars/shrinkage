@@ -10,7 +10,7 @@
   "devDependencies": {
     "diplodocus": "0.23.0",
     "versionary": "1.11.1",
-    "wrangler": "4.173.1"
+    "wrangler": "4.175.0"
   },
   "overrides": {
     "miniflare": {
