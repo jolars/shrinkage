@@ -1,5 +1,47 @@
 # Changelog
 
+## [0.6.0](https://github.com/jolars/shrinkage/compare/v0.5.0...v0.6.0) (2026-12-19)
+
+### Breaking changes
+
+- unify model and path fitting on `Problem` ([`c965ef6`](https://github.com/jolars/shrinkage/commit/c965ef60005de1d1b119911335c58c82f731e5dd))
+
+### Features
+
+- enable Gram updates by default for the hybrid solver ([`5dfee5d`](https://github.com/jolars/shrinkage/commit/5dfee5d8d203f51dff16f5823f76f8567f5f5745))
+- expose Python thread budgets and tune sparse normalization ([`abd0dab`](https://github.com/jolars/shrinkage/commit/abd0dab4288f19fa8fd35ac20a459843021deb5c))
+- parallelize normalization and CV in R and Python ([`2a4b05b`](https://github.com/jolars/shrinkage/commit/2a4b05b9d55f1deda48fb0760ed8a966eacdba1e))
+- unify model and path fitting on `Problem` ([`c965ef6`](https://github.com/jolars/shrinkage/commit/c965ef60005de1d1b119911335c58c82f731e5dd))
+- add parallel Gaussian lasso paths ([`3264fe5`](https://github.com/jolars/shrinkage/commit/3264fe5e8ce2b56092d34497ea9702deeb575c6f))
+- add opt-in parallel cross-validation ([`9db30a9`](https://github.com/jolars/shrinkage/commit/9db30a96b63672b6a0dca6ba0f146f899c375179))
+- add automatic paths for structured penalties ([`4675178`](https://github.com/jolars/shrinkage/commit/4675178b7831b6b433df76556c9f8d96fd0b6311))
+- add duality-gap stopping to structured solvers ([`614a100`](https://github.com/jolars/shrinkage/commit/614a100badd11ea4eeb3386d303ad44c4e65d0b9))
+- **python:** support sparse designs ([`ba629ed`](https://github.com/jolars/shrinkage/commit/ba629eddf3169cb6b0d5a20001b1d57f849f24a7))
+- **python:** add a composable Gaussian regressor ([`1c66c16`](https://github.com/jolars/shrinkage/commit/1c66c164191247922e257cee84d4fb4ccfee442f))
+
+### Bug Fixes
+
+- use the wide path endpoint for square designs ([`31bde68`](https://github.com/jolars/shrinkage/commit/31bde68ea5b43d84710d156bce93740a8c674774))
+- guard and defer Gaussian Gram sweeps ([`fe0c189`](https://github.com/jolars/shrinkage/commit/fe0c18903d1b38fc19a983f1adc3de4d694a0f37))
+
+### Performance Improvements
+
+- reduce Gaussian path checking and sweep costs ([`70cdd62`](https://github.com/jolars/shrinkage/commit/70cdd62186d17b676052e1bace2db0046e56b2cb))
+- defer automatic Gram construction on lasso paths ([`61a94bf`](https://github.com/jolars/shrinkage/commit/61a94bf0bc56090a79d19a9caeef88b691f43617))
+- accelerate Gaussian lasso paths ([`6949925`](https://github.com/jolars/shrinkage/commit/6949925c5ec5e3922d07207e16f0c9ad150ea8e0))
+- parallelize full coordinate descent and IRLS correlations ([`5443f2b`](https://github.com/jolars/shrinkage/commit/5443f2b9f949a375e50638b46b6b3ecc7a72201f))
+- enable scoped LazyMatrix shared-column kernels ([`c7bb8bf`](https://github.com/jolars/shrinkage/commit/c7bb8bf4282aa7c11055949b0469a6117e2effd6))
+- schedule Gaussian lasso path intervals in Python and R ([`44fa917`](https://github.com/jolars/shrinkage/commit/44fa917b42091db44cb526ac7a2430c2534edb0f))
+- use LazyMatrix for dense Gram precomputation ([`cbf6f99`](https://github.com/jolars/shrinkage/commit/cbf6f99123c58c7e288d22d9950eea9cbe33be30))
+- use scoped parallel matrix-vector products ([`5e9034f`](https://github.com/jolars/shrinkage/commit/5e9034f287b02c47bb95ef4b4f56b5c9de4b7a8e))
+- compute gap certificate column bounds in one pass ([`e71e300`](https://github.com/jolars/shrinkage/commit/e71e300d4a9ebbca2664193aa18a6419402e30e7))
+- defer gap certificates in Gaussian hybrid fits ([`355d702`](https://github.com/jolars/shrinkage/commit/355d702536c9ef14da8482e345da034efc883d87))
+- cap automatic Gram updates for clustered lasso ([`b973ebd`](https://github.com/jolars/shrinkage/commit/b973ebdcd29191bac5e1bae2ba58d879b26606b1))
+- add Gram precomputation for Gaussian hybrid fits ([`94c4d65`](https://github.com/jolars/shrinkage/commit/94c4d6547bf7327061dec32555c09ad63ec238d7))
+- add opt-in Gaussian coordinate descent Gram cache ([`e7045fd`](https://github.com/jolars/shrinkage/commit/e7045fdbf4c19439d10782cae31213744033f4bf))
+- reuse full primal gradients in Gaussian hybrid fits ([`e5b82a6`](https://github.com/jolars/shrinkage/commit/e5b82a67c40507399d2d5680ffa8506e5b090cdd))
+- use a 30% working-set trigger for coordinate solvers ([`276c585`](https://github.com/jolars/shrinkage/commit/276c5854c77d33e18d8c3c70f8256440bd71c93d))
+
 ## [0.5.0](https://github.com/jolars/shrinkage/compare/v0.4.0...v0.5.0) (2026-12-14)
 
 ### Breaking changes
