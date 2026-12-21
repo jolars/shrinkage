@@ -3,6 +3,10 @@
 mod column_products;
 mod dense;
 pub(crate) mod gram;
+#[cfg(any(feature = "ndarray_v0_17", feature = "sprs_v0_11"))]
+mod layout;
+#[cfg(any(feature = "ndarray_v0_17", feature = "sprs_v0_11"))]
+pub use layout::PrepareDesign;
 mod observer;
 mod point;
 mod strong;

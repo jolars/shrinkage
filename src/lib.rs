@@ -55,9 +55,12 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
-//! For CSR input, explicitly convert with `to_csc()` before wrapping. ndarray
-//! supports row-major, column-major, and strided arrays; column-major storage
-//! keeps each column contiguous for coordinate descent.
+//! With `ndarray_v0_17` or `sprs_v0_11`, import `shrinkage::PrepareDesign`
+//! and call `model.prepare_design(&array)` or `model.prepare_design(sparse)`
+//! before fitting. Coordinate solvers borrow contiguous ndarray columns and
+//! copy strided columns once. They reuse owned CSC storage and convert CSR
+//! to CSC. Pass the prepared design by reference to reuse it across fits.
+//! Direct ndarray fits borrow the original layout.
 //!
 //! [`lazymatrix::IndexedRows`] borrows a raw row selection. Normalization uses
 //! only those observations, and predictions retain the original feature scale:
@@ -139,6 +142,8 @@ pub use problem::{
 pub use screening::{
     DualCertificate, GapSafeDatafit, GapSafePenalty, ScreeningDesign, ScreeningDiagnostics,
 };
+#[cfg(any(feature = "ndarray_v0_17", feature = "sprs_v0_11"))]
+pub use solver::PrepareDesign;
 pub use solver::{
     CoordinateDescent, HybridCoordinateDescent, HybridStep, InitialPoint, Irls, ObservedSolver,
     ProximalDesign, ProximalGradient, ProximalVector, SelectedColumns, Solver, SolverObserver,

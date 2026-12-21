@@ -285,3 +285,8 @@ name = "tv_pdhg"
 path = "benches/tv_pdhg/fit.rs"
 harness = false
 required-features = ["sprs_v0_11"]
+
+[[bench]]
+name = "lasso_layout"
+harness = false
+required-features = ["ndarray_v0_17"]
