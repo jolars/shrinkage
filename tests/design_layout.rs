@@ -19,11 +19,26 @@ fn coordinate_solvers_pack_only_strided_columns() {
     let packed = HybridCoordinateDescent::<Vec<f64>>::new().prepare_design(&reversed);
     assert_eq!(packed, reversed);
     assert_eq!(packed.strides()[0], 1);
+    let solver = ProximalGradient::<Vec<f64>>::new();
+    assert!(!solver.prepare_design(&rows).is_view());
     assert!(
-        ProximalGradient::<Vec<f64>>::new()
+        !solver
+            .clone()
+            .screening(false)
             .prepare_design(&rows)
             .is_view()
     );
+    assert!(
+        !solver
+            .clone()
+            .working_sets(false)
+            .prepare_design(&rows)
+            .is_view()
+    );
+    let full = solver.screening(false).working_sets(false);
+    assert!(full.prepare_design(&rows).is_view());
+    let wide = ndarray::Array2::zeros((3, 5));
+    assert!(!full.prepare_design(&wide).is_view());
 
     let model = Lasso::new(0.1);
     let y = [2., 4., 3., 6.];
@@ -46,9 +61,13 @@ fn coordinate_solvers_reuse_csc_and_convert_csr() {
     assert_eq!(data, reused.as_inner().data().as_ptr());
     let fit = Lasso::new(0.1).fit(&reused, &[1., 2., 3.]).unwrap();
     assert_eq!(fit.termination(), shrinkage::Termination::Converged);
-    assert!(
-        ProximalGradient::<Vec<f64>>::new()
-            .prepare_design(rows)
-            .is_csr()
+    let solver = ProximalGradient::<Vec<f64>>::new();
+    let prepared = solver.prepare_design(rows);
+    let problem = shrinkage::PenalizedProblem::new(
+        &prepared,
+        shrinkage::Gaussian::new(&[1., 2., 3.]),
+        shrinkage::Ridge::new(0.1),
     );
+    let fit = problem.fit_with(&solver).unwrap();
+    assert_eq!(fit.termination(), shrinkage::Termination::Converged);
 }

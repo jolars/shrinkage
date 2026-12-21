@@ -284,6 +284,14 @@ impl<V> ProximalGradient<V> {
     }
 }
 
+impl<V> super::DesignLayout for ProximalGradient<V> {
+    fn prefers_column_major(&self, nrows: usize, ncols: usize) -> bool {
+        // Selected products visit individual features. Full products can
+        // benefit from keeping contiguous rows on tall designs.
+        self.screening || self.working_set_policy != WorkingSetPolicy::Disabled || nrows <= ncols
+    }
+}
+
 impl<V> Default for ProximalGradient<V> {
     fn default() -> Self {
         Self::new()
@@ -1265,3 +1273,6 @@ mod tests {
         assert_eq!(rotating, after);
     }
 }
+
+#[cfg(all(test, feature = "faer_v0_24"))]
+mod layout_benchmark;

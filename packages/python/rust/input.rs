@@ -10,6 +10,7 @@ use pyo3::buffer::{Element, PyBuffer};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 
+use shrinkage::DesignLayout;
 use sparse::CscDesign;
 use storage::DenseStorage;
 
@@ -34,24 +35,28 @@ macro_rules! with_matrix {
 pub(crate) use with_matrix;
 
 impl Design {
-    fn from_python(x: &Bound<'_, PyAny>, copy: bool) -> PyResult<Self> {
+    fn from_python(
+        x: &Bound<'_, PyAny>,
+        copy: bool,
+        layout: Option<&dyn DesignLayout>,
+    ) -> PyResult<Self> {
         require_copy(copy)?;
         if x.hasattr("format")? && x.hasattr("toarray")? {
             sparse::from_python(x).map(Self::Csc)
         } else {
-            DenseDesign::from_python(x).map(Self::Dense)
+            DenseDesign::from_python(x, layout).map(Self::Dense)
         }
     }
 
     pub(crate) fn for_prediction(x: &Bound<'_, PyAny>, copy: bool) -> PyResult<Self> {
-        let design = Self::from_python(x, copy)?;
+        let design = Self::from_python(x, copy, None)?;
         design.validate_dense_values()?;
         Ok(design)
     }
 
     pub(crate) fn validate_dense_values(&self) -> PyResult<()> {
         if let Self::Dense(dense) = self {
-            validate_finite("X", dense.columns.as_slice())?;
+            validate_finite("X", dense.values.as_slice())?;
         }
         Ok(())
     }
@@ -80,7 +85,7 @@ impl Design {
             }
         };
         let (stored_values, columns) = match self {
-            Self::Dense(dense) => (dense.columns.as_slice().len(), dense.shape.1),
+            Self::Dense(dense) => (dense.values.as_slice().len(), dense.shape.1),
             Self::Csc(sparse) => (sparse.val().len(), sparse.ncols()),
         };
         Execution::with_path_pool(requested, stored_values, columns, folds, path_points, fit)
@@ -103,40 +108,48 @@ impl Inputs {
         x: &Bound<'_, PyAny>,
         y: &Bound<'_, PyAny>,
         copy: bool,
+        solver: &dyn DesignLayout,
     ) -> PyResult<Self> {
         // The Rust training entry points validate the owned dense values.
-        let design = Design::from_python(x, copy)?;
+        let design = Design::from_python(x, copy, Some(solver))?;
         let response = read_response(y, design.nrows())?;
         Ok(Self { design, response })
     }
 }
 
-/// A column-major snapshot with no borrowed Python storage.
+/// A contiguous snapshot with no borrowed Python storage.
 pub(crate) struct DenseDesign {
-    columns: DenseStorage,
+    values: DenseStorage,
+    row_major: bool,
     shape: (usize, usize),
 }
 
 impl DenseDesign {
-    fn from_python(x: &Bound<'_, PyAny>) -> PyResult<Self> {
+    fn from_python(x: &Bound<'_, PyAny>, layout: Option<&dyn DesignLayout>) -> PyResult<Self> {
         let numpy = x.py().import("numpy")?;
         let array_type = numpy.getattr("ndarray")?;
         let dtype = numpy.getattr("dtype")?.call1(("float64",))?;
         let buffer = array_buffer::<f64>(x, "X", 2, &array_type, &dtype)?;
-        Self::from_buffer(&buffer, x.py())
-    }
-
-    fn from_buffer(buffer: &PyBuffer<f64>, py: Python<'_>) -> PyResult<Self> {
         let shape = (buffer.shape()[0], buffer.shape()[1]);
-        let columns = DenseStorage::copy_from(buffer, py)?;
-        if shape.0.checked_mul(shape.1) != Some(columns.as_slice().len()) {
+        let row_major = buffer.is_c_contiguous()
+            && layout.is_some_and(|solver| !solver.prefers_column_major(shape.0, shape.1));
+        let values = DenseStorage::copy_from(&buffer, x.py(), row_major)?;
+        if shape.0.checked_mul(shape.1) != Some(values.as_slice().len()) {
             return Err(PyValueError::new_err("invalid dense matrix dimensions"));
         }
-        Ok(Self { columns, shape })
+        Ok(Self {
+            values,
+            shape,
+            row_major,
+        })
     }
 
     pub(crate) fn matrix(&self) -> MatRef<'_, f64> {
-        MatRef::from_column_major_slice(self.columns.as_slice(), self.shape.0, self.shape.1)
+        if self.row_major {
+            MatRef::from_row_major_slice(self.values.as_slice(), self.shape.0, self.shape.1)
+        } else {
+            MatRef::from_column_major_slice(self.values.as_slice(), self.shape.0, self.shape.1)
+        }
     }
 }
 
@@ -152,10 +165,11 @@ impl DenseInputs {
         x: &Bound<'_, PyAny>,
         y: &Bound<'_, PyAny>,
         copy: bool,
+        layout: Option<&dyn DesignLayout>,
     ) -> PyResult<Self> {
         require_copy(copy)?;
-        let design = DenseDesign::from_python(x)?;
-        validate_finite("X", design.columns.as_slice())?;
+        let design = DenseDesign::from_python(x, layout)?;
+        validate_finite("X", design.values.as_slice())?;
         let response = read_response(y, design.shape.0)?;
         Ok(Self { design, response })
     }
@@ -172,7 +186,7 @@ impl DenseInputs {
     fn _snapshot(&self, py: Python<'_>) -> (Vec<f64>, Vec<f64>) {
         py.detach(|| {
             (
-                self.design.columns.as_slice().to_vec(),
+                self.design.values.as_slice().to_vec(),
                 self.response.clone(),
             )
         })
@@ -256,15 +270,16 @@ fn validate_finite(name: &str, values: &[f64]) -> PyResult<()> {
     Ok(())
 }
 
-/// Exercise the shared dense fitting boundary independently of a solver.
+/// Inspect the owned snapshot selected for a solver.
 #[pyfunction]
-#[pyo3(signature = (x, y, *, copy = true))]
+#[pyo3(signature = (x, y, *, copy = true, solver = None))]
 pub(crate) fn _prepare_dense_inputs(
     x: &Bound<'_, PyAny>,
     y: &Bound<'_, PyAny>,
     copy: bool,
+    solver: Option<&crate::model::PySolver>,
 ) -> PyResult<DenseInputs> {
-    DenseInputs::from_python(x, y, copy)
+    DenseInputs::from_python(x, y, copy, solver.map(|s| s as &dyn DesignLayout))
 }
 
 /// Predict from owned, checked sparse storage using fitted original-scale parameters.

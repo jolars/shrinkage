@@ -10,7 +10,12 @@ from typing import Any
 import numpy as np
 import numpy.typing as npt
 
-from shrinkage import _shrinkage
+from shrinkage import (
+    HybridCoordinateDescent,
+    ProximalGradient,
+    WorkingSetPolicy,
+    _shrinkage,
+)
 
 FloatArray = npt.NDArray[np.float64]
 
@@ -41,6 +46,29 @@ class DenseInputTests(unittest.TestCase):
                 y = np.arange(2 * x.shape[0], dtype=np.float64)[::-2]
                 self.assert_snapshot(x, y)
         self.assert_snapshot(self.x, np.broadcast_to(self.y[:1], (4,)))
+
+    def test_solver_selects_owned_layout(self) -> None:
+        full = ProximalGradient(
+            screening=False, working_set_policy=WorkingSetPolicy.disabled()
+        )
+        for shape in ((8, 3), (3, 8), (8192, 64)):
+            rows = np.arange(np.prod(shape), dtype=np.float64).reshape(shape)
+            y = np.zeros(shape[0])
+            for solver in (HybridCoordinateDescent(), ProximalGradient(), full):
+                for x in (rows, np.asfortranarray(rows), rows[::-1]):
+                    with self.subTest(shape=shape, solver=solver, strides=x.strides):
+                        data = _shrinkage._prepare_dense_inputs(
+                            x, y, solver=solver._native()
+                        )
+                        values, _ = data._snapshot()
+                        if (
+                            solver is full
+                            and shape[0] > shape[1]
+                            and x.flags.c_contiguous
+                        ):
+                            np.testing.assert_array_equal(values, x.ravel(order="C"))
+                        else:
+                            np.testing.assert_array_equal(values, x.ravel(order="F"))
 
     def test_arrays_backed_by_python_buffers_are_copied(self) -> None:
         storage = bytearray(self.x.tobytes())

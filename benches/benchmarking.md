@@ -46,6 +46,27 @@ whole paired comparison in one session. Complete preparation before timing.
 Avoid measuring debug builds, tracing observers, or a copied implementation of
 the suspected production kernel.
 
+## Proximal gradient storage layouts
+
+```sh
+devenv shell -- cargo test --locked --release --features faer_v0_24 \
+  --lib layout_benchmark -- --ignored --nocapture
+devenv shell -- uv run --no-sync --project packages/python \
+  python packages/python/benchmarks/proximal_layout.py
+```
+
+The Rust comparison starts with prepared storage. Dense ridge fits use the
+runtime adapter. Sparse ridge fits use the same proximal iteration with full
+products for both CSR and CSC. These timings exclude conversion, screening, and
+selected-column updates. Each case checks the objective and stationarity before
+alternating layout order across nine repeats.
+
+Run the Python comparison with a release extension installed. Check the reported
+extension path and hash for each build. It times single-threaded Gaussian fits
+with equal SLOPE weights, including the input copy. The input order describes
+the NumPy array. The solver chooses the internal layout. Compare the same input
+order and solver settings across builds.
+
 ## Dense Gaussian Gram updates
 
 ```sh

@@ -11,6 +11,7 @@ use std::{num::NonZeroUsize, sync::Arc};
 use faer::Col;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use shrinkage::DesignLayout;
 use shrinkage::lazymatrix::{
     ColumnStats, MatTransposeVecInto, MatVecInto, RawColumns, WeightedGramKernel,
 };
@@ -363,6 +364,17 @@ pub(crate) struct PySolver {
     n_threads: Option<NonZeroUsize>,
 }
 
+impl DesignLayout for PySolver {
+    fn prefers_column_major(&self, nrows: usize, ncols: usize) -> bool {
+        match &self.method {
+            Method::Hybrid(solver) => solver.prefers_column_major(nrows, ncols),
+            Method::Proximal(settings) => settings
+                .solver::<Vec<f64>>()
+                .prefers_column_major(nrows, ncols),
+        }
+    }
+}
+
 #[pymethods]
 impl PySolver {
     #[staticmethod]
@@ -445,7 +457,7 @@ impl PySolver {
         let normalization = normalization(normalization_name)?;
         let penalty = Penalty::parse(penalty, family)?;
         let method = self.method.clone();
-        let data = Inputs::from_python(x, y, copy)?;
+        let data = Inputs::from_python(x, y, copy, self)?;
         // Penalties and runtime oracles are created only after detaching. Neither
         // their mutable scratch nor borrowed Python storage crosses this boundary.
         let fit = py
@@ -491,7 +503,7 @@ impl PySolver {
         let penalty = Penalty::parse(penalty, family)?;
         let request = path::Request::parse(penalties, options, family)?;
         let method = self.method.clone();
-        let data = Inputs::from_python(x, y, copy)?;
+        let data = Inputs::from_python(x, y, copy, self)?;
         if matches!(&request, path::Request::Explicit(penalties) if penalties.is_empty()) {
             // An empty path returns before Rust validates the matrix values.
             data.design.validate_dense_values()?;
@@ -538,7 +550,7 @@ impl PySolver {
         let request = path::Request::parse(penalties, options, family)?;
         let cv = cross_validation::Options::parse(cv, family)?;
         let method = self.method.clone();
-        let data = Inputs::from_python(x, y, copy)?;
+        let data = Inputs::from_python(x, y, copy, self)?;
         py.detach(move || {
             let cv = cv.build(&data.response)?;
             data.design

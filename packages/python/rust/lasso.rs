@@ -88,7 +88,7 @@ impl PyLasso {
         y: &Bound<'_, PyAny>,
         copy: bool,
     ) -> PyResult<PyLassoFit> {
-        let data = Inputs::from_python(x, y, copy)?;
+        let data = Inputs::from_python(x, y, copy, &self.model)?;
         // All buffer exports have ended, and the closure reads only Rust-owned data.
         let fit = py.detach(|| {
             data.design
@@ -116,7 +116,7 @@ impl PyLasso {
         copy: bool,
     ) -> PyResult<PyModelPath> {
         let request = Request::parse(lambdas, options)?;
-        let data = Inputs::from_python(x, y, copy)?;
+        let data = Inputs::from_python(x, y, copy, &self.model)?;
         if matches!(&request, Request::Explicit(lambdas) if lambdas.is_empty()) {
             // An empty path returns before Rust validates the matrix values.
             data.design.validate_dense_values()?;
@@ -176,7 +176,7 @@ impl PyLasso {
     ) -> PyResult<cross_validation::Output> {
         let request = Request::parse(lambdas, options)?;
         let cv = cross_validation::Options::parse(cv, Family::Gaussian)?;
-        let data = Inputs::from_python(x, y, copy)?;
+        let data = Inputs::from_python(x, y, copy, &self.model)?;
         py.detach(|| {
             let cv = cv.build(&data.response)?;
             data.design.with_execution(

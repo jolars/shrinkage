@@ -142,13 +142,12 @@ pub use problem::{
 pub use screening::{
     DualCertificate, GapSafeDatafit, GapSafePenalty, ScreeningDesign, ScreeningDiagnostics,
 };
-#[cfg(any(feature = "ndarray_v0_17", feature = "sprs_v0_11"))]
-pub use solver::PrepareDesign;
 pub use solver::{
     CoordinateDescent, HybridCoordinateDescent, HybridStep, InitialPoint, Irls, ObservedSolver,
     ProximalDesign, ProximalGradient, ProximalVector, SelectedColumns, Solver, SolverObserver,
     SolverStep, StepKind, StoppingCriterion, WorkingSetDiagnostics, WorkingSetPolicy,
 };
+pub use solver::{DesignLayout, PrepareDesign};
 
 /// Matrix capabilities, borrowed columns, and lazy normalization.
 pub use lazymatrix;

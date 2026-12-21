@@ -670,6 +670,24 @@ class ModelTests(unittest.TestCase):
             with self.assertRaises(AttributeError):
                 fit.__setattr__("intercept", 100.0)
 
+    def test_full_proximal_products_preserve_rows_across_fits_and_paths(self) -> None:
+        solver = ProximalGradient(
+            screening=False, working_set_policy=WorkingSetPolicy.disabled()
+        )
+        points = [Slope([weight] * 4) for weight in (0.2, 0.1)]
+        rows = Problem(self.x, Gaussian(self.y), points[0])
+        columns = Problem(np.asfortranarray(self.x), Gaussian(self.y), points[0])
+        np.testing.assert_allclose(
+            rows.fit_with(solver).coefficients,
+            columns.fit_with(solver).coefficients,
+            atol=1e-8,
+        )
+        np.testing.assert_allclose(
+            rows.fit_path_with(solver, points).coefficients,
+            columns.fit_path_with(solver, points).coefficients,
+            atol=1e-8,
+        )
+
     def test_strided_readonly_and_broadcast_inputs(self) -> None:
         for datafit_type, y in ((Gaussian, self.y), (Binomial, self.binary_y)):
             base_x, base_y = np.zeros((16, 8)), np.zeros(16)

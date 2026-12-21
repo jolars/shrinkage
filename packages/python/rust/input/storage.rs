@@ -10,13 +10,26 @@ pub(super) enum DenseStorage {
 }
 
 impl DenseStorage {
-    pub(super) fn copy_from(buffer: &PyBuffer<f64>, py: Python<'_>) -> PyResult<Self> {
+    pub(super) fn copy_from(
+        buffer: &PyBuffer<f64>,
+        py: Python<'_>,
+        row_major: bool,
+    ) -> PyResult<Self> {
         #[cfg(target_os = "linux")]
         if let Some(mut mapping) = dense_mapping(buffer.len_bytes()) {
-            buffer.copy_to_fortran_slice(py, bytemuck::cast_slice_mut(&mut mapping))?;
+            let target = bytemuck::cast_slice_mut(&mut mapping);
+            if row_major {
+                buffer.copy_to_slice(py, target)?;
+            } else {
+                buffer.copy_to_fortran_slice(py, target)?;
+            }
             return Ok(Self::Mapped(mapping));
         }
-        Ok(Self::Heap(buffer.to_fortran_vec(py)?))
+        Ok(Self::Heap(if row_major {
+            buffer.to_vec(py)?
+        } else {
+            buffer.to_fortran_vec(py)?
+        }))
     }
 
     pub(super) fn as_slice(&self) -> &[f64] {

@@ -229,6 +229,11 @@ one-dimensional NumPy response `y` with shape `(n_samples,)`. The native fitting
 methods require finite, aligned, native-endian `float64` data.
 `PenalizedRegressor` converts dense numeric array-like input to this dtype.
 
+You can pass dense arrays in either C or Fortran order. Fitting automatically
+packs columns together for coordinate descent and for proximal gradient with
+screening or working sets. When both are disabled and observations outnumber
+features, proximal gradient keeps C-contiguous inputs in row order.
+
 Pass a SciPy CSC or CSR matrix or array for sparse designs. Convert other SciPy
 formats with `X.tocsc()` and call `sum_duplicates()` and `sort_indices()` if
 needed. Indices must be sorted and unique within each column of a CSC design or

@@ -19,7 +19,7 @@ class _DenseInputs:
     def _snapshot(self) -> tuple[list[float], list[float]]: ...
 
 def _prepare_dense_inputs(
-    x: object, y: object, *, copy: bool = True
+    x: object, y: object, *, copy: bool = True, solver: _Solver | None = None
 ) -> _DenseInputs: ...
 
 class _Lasso:
