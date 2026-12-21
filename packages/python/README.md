@@ -247,8 +247,8 @@ sparse storage. SciPy is only needed to supply SciPy inputs.
 
 The native API copies input buffers into Rust-owned storage when fitting or
 predicting. Keep the buffers unchanged until the call returns. A CSC snapshot
-copies the stored values, row indices, and column pointers. Rust converts a
-checked CSR snapshot to CSC before using it.
+copies the stored values, row indices, and column pointers. For CSR input, Rust
+reads the buffers in chunks and writes directly into CSC storage.
 
 ## Citation
 

@@ -139,7 +139,7 @@ class SparseTests(unittest.TestCase):
                         )
 
     def test_regularization_paths_match_dense(self) -> None:
-        from scipy.sparse import csc_array, csc_matrix
+        from scipy.sparse import csc_array, csc_matrix, csr_array, csr_matrix
 
         rng = np.random.default_rng(42)
         x = rng.normal(size=(30, 5))
@@ -163,12 +163,12 @@ class SparseTests(unittest.TestCase):
             dense = Problem(x, datafit, penalty).fit_regularization_path_with(
                 solver, options
             )
-            for convert in (csc_array, csc_matrix):
+            for convert in (csc_array, csc_matrix, csr_array, csr_matrix):
                 with self.subTest(
                     datafit=type(datafit),
                     solver=type(solver),
                     penalty=penalty,
-                    csc=convert,
+                    storage=convert,
                 ):
                     sparse = convert(x)
                     path = Problem(
@@ -274,6 +274,61 @@ class SparseTests(unittest.TestCase):
             np.testing.assert_allclose(
                 path.predict(sparse), native_cv.refit_path.predict(sparse), atol=1e-6
             )
+
+    def test_csr_snapshots_across_buffer_boundaries(self) -> None:
+        from scipy.sparse import csr_array, csr_matrix
+
+        from shrinkage import _shrinkage
+
+        # A long row crosses several chunks. Empty rows straddle a pointer
+        # chunk boundary and every other column is empty.
+        width = 65539
+        shape = (65540, 2 * width)
+        beta = np.linspace(-1.0, 2.0, shape[1])
+        values = np.arange(width + 2, dtype=np.float64) % 13
+        indices = np.concatenate(([4], np.arange(width) * 2, [0]))
+        offsets = np.full(shape[0] + 1, width + 1)
+        offsets[:2] = [0, 1]
+        offsets[-1] += 1
+        expected = np.zeros(shape[0])
+        expected[0] = values[0] * beta[4]
+        expected[1] = values[1:-1] @ beta[::2]
+        expected[-1] = values[-1] * beta[0]
+        for kind, dtype, stride in product(
+            (csr_array, csr_matrix), (np.int32, np.int64), (1, -2)
+        ):
+            x = kind(shape, dtype=np.float64)
+            for name, source in (
+                ("data", values),
+                ("indices", indices.astype(dtype)),
+                ("indptr", offsets.astype(np.int64 if dtype == np.int32 else np.int32)),
+            ):
+                storage = np.empty(source.size * abs(stride), dtype=source.dtype)
+                view = storage[::stride]
+                view[:] = source
+                view.flags.writeable = False
+                setattr(x, name, view)
+            with self.subTest(kind=kind, dtype=dtype, stride=stride):
+                actual = _shrinkage._predict_sparse(x, beta.tolist(), 0.0)
+                np.testing.assert_allclose(actual, expected, atol=1e-8)
+
+    def test_csr_rejects_malformed_late_entries(self) -> None:
+        from scipy.sparse import csr_array
+
+        from shrinkage import _shrinkage
+
+        n = 65539
+        x = csr_array(np.ones((1, n)))
+        for index in (16384, 32768, 65536, n - 1):
+            x.indices[index] = index - 1
+            with self.assertRaisesRegex(ValueError, "invalid CSR"):
+                _shrinkage._predict_sparse(x, [1.0] * n, 0.0)
+            x.indices[index] = index
+        x.data[-1] = np.inf
+        with self.assertRaisesRegex(ValueError, "finite"):
+            _shrinkage._predict_sparse(x, [1.0] * n, 0.0)
+        empty = csr_array((5, 0), dtype=np.float64)
+        self.assertEqual(_shrinkage._predict_sparse(empty, [], 2.0), [2.0] * 5)
 
     def test_ownership_and_malformed_buffers(self) -> None:
         from scipy.sparse import coo_array, csc_array, csr_array

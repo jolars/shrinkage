@@ -1,5 +1,21 @@
 # Python benchmarks
 
+## CSR input
+
+Use a release build on Linux. Run each index width in a fresh process so the
+peak resident set size reflects a single case.
+
+```sh
+devenv shell -- uv run --no-sync --project packages/python python packages/python/benchmarks/csr_snapshot.py 32
+devenv shell -- uv run --no-sync --project packages/python python packages/python/benchmarks/csr_snapshot.py 64
+```
+
+The benchmark reports the extension path and hash, the process memory peak
+before and after the first prediction, and median time over seven calls. Each
+call includes input validation, CSR conversion, multiplication, and returning
+predictions to Python. The benchmark checks predictions against SciPy outside
+the timed section.
+
 ## Lasso convergence
 
 The benchmark compares Shrinkage, scikit-learn, skglm, and Celer on BRCA1,
