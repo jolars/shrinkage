@@ -793,3 +793,39 @@ fn restricted_progress_expands_the_working_set_until_all_violations_are_resolved
         close(coefficient, 0.76);
     }
 }
+
+#[cfg(feature = "faer_v0_24")]
+#[test]
+fn dense_correlations_follow_the_portable_matrix_policy() {
+    use lazymatrix::{Execution, Simd};
+
+    // Fusing the second product with the first leaves a nonzero remainder.
+    let delta = 2.0_f64.powi(-27);
+    let check = |n, p| {
+        let x = faer::Mat::from_fn(n, p, |i, _| match i {
+            0 => -1.0,
+            16 => 1.0 + delta,
+            _ => 0.0,
+        });
+        let data = (&x).with_execution(Execution::default().with_simd(Simd::Portable));
+        let matrix = LazyMatrix::from_column_parts(data, None, None);
+        let mut y = vec![0.0; n];
+        y[0] = 1.0;
+        y[16] = 1.0 - delta;
+        let residual = Residual::new(&y, 0.0).unwrap();
+        let column = matrix.column(0);
+        let summary = ColumnSummary::new(&column).unwrap();
+        let expected = column.dot_with_sum(&y, residual.base_sum);
+        assert_eq!(residual.dot(&column, &summary, 1).unwrap(), expected);
+        let mut correlations = vec![f64::NAN; p];
+        column_dots(&matrix, &y, residual.base_sum, &mut correlations);
+        assert_eq!(correlations, vec![expected; p]);
+    };
+    check(69, 1);
+    #[cfg(feature = "parallel")]
+    rayon::ThreadPoolBuilder::new()
+        .num_threads(2)
+        .build()
+        .unwrap()
+        .install(|| check(4097, 64));
+}

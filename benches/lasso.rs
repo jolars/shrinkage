@@ -14,11 +14,6 @@ mod fixture;
 mod column_products;
 
 #[cfg(feature = "parallel")]
-#[allow(dead_code)]
-#[path = "../src/solver/dense.rs"]
-mod dense;
-
-#[cfg(feature = "parallel")]
 fn benchmark_full_correlations(c: &mut Criterion) {
     use lazymatrix::LazyMatrix;
     use rayon::ThreadPoolBuilder;

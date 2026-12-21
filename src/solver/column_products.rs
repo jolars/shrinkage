@@ -14,7 +14,7 @@ pub(super) fn column_dots<M: RawColumns<f64>>(
         const MIN_ENTRIES: usize = 256 * 1024;
         let large = output.len() > 1 && input.len().saturating_mul(output.len()) >= MIN_ENTRIES;
         if let Some(data) = large.then(|| matrix.data().shared_columns()).flatten() {
-            use lazymatrix::RawColumn;
+            use lazymatrix::{MatrixShape, RawColumn};
             use rayon::prelude::*;
 
             let workers = rayon::current_num_threads().min(output.len());
@@ -24,6 +24,8 @@ pub(super) fn column_dots<M: RawColumns<f64>>(
                     .fold(0usize, usize::saturating_add)
                     >= MIN_ENTRIES
             {
+                // Shared views can omit the input matrix's execution wrapper.
+                let data = data.with_execution(matrix.execution_policy());
                 let shared = matrix.normalization().view().apply(data);
                 let chunk = output.len().div_ceil(workers.saturating_mul(4));
                 output
@@ -31,7 +33,7 @@ pub(super) fn column_dots<M: RawColumns<f64>>(
                     .with_min_len(chunk)
                     .enumerate()
                     .for_each(|(j, value)| {
-                        *value = super::dense::column_dot(&shared.column(j), input, input_sum);
+                        *value = shared.column(j).dot_with_sum(input, input_sum);
                     });
                 return;
             }
@@ -39,7 +41,7 @@ pub(super) fn column_dots<M: RawColumns<f64>>(
     }
 
     for (j, value) in output.iter_mut().enumerate() {
-        *value = super::dense::column_dot(&matrix.column(j), input, input_sum);
+        *value = matrix.column(j).dot_with_sum(input, input_sum);
     }
 }
 

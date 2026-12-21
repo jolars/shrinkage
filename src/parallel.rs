@@ -154,6 +154,10 @@ impl<M> ParallelMatrix<'_, M> {
 }
 
 impl<M: MatrixShape> MatrixShape for ParallelMatrix<'_, M> {
+    fn execution_policy(&self) -> MatrixExecution {
+        self.matrix.as_inner().execution_policy()
+    }
+
     fn nrows(&self) -> usize {
         self.matrix.nrows()
     }
@@ -357,6 +361,13 @@ mod tests {
                     assert!(matrix.shared_columns().is_none());
                     execution.install(|| {
                         assert_eq!(matrix.shared_columns().is_some(), parallel);
+                        let portable = execution.matrix((&x).with_execution(
+                            MatrixExecution::default().with_simd(lazymatrix::Simd::Portable),
+                        ));
+                        assert_eq!(
+                            portable.execution_policy().simd(),
+                            lazymatrix::Simd::Portable
+                        );
                         let serial =
                             execution.matrix(WithExecution::new(&x, MatrixExecution::serial()));
                         assert!(serial.shared_columns().is_none());

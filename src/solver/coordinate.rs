@@ -85,7 +85,7 @@ impl Residual {
         summary: &ColumnSummary,
         iteration: usize,
     ) -> Result<f64, NumericalFailure> {
-        let dot = super::dense::column_dot(column, &self.base, self.base_sum);
+        let dot = column.dot_with_sum(&self.base, self.base_sum);
         self.add_offset(dot, summary, iteration)
     }
 

@@ -46,6 +46,20 @@ whole paired comparison in one session. Complete preparation before timing.
 Avoid measuring debug builds, tracing observers, or a copied implementation of
 the suspected production kernel.
 
+## Dense SIMD
+
+```sh
+devenv shell -- cargo bench --locked --no-default-features \
+  --features faer_v0_24 --bench dense_simd
+```
+
+The benchmark alternates LazyMatrix's automatic and portable SIMD policies on
+the same dense inputs. Each sample reports the mean time per fit across five
+fits, including preprocessing. Before timing, the harness recomputes objectives
+and checks the Lasso KKT conditions and the SLOPE proximal-gradient mapping. The
+policy applies to the input matrix. Shrinkage selects its residual update kernel
+independently.
+
 ## Proximal gradient storage layouts
 
 ```sh
