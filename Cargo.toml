@@ -290,3 +290,8 @@ required-features = ["sprs_v0_11"]
 name = "lasso_layout"
 harness = false
 required-features = ["ndarray_v0_17"]
+
+[[bench]]
+name = "pool_overhead"
+harness = false
+required-features = ["parallel", "faer_v0_24"]

@@ -70,26 +70,22 @@ impl Design {
     ) -> Result<T, crate::common::DetachedError> {
         use crate::common::DetachedError;
         use shrinkage::parallel::Execution;
-        use std::env;
 
-        let requested = match requested {
-            Some(threads) => Some(threads),
-            None => {
-                let invalid =
-                    || DetachedError::value("SHRINKAGE_NUM_THREADS must be a positive integer");
-                match env::var("SHRINKAGE_NUM_THREADS") {
-                    Ok(value) => Some(value.parse::<NonZeroUsize>().map_err(|_| invalid())?),
-                    Err(env::VarError::NotPresent) => None,
-                    Err(env::VarError::NotUnicode(_)) => return Err(invalid()),
-                }
-            }
-        };
+        let threads =
+            shrinkage::parallel::thread_budget(requested, None).map_err(DetachedError::value)?;
         let (stored_values, columns) = match self {
             Self::Dense(dense) => (dense.values.as_slice().len(), dense.shape.1),
             Self::Csc(sparse) => (sparse.val().len(), sparse.ncols()),
         };
-        Execution::with_path_pool(requested, stored_values, columns, folds, path_points, fit)
-            .map_err(DetachedError::runtime)?
+        Execution::with_path_pool(
+            Some(threads),
+            stored_values,
+            columns,
+            folds,
+            path_points,
+            fit,
+        )
+        .map_err(DetachedError::runtime)?
     }
 
     fn nrows(&self) -> usize {

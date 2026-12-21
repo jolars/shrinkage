@@ -54,7 +54,10 @@ Cross-validation fits folds concurrently, and large designs use parallel feature
 normalization. Set `n_threads` on `Lasso`, `PenalizedRegressor`, or a solver
 configuration to set the budget. For example, `Lasso(0.1, n_threads=1)` fits
 serially. With `n_threads=None`, Shrinkage reads `SHRINKAGE_NUM_THREADS` if set
-and otherwise uses up to eight available CPUs.
+and otherwise uses half the available CPUs, rounded down, with a minimum of one
+and a maximum of eight. CPU availability and a positive `OMP_THREAD_LIMIT` cap
+explicit requests and apply before the default is calculated. Set `n_threads=1`
+when running many fits in parallel workers to avoid competing for the same CPUs.
 
 ## Composable regression
 

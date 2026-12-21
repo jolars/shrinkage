@@ -24,6 +24,23 @@ fn field(list: &List, name: &str) -> Result<Robj> {
 }
 
 #[extendr]
+fn shrinkage_thread_budget_native(requested: Robj, checking: bool) -> Result<i32> {
+    use std::num::NonZeroUsize;
+
+    let requested = if requested.is_null() {
+        None
+    } else {
+        Some(
+            NonZeroUsize::new(requested.try_into()?)
+                .ok_or_else(|| error("n_threads must be positive"))?,
+        )
+    };
+    let limit = if checking { NonZeroUsize::new(2) } else { None };
+    let budget = shrinkage_core::parallel::thread_budget(requested, limit).map_err(error)?;
+    i32::try_from(budget.get()).map_err(error)
+}
+
+#[extendr]
 fn shrinkage_fit_native(
     design: List,
     y: &[f64],
@@ -126,5 +143,6 @@ fn csr_to_csc(
 
 extendr_module! {
     mod shrinkage;
+    fn shrinkage_thread_budget_native;
     fn shrinkage_fit_native;
 }

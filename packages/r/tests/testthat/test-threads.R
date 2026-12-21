@@ -1,5 +1,7 @@
 test_that("R check limits apply to explicit and automatic thread requests", {
-  withr::local_envvar(c(`_R_CHECK_LIMIT_CORES_` = "true", OMP_THREAD_LIMIT = ""))
+  withr::local_envvar(c(
+    `_R_CHECK_LIMIT_CORES_` = "true", OMP_THREAD_LIMIT = "", SHRINKAGE_NUM_THREADS = NA
+  ))
   expect_identical(thread_budget(NULL), 1L)
   expect_lte(thread_budget(16L), 2L)
   withr::local_envvar(c(`_R_CHECK_LIMIT_CORES_` = "", OMP_THREAD_LIMIT = "1"))
@@ -72,4 +74,17 @@ test_that("parallel IRLS column summaries preserve a logistic ridge fit", {
   expect_equal(coef(parallel), coef(serial), tolerance = 1e-8)
   expect_equal(parallel$diagnostics$objective, serial$diagnostics$objective, tolerance = 1e-10)
   expect_equal(parallel$diagnostics$stopping_value, serial$diagnostics$stopping_value, tolerance = 1e-8)
+})
+
+test_that("thread budgets honor the environment and explicit overrides", {
+  withr::local_envvar(c(
+    SHRINKAGE_NUM_THREADS = "1", OMP_THREAD_LIMIT = "", `_R_CHECK_LIMIT_CORES_` = ""
+  ))
+  expect_identical(thread_budget(NULL), 1L)
+  withr::local_envvar(c(SHRINKAGE_NUM_THREADS = "0"))
+  expect_error(thread_budget(NULL), "SHRINKAGE_NUM_THREADS")
+  expect_identical(thread_budget(1L), 1L)
+  withr::local_envvar(c(SHRINKAGE_NUM_THREADS = "16", OMP_THREAD_LIMIT = "1"))
+  expect_identical(thread_budget(NULL), 1L)
+  expect_identical(thread_budget(16L), 1L)
 })

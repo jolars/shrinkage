@@ -17,9 +17,12 @@
 #' @param tolerance Positive convergence tolerance. The default and criterion
 #'   depend on the solver.
 #' @param max_iterations Positive iteration limit.
-#' @param n_threads Maximum number of fitting threads. The default uses half
-#'   of the available cores, capped at eight. R check limits also apply to
-#'   explicit requests. Use 1 for serial fitting.
+#' @param n_threads Maximum number of fitting threads. Use 1 for serial fitting.
+#'   A positive integer overrides `SHRINKAGE_NUM_THREADS`. With neither set,
+#'   the default uses half the available CPUs, rounded down, with a minimum
+#'   of one and a maximum of eight. CPU availability, a positive
+#'   `OMP_THREAD_LIMIT`, and R package check limits apply before the default
+#'   is calculated and also cap explicit requests.
 #' @return
 #' A `shrinkage_fit` for one penalty, a `shrinkage_path` for a path
 #' specification, or a `shrinkage_cv` when requesting cross-validation.

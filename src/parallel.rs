@@ -1,5 +1,7 @@
 //! Scoped Rayon execution for matrix operations and cross-validation.
 
+mod budget;
+pub use budget::thread_budget;
 use std::num::NonZeroUsize;
 
 use lazymatrix::{

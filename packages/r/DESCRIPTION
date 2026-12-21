@@ -22,7 +22,6 @@ Depends:
 Imports:
     Matrix,
     methods,
-    parallel,
     stats
 Suggests:
     knitr,

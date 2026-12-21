@@ -48,9 +48,12 @@ depend on the solver.}
 
 \item{max_iterations}{Positive iteration limit.}
 
-\item{n_threads}{Maximum number of fitting threads. The default uses half
-of the available cores, capped at eight. R check limits also apply to
-explicit requests. Use 1 for serial fitting.}
+\item{n_threads}{Maximum number of fitting threads. Use 1 for serial fitting.
+A positive integer overrides \code{SHRINKAGE_NUM_THREADS}. With neither set,
+the default uses half the available CPUs, rounded down, with a minimum
+of one and a maximum of eight. CPU availability, a positive
+\code{OMP_THREAD_LIMIT}, and R package check limits apply before the default
+is calculated and also cap explicit requests.}
 }
 \value{
 A \code{shrinkage_fit} for one penalty, a \code{shrinkage_path} for a path
