@@ -17,23 +17,25 @@ fn measure(
     work: impl Fn(&Execution<'_>),
 ) {
     let run = |reuse| {
-        if reuse {
-            Execution::with_pool(Some(threads), n * p, p, None, |execution| {
-                work(execution);
-                let start = Instant::now();
-                for _ in 0..batch {
-                    work(execution);
-                }
-                start.elapsed()
-            })
-            .unwrap()
-        } else {
-            let start = Instant::now();
-            for _ in 0..batch {
+        let call = || {
+            if reuse {
+                Execution::with_reused_path_pool(Some(threads), n * p, p, None, 0, &work).unwrap();
+            } else {
                 Execution::with_pool(Some(threads), n * p, p, None, &work).unwrap();
             }
-            start.elapsed()
+        };
+        if reuse {
+            call();
         }
+        let start = Instant::now();
+        for _ in 0..batch {
+            call();
+        }
+        let elapsed = start.elapsed();
+        if reuse {
+            shrinkage::parallel::clear_thread_pool();
+        }
+        elapsed
     };
     for repeat in 0..11 {
         let mut times = [0.0; 2];

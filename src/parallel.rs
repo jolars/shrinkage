@@ -1,7 +1,11 @@
-//! Scoped Rayon execution for matrix operations and cross-validation.
+//! Scoped and reusable Rayon pools for matrix operations and cross-validation.
 
 mod budget;
+mod cache;
+
 pub use budget::thread_budget;
+pub use cache::clear_thread_pool;
+
 use std::num::NonZeroUsize;
 
 use lazymatrix::{
@@ -57,6 +61,35 @@ impl Execution<'_> {
         points: usize,
         fit: impl FnOnce(&Execution<'_>) -> T,
     ) -> Result<T, ThreadPoolBuildError> {
+        Self::run(requested, stored_values, columns, folds, points, false, fit)
+    }
+
+    /// Like [Self::with_path_pool], but reuse one pool per calling thread.
+    /// A different effective worker count replaces the idle pool. Inline
+    /// calls leave it untouched. Use [clear_thread_pool] to release it.
+    ///
+    /// # Errors
+    /// Returns an error if Rayon cannot start the requested workers.
+    pub fn with_reused_path_pool<T>(
+        requested: Option<NonZeroUsize>,
+        stored_values: usize,
+        columns: usize,
+        folds: Option<usize>,
+        points: usize,
+        fit: impl FnOnce(&Execution<'_>) -> T,
+    ) -> Result<T, ThreadPoolBuildError> {
+        Self::run(requested, stored_values, columns, folds, points, true, fit)
+    }
+
+    fn run<T>(
+        requested: Option<NonZeroUsize>,
+        stored_values: usize,
+        columns: usize,
+        folds: Option<usize>,
+        points: usize,
+        reuse: bool,
+        fit: impl FnOnce(&Execution<'_>) -> T,
+    ) -> Result<T, ThreadPoolBuildError> {
         let threads = requested.map_or_else(
             || {
                 std::thread::available_parallelism()
@@ -87,16 +120,20 @@ impl Execution<'_> {
                 path_options: None,
             }));
         }
-        ThreadPoolBuilder::new().num_threads(threads).build_scoped(
-            |worker| worker.run(),
-            |pool| {
-                fit(&Execution {
-                    pool: Some(pool),
-                    parallel_products: folds.is_none() && path_options.is_none(),
-                    path_options,
-                })
-            },
-        )
+        let run = |pool: &ThreadPool| {
+            fit(&Execution {
+                pool: Some(pool),
+                parallel_products: folds.is_none() && path_options.is_none(),
+                path_options,
+            })
+        };
+        if reuse {
+            cache::with_pool(threads, run)
+        } else {
+            ThreadPoolBuilder::new()
+                .num_threads(threads)
+                .build_scoped(|worker| worker.run(), run)
+        }
     }
 
     /// Whether there are workers available for parallel fitting.
@@ -335,6 +372,58 @@ impl<M: WeightedGramKernel<f64>> WeightedGramKernel<f64> for ParallelMatrix<'_, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nested_fits_leave_the_outer_pool_available() {
+        let outer = cache::with_pool(2, |pool| {
+            let ids = pool.broadcast(|_| std::thread::current().id());
+            cache::with_pool(2, |nested| {
+                assert!(
+                    nested
+                        .broadcast(|_| std::thread::current().id())
+                        .iter()
+                        .all(|id| !ids.contains(id))
+                );
+            })
+            .unwrap();
+            ids
+        })
+        .unwrap();
+        cache::with_pool(2, |pool| {
+            assert_eq!(outer, pool.broadcast(|_| std::thread::current().id()));
+        })
+        .unwrap();
+        clear_thread_pool();
+    }
+
+    #[test]
+    fn repeated_fits_reuse_workers_by_effective_budget() {
+        let workers = |threads, folds| {
+            Execution::with_reused_path_pool(
+                NonZeroUsize::new(threads),
+                256 * 1024,
+                8,
+                folds,
+                0,
+                |execution| {
+                    execution
+                        .pool
+                        .map(|pool| pool.broadcast(|_| std::thread::current().id()))
+                        .unwrap_or_default()
+                },
+            )
+            .unwrap()
+        };
+        let first = workers(2, None);
+        assert_eq!(first.len(), 2);
+        assert!(workers(1, None).is_empty());
+        assert_eq!(first, workers(4, Some(2)));
+        assert_eq!(workers(3, None).len(), 3);
+        let second = workers(2, None);
+        assert_ne!(first, second);
+        clear_thread_pool();
+        assert_ne!(second, workers(2, None));
+    }
 
     #[cfg(feature = "faer_v0_24")]
     #[test]

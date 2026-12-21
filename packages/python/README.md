@@ -59,6 +59,11 @@ and a maximum of eight. CPU availability and a positive `OMP_THREAD_LIMIT` cap
 explicit requests and apply before the default is calculated. Set `n_threads=1`
 when running many fits in parallel workers to avoid competing for the same CPUs.
 
+Each calling thread keeps one pool for repeated parallel fits. A different
+worker count replaces the pool. Serial fits leave existing workers idle. If you
+start Python processes after a parallel fit, use the `spawn` or `forkserver`
+start method where available. Forking a multithreaded process can deadlock.
+
 ## Composable regression
 
 Use `PenalizedRegressor` to configure the penalty and solver before passing
