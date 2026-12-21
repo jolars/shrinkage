@@ -92,20 +92,19 @@ cargo bench --locked --no-default-features --features parallel,faer_v0_24 --benc
 The harness alternates the order of fresh and reused pools over 11 paired
 batches. Each batch runs 100 minimal dispatches or 10 Gaussian lasso fits. The
 fresh case creates and joins a scoped pool for each call. The reused case warms
-one pool before timing, looks it up on every call through the same API as R and
-Python, and joins it afterward. One thread runs inline. The harness checks
-convergence, objective, and KKT conditions before timing each design and thread
-count.
+one pool before timing and joins it afterward. One thread runs inline. The
+harness checks convergence, objective, and KKT conditions before timing each
+design and thread count.
 
 On an AMD Ryzen 7 8700G with 16 logical CPUs, the median paired difference in
 microseconds per call (fresh minus reused) was as follows.
 
   | Threads | Minimal dispatch | 2048 × 128 fit | 8192 × 128 fit |
   | ------: | ---------------: | -------------: | -------------: |
-  |       1 |              0.0 |           -0.2 |           -6.0 |
-  |       2 |             29.7 |           75.9 |          377.4 |
-  |       4 |             50.5 |           29.1 |          182.1 |
-  |       8 |            104.7 |           97.5 |           92.2 |
+  |       1 |              0.0 |            0.2 |            2.1 |
+  |       2 |             29.2 |          103.8 |          441.2 |
+  |       4 |             50.2 |           58.4 |          300.5 |
+  |       8 |             94.1 |           90.8 |          192.9 |
 
 Minimal dispatch estimates the cost of starting workers, dispatching the first
 task, and joining workers. Full fits also reflect scheduling and cache effects.

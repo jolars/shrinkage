@@ -229,7 +229,7 @@ impl Request {
         } else {
             0
         };
-        Execution::with_reused_path_pool(
+        Execution::with_path_pool(
             Some(self.n_threads),
             stored_values,
             x.ncols(),

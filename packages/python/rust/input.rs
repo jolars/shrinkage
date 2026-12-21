@@ -77,7 +77,7 @@ impl Design {
             Self::Dense(dense) => (dense.values.as_slice().len(), dense.shape.1),
             Self::Csc(sparse) => (sparse.val().len(), sparse.ncols()),
         };
-        Execution::with_reused_path_pool(
+        Execution::with_path_pool(
             Some(threads),
             stored_values,
             columns,

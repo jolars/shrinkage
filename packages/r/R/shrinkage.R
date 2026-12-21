@@ -23,9 +23,6 @@
 #'   of one and a maximum of eight. CPU availability, a positive
 #'   `OMP_THREAD_LIMIT`, and R package check limits apply before the default
 #'   is calculated and also cap explicit requests.
-#'   Repeated parallel fits reuse workers until the worker count changes.
-#'   Serial fits leave existing workers idle. If you start parallel R
-#'   processes after a threaded fit, prefer a PSOCK cluster to forking.
 #' @return
 #' A `shrinkage_fit` for one penalty, a `shrinkage_path` for a path
 #' specification, or a `shrinkage_cv` when requesting cross-validation.

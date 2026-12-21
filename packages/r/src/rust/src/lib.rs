@@ -24,11 +24,6 @@ fn field(list: &List, name: &str) -> Result<Robj> {
 }
 
 #[extendr]
-fn shrinkage_clear_pool_native() {
-    shrinkage_core::parallel::clear_thread_pool();
-}
-
-#[extendr]
 fn shrinkage_thread_budget_native(requested: Robj, checking: bool) -> Result<i32> {
     use std::num::NonZeroUsize;
 
@@ -148,7 +143,6 @@ fn csr_to_csc(
 
 extendr_module! {
     mod shrinkage;
-    fn shrinkage_clear_pool_native;
     fn shrinkage_thread_budget_native;
     fn shrinkage_fit_native;
 }
