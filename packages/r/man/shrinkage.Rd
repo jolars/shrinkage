@@ -21,8 +21,8 @@ shrinkage(
 )
 }
 \arguments{
-\item{x}{Finite numeric matrix or Matrix \code{dgCMatrix}. Rows are observations
-and columns are features.}
+\item{x}{Finite numeric matrix or a sparse \code{dgCMatrix} or \code{dgRMatrix}
+from Matrix. Rows are observations and columns are features.}
 
 \item{y}{Finite numeric response vector with one value per observation.
 Binomial responses must be in \verb{[0, 1]}. For multivariate Gaussian loss,

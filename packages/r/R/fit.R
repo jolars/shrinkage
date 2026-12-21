@@ -22,24 +22,43 @@ count <- function(x, name, minimum = 1L) {
   as.integer(x)
 }
 
-design <- function(x) {
-  if (is(x, "dgCMatrix")) {
+finite_design <- function(x) {
+  # Check the extremes without allocating one logical value per entry.
+  !length(x) || (is.finite(min(x)) && is.finite(max(x)))
+}
+
+validate_design <- function(x) {
+  if (is(x, "dgCMatrix") || is(x, "dgRMatrix")) {
     validObject(x)
-    values <- slot(x, "x")
-    if (!all(is.finite(values))) {
+    if (!finite_design(slot(x, "x"))) {
       stop("x must be finite", call. = FALSE)
     }
+  } else if (
+    !is.matrix(x) || !is.numeric(x) ||
+      !typeof(x) %in% c("double", "integer") || !finite_design(x)
+  ) {
+    stop(
+      "x must be a finite numeric matrix, dgCMatrix, or dgRMatrix",
+      call. = FALSE
+    )
+  }
+  invisible(NULL)
+}
+
+design <- function(x) {
+  validate_design(x)
+  csr <- is(x, "dgRMatrix")
+  if (csr || is(x, "dgCMatrix")) {
     return(list(
       dim = dim(x),
-      values = values,
+      values = slot(x, "x"),
       offsets = slot(x, "p"),
-      indices = slot(x, "i")
+      indices = slot(x, if (csr) "j" else "i"),
+      csr = csr
     ))
   }
-  if (!is.matrix(x) || !numeric_values(x)) {
-    stop("x must be a finite numeric matrix or dgCMatrix", call. = FALSE)
-  }
-  list(dim = dim(x), values = as.double(x), offsets = NULL)
+  values <- if (is.double(x)) x else as.double(x)
+  list(dim = dim(x), values = values, offsets = NULL)
 }
 
 as_penalty <- function(penalty) {
@@ -125,7 +144,7 @@ coef.shrinkage_cv <- function(object, ...) {
 }
 
 predict_columns <- function(newdata, coefficients) {
-  design(newdata)
+  validate_design(newdata)
   if (ncol(newdata) != nrow(coefficients) - 1L) {
     stop(
       "newdata must have the same number of columns as the training matrix",

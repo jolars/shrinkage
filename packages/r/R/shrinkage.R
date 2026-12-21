@@ -1,7 +1,7 @@
 #' Fit a regularized model
 #'
-#' @param x Finite numeric matrix or Matrix `dgCMatrix`. Rows are observations
-#'   and columns are features.
+#' @param x Finite numeric matrix or a sparse `dgCMatrix` or `dgRMatrix`
+#'   from Matrix. Rows are observations and columns are features.
 #' @param y Finite numeric response vector with one value per observation.
 #'   Binomial responses must be in `[0, 1]`. For multivariate Gaussian loss,
 #'   supply a numeric matrix with one response per column.

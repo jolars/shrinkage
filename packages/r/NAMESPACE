@@ -24,6 +24,7 @@ export(penalty_scaled)
 export(penalty_slope)
 export(shrinkage)
 importClassesFrom(Matrix,dgCMatrix)
+importClassesFrom(Matrix,dgRMatrix)
 importFrom(methods,
   is,
   slot,

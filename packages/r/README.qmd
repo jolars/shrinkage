@@ -12,7 +12,8 @@ execute:
 
 Fit regularized models with `shrinkage()`. Choose a loss and a penalty to fit
 one model, a regularization path, or a cross-validated path. The package accepts
-dense numeric matrices and sparse `Matrix::dgCMatrix` matrices.
+dense numeric matrices and sparse matrices in column-compressed (`dgCMatrix`) or
+row-compressed (`dgRMatrix`) form from Matrix.
 
 ## Installation
 

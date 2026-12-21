@@ -76,8 +76,8 @@ for ownership, copying, and validation details.
 
 The R package fits regularized models through `shrinkage()`. Choose a loss and a
 penalty to fit a model, a regularization path, or a cross-validated path with
-dense numeric matrices or sparse `Matrix::dgCMatrix` inputs. Install from GitHub
-with [pak](https://pak.r-lib.org/).
+dense numeric matrices or sparse `dgCMatrix` and `dgRMatrix` inputs from Matrix.
+Install from GitHub with [pak](https://pak.r-lib.org/).
 
 ```r
 pak::pak("jolars/shrinkage/packages/r")

@@ -53,34 +53,75 @@ fn shrinkage_fit_native(
     }
 
     let indices = field(&design, "indices")?;
-    let as_indices = |value: &Robj| -> Result<Vec<usize>> {
-        value
-            .as_integer_slice()
-            .ok_or_else(|| error("invalid CSC indices"))?
-            .iter()
-            .map(|&index| usize::try_from(index).map_err(error))
-            .collect()
-    };
-    let offsets = as_indices(&offsets)?;
-    let indices = as_indices(&indices)?;
-    if offsets.len() != cols + 1
+    let csr: bool = field(&design, "csr")?.try_into()?;
+    let offsets = offsets
+        .as_integer_slice()
+        .ok_or_else(|| error("invalid sparse pointers"))?;
+    let indices = indices
+        .as_integer_slice()
+        .ok_or_else(|| error("invalid sparse indices"))?;
+    let (outer, inner) = if csr { (rows, cols) } else { (cols, rows) };
+    if offsets.len() != outer + 1
         || offsets.first() != Some(&0)
-        || offsets.last() != Some(&values.len())
+        || offsets.last().and_then(|&v| usize::try_from(v).ok()) != Some(values.len())
         || indices.len() != values.len()
         || offsets.windows(2).any(|pair| pair[0] > pair[1])
-        || indices.iter().any(|&index| index >= rows)
+        || indices
+            .iter()
+            .any(|&index| index < 0 || index as usize >= inner)
         || offsets.windows(2).any(|pair| {
-            indices[pair[0]..pair[1]]
+            indices[pair[0] as usize..pair[1] as usize]
                 .windows(2)
                 .any(|indices| indices[0] >= indices[1])
         })
     {
-        return Err(error("invalid dgCMatrix CSC storage"));
+        return Err(error("invalid compressed sparse matrix storage"));
     }
 
+    // LazyMatrix's faer adapter requires usize indices. Borrow CSC values
+    // directly and widen only the validated pointers and row indices.
+    let converted;
+    let (offsets, indices, values) = if csr {
+        let (p, i, data) = csr_to_csc(cols, offsets, indices, values);
+        converted = data;
+        (p, i, converted.as_slice())
+    } else {
+        let widen = |x: &[i32]| x.iter().map(|&v| v as usize).collect::<Vec<_>>();
+        (widen(offsets), widen(indices), values)
+    };
     let symbolic = SymbolicSparseColMatRef::new_checked(rows, cols, &offsets, None, &indices);
     let x = SparseColMatRef::new(symbolic, values);
     request.fit(&x, y, values.len())
+}
+
+/// Scatter validated R slots directly into CSC, visiting rows in sorted order.
+fn csr_to_csc(
+    cols: usize,
+    pointers: &[i32],
+    columns: &[i32],
+    values: &[f64],
+) -> (Vec<usize>, Vec<usize>, Vec<f64>) {
+    let mut offsets = vec![0; cols + 1];
+    for &col in columns {
+        offsets[col as usize + 1] += 1;
+    }
+    for j in 0..cols {
+        offsets[j + 1] += offsets[j];
+    }
+    let mut indices = vec![0; values.len()];
+    let mut data = vec![0.0; values.len()];
+    for (row, range) in pointers.windows(2).enumerate() {
+        for k in range[0] as usize..range[1] as usize {
+            let next = &mut offsets[columns[k] as usize];
+            indices[*next] = row;
+            data[*next] = values[k];
+            *next += 1;
+        }
+    }
+    // The insertion cursors now point to column ends. Restore starts.
+    offsets.rotate_right(1);
+    offsets[0] = 0;
+    (offsets, indices, data)
 }
 
 extendr_module! {
