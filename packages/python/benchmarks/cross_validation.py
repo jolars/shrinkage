@@ -1,363 +1,378 @@
-"""Time native lasso cross-validation after checking every training fit."""
+"""Metewand workers for native Gaussian lasso cross-validation."""
 
 from __future__ import annotations
 
-import argparse
-import json
 import os
 import platform
+import sys
 import warnings
 from dataclasses import dataclass
-from hashlib import file_digest, sha256
+from functools import cached_property
+from hashlib import file_digest
 from importlib.metadata import version
 from pathlib import Path
-from statistics import median, quantiles
-from time import perf_counter_ns
 
 import numpy as np
-from celer import LassoCV as CelerCV
-from joblib import effective_n_jobs, parallel_config
-from lasso import evaluate_solution, prepare_regression_data
-from sklearn.exceptions import ConvergenceWarning
-from sklearn.linear_model import LassoCV
-from sklearn.model_selection import KFold
-from threadpoolctl import threadpool_info, threadpool_limits
+from metewand import (
+    Artifact,
+    Dataset,
+    Evaluation,
+    Result,
+    read_json,
+    serve_evaluator,
+    serve_implementation,
+)
 
-from shrinkage import CrossValidation, Lasso, StoppingCriterion, _shrinkage
 
-ROOT = Path(__file__).resolve().parents[3]
-DOCS = ROOT / "packages/python/docs"
-TARGET = 1e-6
-SEED = 71
-WORKERS = (1, 8)
-REPETITIONS = 7
-TOLERANCE_REFINEMENTS = 6
-DATASETS = {
-    "BRCA1": ("datamonger:brca1@1", 0.1),
-    "AqSolDB": ("harvard-dataverse:aqsoldb@1", 0.01),
-    "Rhee2006": ("datamonger:rhee2006@1", 0.01),
-}
-METHODS = ("Shrinkage", "scikit-learn", "Celer")
-ITERATIONS = {"Shrinkage": 50_000, "scikit-learn": 50_000, "Celer": 1_000}
-TABLE_START = "<!-- benchmark-results:start -->"
-TABLE_END = "<!-- benchmark-results:end -->"
+def write_dataset(directory, x, y, metadata):
+    np.savez(directory / "design.npz", x=x, y=y)
+    return Dataset(metadata, [Artifact("design.npz", "application/octet-stream")])
+
+
+def materialize(context):
+    from lasso import prepare_regression_data
+
+    x, y, _, metadata = prepare_regression_data(
+        context.parameters["dataset_ref"], context.runtime["caches"].get("datamonger")
+    )
+    metadata["min_alpha_ratio"] = context.parameters["min_alpha_ratio"]
+    return write_dataset(context.output_dir, x, y, metadata)
+
+
+def example(context):
+    rng = np.random.default_rng(context.parameters["seed"])
+    x = np.asfortranarray(rng.normal(size=(100, 25)))
+    x -= x.mean(axis=0)
+    x /= x.std(axis=0)
+    y = x[:, 0] + rng.normal(size=len(x))
+    y -= y.mean()
+    metadata = {
+        "n_samples": len(y),
+        "n_features": x.shape[1],
+        "min_alpha_ratio": context.parameters["min_alpha_ratio"],
+    }
+    return write_dataset(context.output_dir, x, y, metadata)
+
+
+def read_design(directory):
+    archive = directory / "design.npz"
+    if archive.exists():
+        with np.load(archive, allow_pickle=False) as arrays:
+            return arrays["x"], arrays["y"]
+    # Small analytic reference cases use inline JSON.
+    data = read_json(directory / "data.json")
+    return np.asfortranarray(data["x"], dtype=float), np.asarray(data["y"], dtype=float)
+
+
+def prepare_grid(data, context):
+    from sklearn.model_selection import KFold
+
+    x, y = read_design(context.dataset_dir)
+    settings = context.problem_parameters
+    fold_ids = np.empty(len(y), dtype=np.int64)
+    cv = KFold(settings["n_folds"], shuffle=True, random_state=settings["fold_seed"])
+    for fold, (_, test) in enumerate(cv.split(x)):
+        fold_ids[test] = fold
+    anchor = np.max(np.abs(x.T @ y)) / len(y)
+    alphas = np.geomspace(anchor, data["min_alpha_ratio"] * anchor, settings["alphas"])
+    np.savez(context.output_dir / "grid.npz", fold_ids=fold_ids, alphas=alphas)
+    return Dataset(
+        {"alphas": alphas.tolist(), "n_folds": settings["n_folds"]},
+        [Artifact("grid.npz", "application/octet-stream")],
+    )
 
 
 @dataclass(frozen=True)
-class Result:
+class CVData:
+    x: np.ndarray
+    y: np.ndarray
+    alphas: np.ndarray
+    fold_ids: np.ndarray
+
+    @cached_property
+    def splits(self):
+        return [
+            (
+                np.flatnonzero(self.fold_ids != fold),
+                np.flatnonzero(self.fold_ids == fold),
+            )
+            for fold in np.unique(self.fold_ids)
+        ]
+
+    @classmethod
+    def read(cls, context):
+        x, y = read_design(context.dataset_dir)
+        with np.load(context.problem_dir / "grid.npz", allow_pickle=False) as grid:
+            return cls(x, y, grid["alphas"], grid["fold_ids"])
+
+
+@dataclass(frozen=True)
+class CVResult:
+    fold_coefficients: np.ndarray
+    refit_coefficients: np.ndarray
     scores: np.ndarray
     selected: int
-    coefficients: np.ndarray
 
 
-class Benchmark:
-    def __init__(self, x, y, alphas):
-        self.x, self.y, self.alphas = x, y, alphas
-        self.splits = list(KFold(10, shuffle=True, random_state=SEED).split(x))
-        self.fold_ids = np.empty(len(y), dtype=int)
-        for fold, (_, test) in enumerate(self.splits):
-            self.fold_ids[test] = fold
+def path_gaps(x, y, alphas, coefficients):
+    """Certify the whole path using dual-feasible scaled residuals."""
+    n = len(y)
+    residual = y[:, None] - x @ coefficients.T
+    squared_norm = np.einsum("ij,ij->j", residual, residual)
+    max_dot = np.max(np.abs(x.T @ residual), axis=0)
+    scale = n * alphas / np.maximum(n * alphas, max_dot)
+    primal = squared_norm / (2 * n) + alphas * np.abs(coefficients).sum(axis=1)
+    dual = (scale * (y @ residual) - 0.5 * scale**2 * squared_norm) / n
+    return (primal - dual) / (y @ y / (2 * n))
 
-    def fit(self, method, workers, tol, *, audit=False):
-        x, y, alphas = self.x, self.y, self.alphas
-        if method == "Shrinkage":
+
+def evaluate_cv(data, result, target):
+    x, y, alphas = data.x, data.y, data.alphas
+    k, p = len(alphas), x.shape[1]
+    n_folds = len(data.splits)
+    if (
+        result.fold_coefficients.shape != (n_folds, k, p)
+        or result.refit_coefficients.shape not in {(1, p), (k, p)}
+        or result.scores.shape != (n_folds, k)
+        or not 0 <= result.selected < k
+        or not all(
+            np.isfinite(values).all()
+            for values in (
+                result.fold_coefficients,
+                result.refit_coefficients,
+                result.scores,
+            )
+        )
+    ):
+        return Evaluation({}, "invalid")
+
+    scores, gaps = [], []
+    for (train, test), coefficients in zip(
+        data.splits, result.fold_coefficients, strict=True
+    ):
+        residual = y[test, None] - x[test] @ coefficients.T
+        scores.append(np.mean(residual**2, axis=0))
+        gaps.extend(
+            path_gaps(np.asfortranarray(x[train]), y[train], alphas, coefficients)
+        )
+    if not np.allclose(result.scores, scores, rtol=1e-8, atol=1e-12):
+        return Evaluation({}, "invalid")
+    if result.selected != int(np.argmin(result.scores.mean(axis=0))):
+        return Evaluation({}, "invalid")
+
+    refit_alphas = (
+        alphas if len(result.refit_coefficients) == k else alphas[[result.selected]]
+    )
+    refit_gaps = path_gaps(x, y, refit_alphas, result.refit_coefficients)
+    all_gaps = np.concatenate((gaps, refit_gaps))
+    if not np.isfinite(all_gaps).all() or all_gaps.min() < -1e-10:
+        return Evaluation({}, "invalid")
+    worst_gap = float(max(0.0, all_gaps.max()))
+    return Evaluation(
+        {
+            "max_relative_gap": worst_gap,
+            "max_fold_relative_gap": float(max(0.0, max(gaps))),
+            "max_refit_relative_gap": float(max(0.0, refit_gaps.max())),
+            "selected_alpha": float(alphas[result.selected]),
+        },
+        "reached" if worst_gap <= target else "not_reached",
+    )
+
+
+def evaluate(context):
+    data = CVData.read(context)
+    result = read_json(context.result_dir / "result.json")["data"]
+    if result.get("arrays"):
+        with np.load(
+            context.result_dir / result["arrays"], allow_pickle=False
+        ) as archive:
+            arrays = {name: archive[name] for name in archive.files}
+    else:
+        arrays = {
+            name: np.asarray(result[name])
+            for name in ("fold_coefficients", "refit_coefficients", "scores")
+        }
+    target = context.semantics["one_shot_completion"]["max_relative_gap"]
+    return evaluate_cv(data, CVResult(**arrays, selected=result["selected"]), target)
+
+
+class CVWorker:
+    def __init__(self, method):
+        self.method = method
+        self.software = {
+            "python": platform.python_version(),
+            "packages": {
+                name: version(name)
+                for name in (
+                    "shrinkage",
+                    "numpy",
+                    "scipy",
+                    "scikit-learn",
+                    "celer",
+                    "joblib",
+                    "datamonger",
+                    "metewand",
+                )
+            },
+        }
+        if method == "shrinkage":
+            from shrinkage import _shrinkage
+
+            extension = Path(_shrinkage.__file__).resolve()
+            self.software["native_extension_path"] = str(extension)
+            with extension.open("rb") as file:
+                self.software["native_extension_sha256"] = file_digest(
+                    file, "sha256"
+                ).hexdigest()
+
+    def prepare(self, context):
+        input_dirs = context.dataset_dir, context.problem_dir
+        if getattr(self, "input_dirs", None) != input_dirs:
+            self.data = CVData.read(context)
+            self.input_dirs = input_dirs
+        self.splits = self.data.splits
+        self.workers = context.parameters["workers"]
+        if self.method != "shrinkage":
+            from joblib import effective_n_jobs, parallel_config
+
+            with parallel_config(backend="threading"):
+                if effective_n_jobs(self.workers) != self.workers:
+                    raise RuntimeError("joblib cannot use the requested CV workers.")
+        return self.data
+
+    def warmup(self, data, context):
+        self.fit(data, 1e-3)
+
+    def execute(self, data, context):
+        return self.fit(data, context.observation_control["tolerance"])
+
+    def fit(self, data, tolerance):
+        x, y, alphas = data.x, data.y, data.alphas
+        if self.method == "shrinkage":
+            from shrinkage import CrossValidation, Lasso, StoppingCriterion
+
             model = Lasso(
                 alphas[0],
                 fit_intercept=False,
                 normalization="none",
-                stopping=StoppingCriterion.duality_gap(relative=tol),
-                max_iterations=ITERATIONS[method],
-                n_threads=workers,
+                stopping=StoppingCriterion.duality_gap(relative=tolerance),
+                max_iterations=50_000,
+                n_threads=self.workers,
             )
-            return model.cross_validate_path(
-                x, y, alphas, cv=CrossValidation(fold_ids=self.fold_ids)
-            ), None
+            fitted = model.cross_validate_path(
+                x, y, alphas, cv=CrossValidation(fold_ids=data.fold_ids)
+            )
+            return fitted, None
 
-        factory = LassoCV if method == "scikit-learn" else CelerCV
-        model = factory(
+        from joblib import parallel_config
+
+        if self.method == "scikit-learn":
+            from sklearn.linear_model import LassoCV
+        else:
+            from celer import LassoCV
+
+        sklearn = self.method == "scikit-learn"
+        model = LassoCV(
             alphas=alphas,
             cv=self.splits,
             fit_intercept=False,
-            n_jobs=workers,
-            tol=tol,
-            max_iter=ITERATIONS[method],
-            precompute="auto" if method == "scikit-learn" else False,
+            n_jobs=self.workers,
+            tol=tolerance / 2,
+            max_iter=50_000 if sklearn else 1_000,
+            precompute="auto" if sklearn else False,
         )
-        captured = None
-        if audit:
-            # Match training responses after fitting because joblib can
-            # complete folds in any order.
-            captured = []
-            path = model.path
 
-            def capture(train_x, train_y, **kwargs):
-                grid, coefficients, gaps = path(train_x, train_y, **kwargs)
-                captured.append((train_y.copy(), grid.copy(), coefficients.T.copy()))
-                return grid, coefficients, gaps
+        captured = []
+        path = model.path
 
-            model.path = capture
-        return model.fit(x, y), captured
+        def capture(x_train, y_train, **kwargs):
+            grid, coefficients, gaps = path(x_train, y_train, **kwargs)
+            captured.append((y_train, grid, coefficients.T))
+            return grid, coefficients, gaps
 
-    def result(self, method, fitted):
-        if method == "Shrinkage":
-            np.testing.assert_array_equal(fitted.fold_ids, self.fold_ids)
-            np.testing.assert_array_equal(fitted.refit_path.lambdas, self.alphas)
-            for path in fitted.fold_paths:
-                np.testing.assert_array_equal(path.lambdas, self.alphas)
-            return Result(
-                fitted.fold_scores, fitted.selected_index, fitted.fit.coefficients
-            )
-        np.testing.assert_array_equal(fitted.alphas_, self.alphas)
-        (selected,) = np.flatnonzero(self.alphas == fitted.alpha_)
-        return Result(fitted.mse_path_.T, int(selected), fitted.coef_)
+        model.path = capture
+        with parallel_config(backend="threading"):
+            return model.fit(x, y), captured
 
-    def audit(self, method, workers, tol):
-        fitted, captured = self.fit(method, workers, tol, audit=True)
-        result = self.result(method, fitted)
+    def extract(self, output):
+        fitted, captured = output
+        data = self.data
         if captured is None:
-            fold_coefficients = [path.coefficients for path in fitted.fold_paths]
-            refit_coefficients = fitted.refit_path.coefficients
-            refit_alphas = self.alphas
-        else:
-            fold_coefficients = []
-            for train, _ in self.splits:
-                # The benchmark datasets have distinct training responses for
-                # every split. Reject ambiguous matches instead of mislabeling.
-                (match,) = [
-                    fit for fit in captured if np.array_equal(fit[0], self.y[train])
-                ]
-                np.testing.assert_array_equal(match[1], self.alphas)
-                fold_coefficients.append(match[2])
-            assert len(captured) == len(self.splits)
-            refit_coefficients = result.coefficients[None, :]
-            refit_alphas = self.alphas[[result.selected]]
-
-        scores, gaps = [], []
-        for (train, test), coefficients in zip(
-            self.splits, fold_coefficients, strict=True
-        ):
-            residuals = self.y[test, None] - self.x[test] @ coefficients.T
-            scores.append(np.mean(residuals**2, axis=0))
-            gaps.extend(
-                path_gaps(
-                    np.asfortranarray(self.x[train]),
-                    self.y[train],
-                    self.alphas,
-                    coefficients,
-                )
+            np.testing.assert_array_equal(fitted.fold_ids, data.fold_ids)
+            for path in (*fitted.fold_paths, fitted.refit_path):
+                np.testing.assert_array_equal(path.lambdas, data.alphas)
+            return CVResult(
+                np.stack([path.coefficients for path in fitted.fold_paths]),
+                fitted.refit_path.coefficients,
+                fitted.fold_scores,
+                fitted.selected_index,
             )
-        np.testing.assert_allclose(result.scores, scores, rtol=1e-8, atol=1e-12)
-        assert result.selected == int(np.argmin(result.scores.mean(axis=0)))
-        refit_gaps = path_gaps(self.x, self.y, refit_alphas, refit_coefficients)
-        return result, max(gaps), max(refit_gaps)
 
-    def verify_match(self, actual, audited):
-        np.testing.assert_allclose(actual.scores, audited.scores, rtol=1e-8, atol=1e-12)
-        assert actual.selected == audited.selected
-        np.testing.assert_allclose(
-            self.x @ actual.coefficients,
-            self.x @ audited.coefficients,
-            rtol=1e-8,
-            atol=1e-12,
+        np.testing.assert_array_equal(fitted.alphas_, data.alphas)
+        (selected,) = np.flatnonzero(data.alphas == fitted.alpha_)
+        if len(captured) != len(data.splits):
+            raise ValueError("The timed call did not return every fold path.")
+        paths = []
+        for train, _ in data.splits:
+            # Fold jobs can complete out of order. Match their training responses
+            # after the native fit, while the result artifacts are being written.
+            ((_, grid, coefficients),) = [
+                path for path in captured if np.array_equal(path[0], data.y[train])
+            ]
+            np.testing.assert_array_equal(grid, data.alphas)
+            paths.append(coefficients)
+        return CVResult(
+            np.stack(paths), fitted.coef_[None, :], fitted.mse_path_.T, int(selected)
         )
 
-    def calibrate(self, method, workers):
-        tol = TARGET if method == "Shrinkage" else TARGET / 2
-        for attempt in range(TOLERANCE_REFINEMENTS + 1):
-            print(f"  {method}, {workers} workers: audit at {tol:g}", flush=True)
-            try:
-                result, fold_gap, refit_gap = self.audit(method, workers, tol)
-            except RuntimeError as error:
-                if method != "Shrinkage" or "did not converge" not in str(error):
-                    raise
-                return dict(tolerance=tol, failure=str(error), times_ms=[]), None
-            if max(fold_gap, refit_gap) <= TARGET:
-                break
-            if attempt < TOLERANCE_REFINEMENTS:
-                tol /= 2
-
-        record = dict(
-            tolerance=tol,
-            max_fold_relative_gap=fold_gap,
-            max_refit_relative_gap=refit_gap,
-            selected_alpha=float(self.alphas[result.selected]),
-            times_ms=[],
+    def result(self, output, context):
+        result = self.extract(output)
+        np.savez_compressed(
+            context.output_dir / "paths.npz",
+            fold_coefficients=result.fold_coefficients,
+            refit_coefficients=result.refit_coefficients,
+            scores=result.scores,
         )
-        if max(fold_gap, refit_gap) > TARGET:
-            record["failure"] = "Relative duality gap exceeded the target."
-            return record, None
-        return record, result
+        return Result(
+            {"arrays": "paths.npz", "selected": result.selected},
+            [Artifact("paths.npz", "application/octet-stream")],
+        )
 
-    def measure(self, workers):
-        records = {}
-        audited = {}
-        for count in workers:
-            for method in METHODS:
-                key = (method, count)
-                records[key], audited[key] = self.calibrate(*key)
+    def statistics(self, output, context):
+        from threadpoolctl import threadpool_info
 
-        cases = [key for key, result in audited.items() if result is not None]
-        rng = np.random.default_rng(SEED)
-        for repetition in range(REPETITIONS + 1):
-            for index in rng.permutation(len(cases)):
-                key = cases[index]
-                record = records[key]
-                start = perf_counter_ns()
-                fitted, _ = self.fit(*key, record["tolerance"])
-                elapsed = (perf_counter_ns() - start) / 1e6
-                self.verify_match(self.result(key[0], fitted), audited[key])
-                if repetition:
-                    record["times_ms"].append(elapsed)
-            print(f"  Finished repetition {repetition}/{REPETITIONS}", flush=True)
-        return [
-            dict(method=method, workers=count, **record)
-            for (method, count), record in records.items()
-        ]
-
-
-def path_gaps(x, y, alphas, coefficients):
-    gaps = []
-    for alpha, beta in zip(alphas, coefficients, strict=True):
-        evaluation = evaluate_solution(x, y, alpha, beta, target=TARGET)
-        if "relative_gap" not in evaluation.metrics:
-            raise ValueError("Invalid coefficients or nonfinite duality gap.")
-        gaps.append(evaluation.metrics["relative_gap"])
-    return gaps
-
-
-def digest(path):
-    with path.open("rb") as file:
-        return file_digest(file, "sha256").hexdigest()
-
-
-def hardware():
-    cpu = platform.processor()
-    cpuinfo = Path("/proc/cpuinfo")
-    if cpuinfo.exists():
-        for line in cpuinfo.read_text().splitlines():
-            if line.startswith("model name"):
-                cpu = line.partition(":")[2].strip()
-                break
-    return {
-        "cpu": cpu,
-        "platform": platform.platform(),
-        "affinity": sorted(os.sched_getaffinity(0))
-        if hasattr(os, "sched_getaffinity")
-        else None,
-    }
-
-
-def table(data):
-    lines = [
-        "| Dataset | Package | 1 worker (ms) | 8 workers (ms) | Speedup |",
-        "| --- | --- | ---: | ---: | ---: |",
-    ]
-    for dataset in data["datasets"]:
-        cases = {(row["method"], row["workers"]): row for row in dataset["results"]}
-        for method in METHODS:
-            cells = []
-            medians = []
-            for count in WORKERS:
-                values = cases[method, count]["times_ms"]
-                if values:
-                    center = median(values)
-                    low, _, high = quantiles(values, n=4, method="inclusive")
-                    cells.append(f"{center:.2f} [{low:.2f}, {high:.2f}]")
-                    medians.append(center)
-                else:
-                    cells.append("Target missed")
-            speedup = f"{medians[0] / medians[1]:.2f}x" if len(medians) == 2 else "—"
-            lines.append(
-                f"| {dataset['title']} | {method} | {' | '.join(cells)} | {speedup} |"
-            )
-    return "\n".join(lines)
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dataset", choices=DATASETS, action="append")
-    parser.add_argument(
-        "--serial", action="store_true", help="Run a serial diagnostic."
-    )
-    parser.add_argument(
-        "--publish", action="store_true", help="Update the Python docs."
-    )
-    args = parser.parse_args()
-    if args.publish and (args.serial or args.dataset):
-        parser.error("--publish requires all datasets and both worker budgets.")
-
-    workers = (1,) if args.serial else WORKERS
-    extension = Path(_shrinkage.__file__).resolve()
-    data = {
-        "target_relative_gap": TARGET,
-        "seed": SEED,
-        "repetitions": REPETITIONS,
-        "iteration_limits": ITERATIONS,
-        "software": {
-            name: version(name)
-            for name in (
-                "shrinkage",
-                "numpy",
-                "scipy",
-                "scikit-learn",
-                "celer",
-                "joblib",
-                "datamonger",
-            )
-        },
-        "python": platform.python_version(),
-        "hardware": hardware(),
-        "native_extension": {"path": str(extension), "sha256": digest(extension)},
-        "datasets": [],
-    }
-    print(f"Shrinkage extension {extension} ({data['native_extension']['sha256']})")
-    warnings.filterwarnings(
-        "ignore", category=FutureWarning, message=".*'n_alphas' was deprecated.*"
-    )
-    # The independent certificate determines which cases reached the target.
-    warnings.filterwarnings("ignore", category=ConvergenceWarning)
-    with threadpool_limits(limits=1), parallel_config(backend="threading"):
-        if effective_n_jobs(max(workers)) != max(workers):
-            raise RuntimeError("joblib cannot use the requested benchmark workers.")
-        data["threadpools"] = threadpool_info()
-        for title in args.dataset or DATASETS:
-            print(title, flush=True)
-            reference, min_ratio = DATASETS[title]
-            x, y, max_dot, metadata = prepare_regression_data(
-                reference, ROOT / ".build/datamonger-python"
-            )
-            anchor = max_dot / len(y)
-            alphas = np.geomspace(anchor, min_ratio * anchor, 50)
-            benchmark = Benchmark(x, y, alphas)
-            prepared = sha256(x.tobytes(order="F"))
-            prepared.update(y.tobytes())
-            data["datasets"].append(
-                dict(
-                    title=title,
-                    **metadata,
-                    prepared_sha256=prepared.hexdigest(),
-                    fold_assignment_sha256=sha256(
-                        benchmark.fold_ids.astype("<i8").tobytes()
-                    ).hexdigest(),
-                    alphas=alphas.tolist(),
-                    results=benchmark.measure(workers),
-                )
-            )
-
-    output = (
-        DOCS / "figures/cross-validation.json"
-        if args.publish
-        else (ROOT / ".build/python-cross-validation.json")
-    )
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps(data, indent=2, allow_nan=False) + "\n")
-    if args.publish:
-        page = DOCS / "cross-validation.md"
-        before, remainder = page.read_text().split(TABLE_START)
-        _, after = remainder.split(TABLE_END)
-        page.write_text(f"{before}{TABLE_START}\n\n{table(data)}\n\n{TABLE_END}{after}")
-    print(f"Saved {output}")
+        return {
+            "software": self.software,
+            "threadpools": threadpool_info(),
+            "shape": list(self.data.x.shape),
+            "cpu_affinity": (
+                sorted(os.sched_getaffinity(0))
+                if hasattr(os, "sched_getaffinity")
+                else None
+            ),
+        }
 
 
 if __name__ == "__main__":
-    main()
+    role = sys.argv[1]
+    if role == "evaluate":
+        serve_evaluator(evaluate)
+    else:
+        if role != "shrinkage":
+            from sklearn.exceptions import ConvergenceWarning
+
+            warnings.filterwarnings(
+                "ignore",
+                category=FutureWarning,
+                message=".*'n_alphas' was deprecated.*",
+            )
+            warnings.filterwarnings("ignore", category=ConvergenceWarning)
+        worker = CVWorker(role)
+        serve_implementation(
+            prepare=worker.prepare,
+            warmup=worker.warmup,
+            execute=worker.execute,
+            result=worker.result,
+            statistics=worker.statistics,
+            reset=lambda state, context: None,
+        )

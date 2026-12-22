@@ -249,7 +249,7 @@ tasks:
       - uv run --no-sync --project packages/python python packages/python/benchmarks/clustered.py
 
   python:bench:cv:
-    desc: Benchmark native 10-fold Python lasso cross-validation
+    desc: Export certified Metewand profiles for native 10-fold Python lasso CV
     vars:
       CV_ENV: '{{.ROOT_DIR}}/.build/python-cv-env'
     env:
@@ -258,7 +258,7 @@ tasks:
       - uv sync --locked --no-editable --project packages/python --python 3.13 --group benchmark --reinstall-package shrinkage --config-settings-package 'shrinkage:build-args=--profile release'
       - uv pip install --python "{{.CV_ENV}}/bin/python" --no-deps scikit-learn==1.8.0
       - '"{{.CV_ENV}}/bin/python" -m pytest packages/python/benchmarks/test_cross_validation_benchmark.py'
-      - '"{{.CV_ENV}}/bin/python" packages/python/benchmarks/cross_validation.py --publish'
+      - '"{{.CV_ENV}}/bin/python" packages/python/benchmarks/cross_validation_report.py --publish'
       - panache format packages/python/docs/cross-validation.md
 
   python:lint:

@@ -1,0 +1,168 @@
+version: 1
+name: python-lasso-cross-validation
+default-experiment: full
+worker-timeouts: { materialize: 5 min, execute: 1 min, evaluate: 1 min }
+
+environments:
+  local:
+    kind: local
+    environment-variables:
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      BLIS_NUM_THREADS: "1"
+      VECLIB_MAXIMUM_THREADS: "1"
+      NUMEXPR_NUM_THREADS: "1"
+      OMP_DYNAMIC: "FALSE"
+
+datasets:
+  brca1: &dataset
+    function: benchmarks/cross_validation.py:materialize
+    output-schema: &artifact-schema { type: object }
+    sources: &sources
+      [benchmarks/cross_validation.py, benchmarks/lasso.py, pyproject.toml, uv.lock]
+    parameters:
+      dataset_ref: { type: string, default: "datamonger:brca1@1" }
+      min_alpha_ratio: { type: number, default: 0.1 }
+  aqsoldb:
+    <<: *dataset
+    parameters:
+      dataset_ref: { type: string, default: "harvard-dataverse:aqsoldb@1" }
+      min_alpha_ratio: &min-alpha-ratio { type: number, default: 0.01 }
+  rhee2006:
+    <<: *dataset
+    parameters:
+      dataset_ref: { type: string, default: "datamonger:rhee2006@1" }
+      min_alpha_ratio: *min-alpha-ratio
+  simulated:
+    function: benchmarks/cross_validation.py:example
+    output-schema: *artifact-schema
+    sources: *sources
+    parameters:
+      seed: { type: integer, default: 71 }
+      min_alpha_ratio: *min-alpha-ratio
+
+problems:
+  lasso-cv:
+    dataset-schemas: [*artifact-schema]
+    parameters:
+      alphas: { type: integer, minimum: 2, default: 2 }
+      n_folds: { type: integer, minimum: 2, default: 2 }
+      fold_seed: { type: integer, minimum: 0, default: 71 }
+    result:
+      arrays: { type: string, enum: [paths.npz], optional: true }
+      selected: { type: integer, minimum: 0 }
+      fold_coefficients:
+        type: array
+        items: &matrix { type: array, items: { type: array, items: number } }
+        optional: true
+      refit_coefficients: { <<: *matrix, optional: true }
+      scores: { <<: *matrix, optional: true }
+    metrics:
+      max_relative_gap: { type: number, minimum: 0, optional: true }
+      max_fold_relative_gap: { type: number, minimum: 0, optional: true }
+      max_refit_relative_gap: { type: number, minimum: 0, optional: true }
+      selected_alpha: { type: number, exclusiveMinimum: 0, optional: true }
+    allowed-timing-scopes: [execute_only]
+    supported-budgets: [none]
+    semantics:
+      objective: "||y - X beta||^2 / (2 n) + alpha ||beta||_1"
+      preprocessing: { intercept: false, shared_materialization: standardized_float64 }
+      scoring: { metric: held_out_mean_squared_error, selection: minimum_mean_fold_error }
+      accuracy: { normalization: null_model_loss, aggregation: maximum_over_all_fits }
+      one_shot_completion: { max_relative_gap: 1.0e-6 }
+    reference-cases:
+      - dataset:
+          x: [[1], [-1], [1], [-1]]
+          y: [2, -2, 2, -2]
+          min_alpha_ratio: 0.25
+        result:
+          selected: 1
+          fold_coefficients: [[[0], [1.5]], [[0], [1.5]]]
+          refit_coefficients: [[0], [1.5]]
+          scores: [[4, 0.25], [4, 0.25]]
+        expected-metrics:
+          max_relative_gap: 0
+          max_fold_relative_gap: 0
+          max_refit_relative_gap: 0
+          selected_alpha: 0.5
+        expected-verdict: reached
+    preparation:
+      function: benchmarks/cross_validation.py:prepare_grid
+      output-schema: *artifact-schema
+      sources: *sources
+    evaluator:
+      runner: python
+      protocol-transport: socket
+      entrypoint: benchmarks/cross_validation.py
+      args: [evaluate]
+      sources: *sources
+
+implementations:
+  shrinkage: &implementation
+    runner: python
+    protocol-transport: socket
+    entrypoint: benchmarks/cross_validation.py
+    args: [shrinkage]
+    sources: *sources
+    problem-contracts: [lasso-cv]
+    capabilities: [fresh_sequence]
+    parameters:
+      workers: { type: integer, enum: [1, 8], default: 1 }
+  scikit-learn:
+    <<: *implementation
+    args: [scikit-learn]
+  celer:
+    <<: *implementation
+    args: [celer]
+
+experiments:
+  - name: full
+    problem: lasso-cv
+    problem-parameters: &path-grid { alphas: 50, n_folds: 10 }
+    datasets: [brca1, aqsoldb, rhee2006]
+    implementations: &methods [shrinkage, scikit-learn, celer]
+    execution-policy: local
+    observation-policy: convergence
+    measurement-repetitions: 3
+    seed: 71
+    cases: &workers
+      - name: one-worker
+      - name: eight-workers
+        implementation-parameters:
+          shrinkage: { workers: 8 }
+          scikit-learn: { workers: 8 }
+          celer: { workers: 8 }
+
+  - name: smoke
+    problem: lasso-cv
+    problem-parameters: *path-grid
+    datasets: [simulated]
+    implementations: *methods
+    execution-policy: local
+    observation-policy: convergence
+    measurement-repetitions: 1
+    seed: 71
+    cases: *workers
+
+execution-policies:
+  local:
+    timing-scope: execute_only
+    primary-time: implementation_time
+    run-order: sequential
+    max-concurrency: 1
+    worker-reuse: true
+    warmup-runs: 1
+
+observation-policies:
+  convergence:
+    kind: profile
+    metric: max_relative_gap
+    direction: at_most
+    threshold: 1.0e-6
+    max-active-time: 1 min
+    default-binding:
+      delivery: fresh_sequence
+      controls:
+        tolerance: { type: number, exclusiveMinimum: 0 }
+      schedule: { kind: geometric, field: tolerance, start: 0.001, ratio: 0.1, count: 8 }

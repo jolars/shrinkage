@@ -58,22 +58,24 @@ loss for binomial models.
 ## 10-fold lasso benchmark
 
 Each cell gives the median time in milliseconds and the interquartile range
-across seven calls. Speedup divides the one-worker median by the eight-worker
+across three repetitions. Each repetition contributes the first CV call that
+reaches the common accuracy target. A timing appears when all three repetitions
+reach the target. Speedup divides the one-worker median by the eight-worker
 median.
 
 <!-- benchmark-results:start -->
 
   | Dataset  | Package      | 1 worker (ms)              | 8 workers (ms)             | Speedup |
   | -------- | ------------ | -------------------------: | -------------------------: | ------: |
-  | BRCA1    | Shrinkage    | 4805.18 [4799.40, 4808.40] | 3369.23 [3363.30, 3380.57] |   1.43x |
-  | BRCA1    | scikit-learn | 7980.09 [7774.29, 8024.90] | 4881.23 [4866.47, 4893.64] |   1.63x |
-  | BRCA1    | Celer        | 2296.15 [2276.83, 2311.28] | 2552.72 [2540.52, 2555.59] |   0.90x |
-  | AqSolDB  | Shrinkage    |       84.38 [84.31, 84.73] |       28.09 [27.74, 28.77] |   3.00x |
-  | AqSolDB  | scikit-learn |       36.56 [36.43, 36.78] |       49.01 [48.78, 49.94] |   0.75x |
+  | BRCA1    | Shrinkage    | 4883.26 [4826.41, 4895.85] | 3352.04 [3341.66, 3365.57] |   1.46x |
+  | BRCA1    | scikit-learn | 6554.27 [6534.45, 6563.29] | 4819.86 [4808.00, 4825.51] |   1.36x |
+  | BRCA1    | Celer        | 2300.53 [2299.44, 2312.70] | 2619.03 [2595.40, 2629.33] |   0.88x |
+  | AqSolDB  | Shrinkage    |       88.17 [87.79, 88.26] |       42.76 [42.25, 43.53] |   2.06x |
+  | AqSolDB  | scikit-learn |       37.12 [36.99, 37.35] |       48.87 [48.86, 49.05] |   0.76x |
   | AqSolDB  | Celer        |              Target missed |              Target missed |       — |
-  | Rhee2006 | Shrinkage    |    368.55 [368.12, 371.73] |    113.79 [112.25, 114.12] |   3.24x |
-  | Rhee2006 | scikit-learn |       96.96 [96.23, 98.97] |       47.35 [46.56, 58.27] |   2.05x |
-  | Rhee2006 | Celer        |    331.87 [331.73, 332.98] |    382.31 [378.59, 382.79] |   0.87x |
+  | Rhee2006 | Shrinkage    |    353.84 [353.50, 354.26] |    113.12 [113.05, 113.52] |   3.13x |
+  | Rhee2006 | scikit-learn |       97.19 [97.09, 98.60] |       58.96 [58.51, 59.12] |   1.65x |
+  | Rhee2006 | Celer        |    340.87 [337.55, 344.69] |    391.65 [386.90, 392.24] |   0.87x |
 
 <!-- benchmark-results:end -->
 
@@ -95,9 +97,15 @@ goes down to 10% on BRCA1 and 1% on the other datasets. The benchmark centers
 the response and standardizes the features once before timing. Fitting uses a
 fixed zero intercept and no additional normalization.
 
-The target is a duality gap of at most `1e-6` times the null-model loss
-`||y||² / (2n)` on the rows used to fit each model. An independent NumPy
-calculation checks all 50 fits in each of the ten folds and every returned
-full-data fit. The runner tightens solver tolerances as needed before collecting
-times. Dataset preparation, one warm-up per case, and accuracy checks are
-outside the timer. BLAS uses one thread in both worker configurations.
+Metewand runs a fresh CV call at each tolerance in a decreasing sequence. A
+separate evaluator recomputes held-out scores and checks the coefficients from
+that call. The accuracy target is a duality gap of at most `1e-6` times the
+null-model loss `||y||² / (2n)` on the rows used to fit each model. All 500
+training-fold fits and every full-data fit must meet that target.
+
+Data and grid preparation, warm-up, result serialization, and independent
+evaluation run outside the implementation timer. BLAS uses one thread at both
+worker counts. The downloadable results retain individual runs at every
+attempted tolerance and show whether each repetition reached the accuracy
+target, exhausted the tolerance sequence, or reached the one-minute profile
+budget.

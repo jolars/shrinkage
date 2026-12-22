@@ -129,10 +129,30 @@ argument that scikit-learn 1.9 removed. For reproducible parallel timing, run on
 an idle machine with at least eight physical cores. On Linux, use `taskset` to
 select one logical CPU per physical core.
 
-The runner requires joblib to support eight workers for the full comparison. It
-records seven fresh native CV calls per method and worker budget, after
-independent accuracy checks and a discarded warm-up. It saves the samples, gap
-checks, selected penalties, package versions, input hashes, and extension path
-and hash in `docs/figures/cross-validation.json`. The table on the guide is
-generated from those measurements. The runner also accepts `--serial` and
-`--dataset` for diagnostics, with results under `.build/`.
+The [Metewand manifest](../cross-validation.yaml) defines the datasets, folds,
+alpha grids, solver controls, and worker budgets. For each of three repetitions,
+Metewand fits fresh CV paths at progressively tighter tolerances. An independent
+worker reads the actual coefficient paths, recomputes validation scores, and
+checks the duality gap at every fold and full-data fit. Each repetition ends
+when the largest relative gap reaches `1e-6` or the profile reaches its limit.
+Warm starts still apply between alphas within an individual call. The profile
+follows the structure of the [SLOPE path
+benchmark](https://github.com/jolars/slope-package-paper/tree/f68beb33bdacc828b63aa77cbbd3a3f18ae50c0c/benchmarks/path).
+
+The report uses the implementation clock. It includes the native CV call and
+keeps result serialization and independent evaluation outside that clock.
+Metewand also retains executor wall time and charges it against each profile's
+one-minute budget. The report retains individual points, including gaps above
+the target. A timing appears in the guide when all three repetitions reach the
+target.
+
+The full run and its export stay under `.build/python-cv/`. The guide links to a
+summary with the individual timings, gaps, and environment information. Use
+`METEWAND=/path/to/metewand` to select another compatible CLI. In the prepared
+benchmark environment, run a small synthetic comparison or regenerate the guide
+from a retained export.
+
+```sh
+python packages/python/benchmarks/cross_validation_report.py --experiment smoke
+python packages/python/benchmarks/cross_validation_report.py --snapshot /path/to/analysis/results.json --publish
+```
