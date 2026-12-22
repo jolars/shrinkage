@@ -1,6 +1,6 @@
 //! Quadratic models retain gradients without dividing by row curvatures.
 
-use lazymatrix::LogicalColumn;
+use lazymatrix::{LogicalColumn, RawColumn};
 
 use crate::error::{finite, invalid};
 use crate::{Datafit, DifferentiableDatafit, FitError, Gaussian, SmoothDatafit};
@@ -177,6 +177,28 @@ impl DifferentiableDatafit for Model<'_> {
     }
 }
 
+pub(super) struct DenseColumn<'a>(pub(super) &'a [f64]);
+
+impl RawColumn<f64> for DenseColumn<'_> {
+    fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    fn stored_len(&self) -> usize {
+        self.len()
+    }
+
+    fn dense_values(&self) -> Option<&[f64]> {
+        Some(self.0)
+    }
+
+    fn for_each_stored(&self, mut f: impl FnMut(usize, f64)) {
+        for (i, &value) in self.0.iter().enumerate() {
+            f(i, value);
+        }
+    }
+}
+
 /// Weights are `n * H[i]`, so empty storage preserves Gaussian arithmetic.
 #[derive(Default)]
 pub(super) struct Weights {
@@ -292,7 +314,7 @@ impl Weights {
         iteration: usize,
     ) -> Result<(), FitError<E>> {
         if self.values.is_empty() {
-            if !crate::solver::dense::subtract_scaled(residual, column, delta) {
+            if !DenseColumn(column).affine_add_to_checked(-delta, 0.0, residual) {
                 return Err(crate::error::NumericalFailure {
                     operation: "updating cluster residuals",
                     iteration,
@@ -395,6 +417,25 @@ mod tests {
         ChainFusedLasso, ClusteredLasso, HybridCoordinateDescent, Normalization, PenalizedProblem,
         Penalty, ProximalGradient, ProximalPenalty, Slope, Termination,
     };
+
+    #[test]
+    fn gaussian_update_checks_the_whole_column_including_the_tail() {
+        let weights = Weights::default();
+        let column = std::array::from_fn::<_, 69, _>(|j| j as f64 / 8.0);
+        let mut residual = [10.0; 69];
+        weights
+            .subtract::<()>(&column, &mut residual, 0.125, 1)
+            .unwrap();
+        assert_eq!(residual, column.map(|value| 10.0 - 0.125 * value));
+        for j in [0, 68] {
+            let mut column = column;
+            column[j] = f64::MAX;
+            assert!(matches!(
+                weights.subtract::<()>(&column, &mut [0.0; 69], 2.0, 1),
+                Err(FitError::NumericalFailure { iteration: 1, .. })
+            ));
+        }
+    }
 
     struct WithIntercept<P>(P);
 

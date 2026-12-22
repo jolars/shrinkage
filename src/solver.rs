@@ -1,7 +1,6 @@
 //! Solver capabilities, configuration, and stopping rules.
 
 mod column_products;
-mod dense;
 pub(crate) mod gram;
 mod layout;
 pub use layout::{DesignLayout, PrepareDesign};

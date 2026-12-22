@@ -57,8 +57,8 @@ The benchmark alternates LazyMatrix's automatic and portable SIMD policies on
 the same dense inputs. Each sample reports the mean time per fit across five
 fits, including preprocessing. Before timing, the harness recomputes objectives
 and checks the Lasso KKT conditions and the SLOPE proximal-gradient mapping. The
-policy applies to the input matrix. Shrinkage selects its residual update kernel
-independently.
+policy applies to the input matrix. Raw workspace updates use LazyMatrix’s
+automatic dispatch independently of the input policy.
 
 ## Proximal gradient storage layouts
 

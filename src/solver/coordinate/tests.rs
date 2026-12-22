@@ -339,6 +339,27 @@ fn subnormal_dual_candidates_preserve_residual_kkt_correlations() {
     }
 }
 
+#[cfg(feature = "faer_v0_24")]
+#[test]
+fn dense_update_keeps_centering_separate_and_checks_overflow() {
+    let raw = faer::Mat::from_fn(69, 1, |i, _| if i == 68 { 4.0 } else { 0.0 });
+    let matrix = LazyMatrix::from_column_parts(&raw, Some(vec![0.25]), Some(vec![2.0]));
+    let column = matrix.column(0);
+    let summary = ColumnSummary::new(&column).unwrap();
+    let mut residual = Residual::new(&[1.0; 69], 0.0).unwrap();
+    residual.subtract_column(&column, &summary, 0.5, 1).unwrap();
+    assert_eq!(residual.base[0], 1.0);
+    assert_eq!(residual.base[68], 0.0);
+    assert_eq!(residual.base_sum, 68.0);
+    assert_eq!(residual.offset, 0.0625);
+
+    let error = residual
+        .subtract_column(&column, &summary, f64::MAX, 2)
+        .unwrap_err();
+    assert_eq!(error.operation, "updating residuals");
+    assert_eq!(error.iteration, 2);
+}
+
 #[test]
 fn coordinate_update_and_cached_dot_visit_only_stored_entries() {
     for nrows in [10, 100_000] {

@@ -2,8 +2,9 @@
 
 use std::convert::Infallible;
 
-use lazymatrix::{LazyMatrix, MatrixErrorType, MatrixShape, RawColumn, RawColumns};
+use lazymatrix::{LazyMatrix, MatrixErrorType, MatrixShape, RawColumns};
 
+use super::quadratic::DenseColumn;
 use crate::solver::gram::{CrossProducts, GramKernel};
 
 /// Compact rows have the same averaged cross-products as the original design.
@@ -322,34 +323,12 @@ impl MatrixErrorType for Columns<'_> {
 
 impl RawColumns<f64> for Columns<'_> {
     type Column<'a>
-        = Column<'a>
+        = DenseColumn<'a>
     where
         Self: 'a;
 
     fn raw_column(&self, j: usize) -> Self::Column<'_> {
-        Column(&self.values[self.positions[j] * self.nrows..][..self.nrows])
-    }
-}
-
-pub(super) struct Column<'a>(&'a [f64]);
-
-impl RawColumn<f64> for Column<'_> {
-    fn len(&self) -> usize {
-        self.0.len()
-    }
-
-    fn stored_len(&self) -> usize {
-        self.len()
-    }
-
-    fn dense_values(&self) -> Option<&[f64]> {
-        Some(self.0)
-    }
-
-    fn for_each_stored(&self, mut f: impl FnMut(usize, f64)) {
-        for (i, &value) in self.0.iter().enumerate() {
-            f(i, value);
-        }
+        DenseColumn(&self.values[self.positions[j] * self.nrows..][..self.nrows])
     }
 }
 

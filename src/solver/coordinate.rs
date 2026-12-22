@@ -114,8 +114,10 @@ impl Residual {
             "scaling a coefficient update",
             iteration,
         )?;
-        let valid = if let Some(values) = column.raw().dense_values() {
-            super::dense::subtract_scaled(&mut self.base, values, multiplier)
+        let valid = if column.raw().dense_values().is_some() {
+            column
+                .raw()
+                .affine_add_to_checked(-multiplier, 0.0, &mut self.base)
         } else {
             let mut valid = true;
             column.raw().for_each_stored(|i, value| {
