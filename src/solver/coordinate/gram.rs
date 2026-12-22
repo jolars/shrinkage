@@ -27,6 +27,28 @@ impl PendingGram {
         }
     }
 
+    pub(super) fn automatic(rows: usize, columns: usize, points: usize) -> Option<Self> {
+        // Limit the automatic cache to 16 MiB per design, including an intercept.
+        const MAX_BYTES: usize = 16 * 1024 * 1024;
+        let size = columns.checked_add(1)?;
+        if points < 8
+            || columns == 0
+            || columns >= rows
+            || size.checked_mul(size)? > MAX_BYTES / size_of::<f64>()
+        {
+            return None;
+        }
+
+        // Building the triangle costs p(p+1)/2 column dots. A cached visit
+        // touches p entries instead of n. Start immediately if a single
+        // sweep per path point would repay the build. Otherwise wait for
+        // evidence of more work before committing to the cache.
+        let dots = columns * size / 2;
+        let visits = (dots as f64 * rows as f64 / (rows - columns) as f64).ceil() as usize;
+        let extra = visits.div_ceil(points).saturating_sub(columns);
+        Some(Self::new(extra))
+    }
+
     pub(super) fn ready(&self) -> bool {
         #[cfg(feature = "parallel")]
         if self.products.get().is_some() {

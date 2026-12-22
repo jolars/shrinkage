@@ -444,12 +444,8 @@ impl Workspace {
         let columns = matrix.ncols();
         let pending_gram = match options.precompute_gram {
             Some(true) => Some(PendingGram::new(0)),
-            None if points >= 8 && columns <= 64 && columns <= matrix.nrows() / 8 => {
-                // Each visit evaluates a column dot product. Wait until their
-                // count reaches the work of forming the symmetric Gram matrix.
-                Some(PendingGram::new(columns * (columns + 1) / 2))
-            }
-            _ => None,
+            Some(false) => None,
+            None => PendingGram::automatic(matrix.nrows(), columns, points),
         };
         let intercept = if datafit.fit_intercept {
             finite(

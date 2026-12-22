@@ -35,12 +35,12 @@ fn tall_lasso(n: usize, p: usize, mixing: f64) {
         ("single_dense", &[0.06 * lambda_max][..]),
         ("path", &path),
     ] {
-        let baseline = Lasso::new(strengths[0])
+        let automatic = Lasso::new(strengths[0])
             .fit_intercept(false)
             .normalize(Normalization::None)
-            .tolerance(TOLERANCE)
-            .precompute_gram(false);
-        let cached = baseline.clone().precompute_gram(true);
+            .tolerance(TOLERANCE);
+        let baseline = automatic.clone().precompute_gram(false);
+        let cached = automatic.clone().precompute_gram(true);
         let fit = |model: &Lasso, check| {
             if strengths.len() == 1 {
                 let fit = black_box(model).fit(black_box(&x), black_box(&y)).unwrap();
@@ -65,17 +65,19 @@ fn tall_lasso(n: usize, p: usize, mixing: f64) {
             Vec::new()
         };
         let baseline_objectives = fit(&baseline, true);
-        let cached_objectives = fit(&cached, true);
-        for (baseline, cached) in baseline_objectives.into_iter().zip(cached_objectives) {
-            assert!((baseline - cached).abs() < 1e-9 * (1.0 + baseline.abs()));
+        let mut solvers = vec![("residual", &baseline), ("gram", &cached)];
+        if strengths.len() > 1 {
+            solvers.push(("auto", &automatic));
+        }
+        for (_, model) in &solvers[1..] {
+            for (&reference, objective) in baseline_objectives.iter().zip(fit(model, true)) {
+                assert!((reference - objective).abs() < 1e-9 * (1.0 + reference.abs()));
+            }
         }
 
         for repeat in 0..9 {
-            let mut solvers = [("residual", &baseline), ("gram", &cached)];
-            if repeat % 2 == 1 {
-                solvers.reverse();
-            }
-            for (method, model) in solvers {
+            solvers.rotate_left(1);
+            for &(method, model) in &solvers {
                 let start = Instant::now();
                 fit(model, false);
                 let ms = start.elapsed().as_secs_f64() * 1e3;

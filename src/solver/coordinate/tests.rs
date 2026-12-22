@@ -86,6 +86,26 @@ fn gram_cache_waits_for_a_coordinate_sweep() {
 
 #[cfg(feature = "faer_v0_24")]
 #[test]
+fn automatic_gram_cache_accounts_for_path_length_and_design_shape() {
+    let y = vec![1.0; 512];
+    let datafit = Gaussian::new(&y).fit_intercept(false);
+    let solver = CoordinateDescent::new();
+    let pending = |columns, points| {
+        let raw = faer::Mat::from_fn(512, columns, |i, j| f64::from(i == j));
+        let matrix = LazyMatrix::from_column_parts(&raw, None, None);
+        Workspace::new(&matrix, datafit, &solver, points)
+            .unwrap()
+            .pending_gram
+    };
+    assert!(pending(17, 50).unwrap().ready());
+    assert!(pending(128, 50).is_some());
+    assert!(pending(128, 1).is_none());
+    assert!(pending(512, 50).is_none());
+    assert!(PendingGram::automatic(10_000, 2_000, 100).is_none());
+}
+
+#[cfg(feature = "faer_v0_24")]
+#[test]
 fn automatic_gram_cache_skips_paths_with_little_coordinate_work() {
     let rows = 512;
     let columns = 64;

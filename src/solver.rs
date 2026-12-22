@@ -96,9 +96,9 @@ impl CoordinateDescent {
 
     /// Precompute dense column cross-products for coordinate sweeps.
     ///
-    /// Paths of at least eight points can start using the cache after enough
-    /// coordinate visits to cover its build cost. The automatic choice applies
-    /// to designs with at most 64 features and at least eight rows per feature.
+    /// For paths of at least eight points with more rows than features, the
+    /// solver estimates when coordinate visits will repay the build cost.
+    /// Automatic caches use at most 16 MiB per design.
     /// Single fits default to residual updates. This setter overrides that
     /// choice. Setting it to `true` builds the `O(p²)` cache at the first sweep.
     /// Path points share the cache once it is built.

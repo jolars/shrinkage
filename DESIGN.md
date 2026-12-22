@@ -1392,15 +1392,16 @@ zero coordinate is screened when its absolute dual correlation plus column norm
 times the radius lies strictly below lambda, with conservative rounding guards.
 Working sets retain current nonzeros and restore excluded violators through full
 checks. Residuals refresh before complete checks, including convergence and
-iteration limits. Tall, narrow dense paths can build a cross-product cache once
-their coordinate visits reach the estimated cost of building it. The cache
-tracks the residual loss and correlations for intermediate working-set checks.
-Periodic refreshes use the change in parameters since the last training-row
-check. Final diagnostics and safe zero screening use the training rows.
-Screening eligibility is rebuilt at each strength and disabled at zero penalty.
-Single fits use adaptive working sets by default. Proximal and multivariate
-paths reuse native products and iteration storage with complete mapping checks,
-including all unpenalized intercepts.
+iteration limits. For dense paths with more rows than features, the solver
+weighs the cost of building cross-products against the expected savings over the
+path. It limits automatic caches to 16 MiB per design. The cache tracks the
+residual loss and correlations for intermediate working-set checks. Periodic
+refreshes use the change in parameters since the last training-row check. Final
+diagnostics and safe zero screening use the training rows. Screening eligibility
+is rebuilt at each strength and disabled at zero penalty. Single fits use
+adaptive working sets by default. Proximal and multivariate paths reuse native
+products and iteration storage with complete mapping checks, including all
+unpenalized intercepts.
 
 ### Cross-validation
 
