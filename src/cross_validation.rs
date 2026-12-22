@@ -30,7 +30,7 @@ pub use folds::FoldAssignments;
 pub use metric::{CrossValidationDatafit, ValidationMetric};
 pub use rows::RowSubset;
 
-use lazymatrix::RawColumns;
+use lazymatrix::{MatrixShape, RawColumns};
 
 use crate::error::{finite, invalid};
 use crate::{
@@ -482,7 +482,13 @@ impl<M: RowSubset + ?Sized, D: CrossValidationDatafit> ValidationFolds<'_, M, D>
                 datafit
                     .validate_training()
                     .map_err(|e| FitError::from_component(e, 0))?;
-                let problem = Problem::new(&training, datafit).normalize(self.normalization);
+                let mut problem = Problem::new(&training, datafit).normalize(self.normalization);
+                // For narrow folds the cost of packing panels exceeds the
+                // savings from the native matrix multiplication.
+                if training.ncols() >= 32 {
+                    problem =
+                        problem.with_gram_kernel(crate::solver::gram::GramKernel::for_fold::<M>());
+                }
                 solve(&problem)?
             };
             self.score_fold(path, validation_rows, count)

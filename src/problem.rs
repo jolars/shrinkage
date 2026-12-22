@@ -116,11 +116,15 @@ impl<X, D> Problem<X, D> {
     /// The solver still decides whether to precompute the Gram matrix. Designs can
     /// use this method when they implement LazyMatrix's normalized Gram capability.
     #[must_use]
-    pub fn with_native_gram(mut self) -> Self
+    pub fn with_native_gram(self) -> Self
     where
         X: lazymatrix::WeightedGramKernel<f64>,
     {
-        self.gram_kernel = Some(GramKernel::native());
+        self.with_gram_kernel(GramKernel::native())
+    }
+
+    pub(crate) fn with_gram_kernel(mut self, kernel: GramKernel<X>) -> Self {
+        self.gram_kernel = Some(kernel);
         self
     }
 

@@ -25,7 +25,7 @@ impl<M> GramKernel<M> {
         M: WeightedGramKernel<f64>,
     {
         Self {
-            compute: native_gram::<M>,
+            compute: |matrix, output, execution| native_gram(matrix, output, execution),
             serial: false,
         }
     }
@@ -48,9 +48,23 @@ impl<M> GramKernel<M> {
     }
 }
 
-fn native_gram<M: WeightedGramKernel<f64>>(
-    matrix: &LazyMatrix<M>,
-    output: &mut GramOutput<'_>,
+impl<T> GramKernel<&T> {
+    pub(crate) fn for_fold<M: crate::RowSubset<Subset = T> + ?Sized>() -> Self
+    where
+        T: MatrixShape,
+    {
+        Self {
+            compute: |matrix, output, _| {
+                M::fold_gram(matrix.data(), matrix.normalization(), output)
+            },
+            serial: true,
+        }
+    }
+}
+
+pub(crate) fn native_gram(
+    matrix: &impl WeightedGramInto<f64>,
+    output: &mut impl MatrixWrite<f64>,
     execution: &lazymatrix::Execution,
 ) -> bool {
     let rows = matrix.nrows();
@@ -143,6 +157,10 @@ impl CrossProducts {
                 if !ok {
                     entries.fill(0.0);
                 }
+                #[cfg(all(test, feature = "faer_v0_24"))]
+                if ok {
+                    tests::NATIVE_BUILDS.with(|count| count.set(count.get() + 1));
+                }
                 ok
             });
         let mut column = if native { Vec::new() } else { vec![0.0; rows] };
@@ -199,6 +217,75 @@ impl CrossProducts {
 #[cfg(all(test, feature = "faer_v0_24"))]
 mod tests {
     use super::*;
+
+    thread_local! {
+        pub(super) static NATIVE_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    #[test]
+    fn narrow_cv_folds_keep_column_products() {
+        use crate::{CrossValidation, FoldAssignments, Lasso};
+        // Each training fold exceeds the usual native Gram work threshold.
+        let (n, p) = (12_000, 17);
+        let x = faer::Mat::from_fn(n, p, |i, j| ((i * (j + 1)) as f64).sin());
+        let y: Vec<_> = (0..n).map(|i| x[(i, 0)]).collect();
+        let cv = CrossValidation::new(FoldAssignments::kfold(n, 2, 71).unwrap());
+        NATIVE_BUILDS.with(|count| count.set(0));
+        let fit = Lasso::new(0.2)
+            .precompute_gram(true)
+            .cross_validate_path(&x, &y, &[0.2, 0.1], &cv)
+            .unwrap();
+        assert_eq!(fit.folds().len(), 2);
+        assert_eq!(NATIVE_BUILDS.with(|count| count.get()), 0);
+    }
+
+    #[test]
+    fn cv_uses_native_gram_for_dense_training_subsets() {
+        use crate::{CrossValidation, FoldAssignments, Lasso};
+        let (n, p) = (1024, 64);
+        let x = faer::Mat::from_fn(n, p, |i, j| {
+            10.0 + ((i as f64 + 0.5) * (j + 1) as f64 * 0.03).sin()
+        });
+        let y: Vec<_> = (0..n).map(|i| x[(i, 0)] - 0.5 * x[(i, 2)]).collect();
+        let cv = CrossValidation::new(FoldAssignments::kfold(n, 2, 71).unwrap());
+        let model = Lasso::new(0.2).precompute_gram(true);
+        let lambdas = [0.2, 0.1];
+        let reference = model
+            .clone()
+            .precompute_gram(false)
+            .cross_validate_path(&x, &y, &lambdas, &cv)
+            .unwrap();
+        NATIVE_BUILDS.with(|count| count.set(0));
+        let result = model.cross_validate_path(&x, &y, &lambdas, &cv).unwrap();
+        assert_eq!(NATIVE_BUILDS.with(|count| count.get()), 2);
+        for (a, b) in reference.mean_scores().iter().zip(result.mean_scores()) {
+            assert!((a - b).abs() < 1e-10);
+        }
+
+        #[cfg(feature = "parallel")]
+        crate::parallel::Execution::with_pool(
+            std::num::NonZeroUsize::new(1),
+            n * p,
+            p,
+            Some(2),
+            |execution| {
+                let view = x.as_ref();
+                let wrapped = execution.matrix(&view);
+                NATIVE_BUILDS.with(|count| count.set(0));
+                let fit = model
+                    .cross_validate_regularization_path(
+                        &wrapped,
+                        &y,
+                        &crate::PathOptions::new().nlambda(4),
+                        &cv,
+                    )
+                    .unwrap();
+                assert_eq!(NATIVE_BUILDS.with(|count| count.get()), 2);
+                assert_eq!(fit.folds().len(), 2);
+            },
+        )
+        .unwrap();
+    }
 
     #[test]
     fn native_gram_preserves_centered_cross_products_and_intercept() {

@@ -259,6 +259,14 @@ where
             product_pool: None,
         })
     }
+
+    fn fold_gram(
+        training: &Self::Subset,
+        normalization: &lazymatrix::ColumnNormalizationParams,
+        output: &mut impl MatrixWrite<f64>,
+    ) -> bool {
+        M::fold_gram(training.matrix.as_inner(), normalization, output)
+    }
 }
 
 impl<M: MatVecInto<X, Y>, X, Y> MatVecInto<X, Y> for ParallelMatrix<'_, M> {

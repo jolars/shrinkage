@@ -1,4 +1,4 @@
-use lazymatrix::{ColumnStats, RawColumns};
+use lazymatrix::{ColumnNormalizationParams, ColumnStats, MatrixWrite, RawColumns};
 
 use crate::FitError;
 
@@ -18,12 +18,32 @@ pub trait RowSubset: RawColumns<f64> + ColumnStats<f64> {
     /// # Errors
     /// Reject repeated, unsorted, or out-of-bounds indices and backend failures.
     fn select_rows(&self, rows: &[usize]) -> Result<Self::Subset, FitError<Self::Error>>;
+
+    /// Optionally write the normalized training cross-products divided by
+    /// the training row count. Return false to use column products instead.
+    /// Fold kernels run serially so the outer CV loop owns the worker budget.
+    #[doc(hidden)]
+    fn fold_gram(
+        _training: &Self::Subset,
+        _normalization: &ColumnNormalizationParams,
+        _output: &mut impl MatrixWrite<f64>,
+    ) -> bool {
+        false
+    }
 }
 
 impl<M: RowSubset + ?Sized> RowSubset for &M {
     type Subset = M::Subset;
     fn select_rows(&self, rows: &[usize]) -> Result<Self::Subset, FitError<Self::Error>> {
         (**self).select_rows(rows)
+    }
+
+    fn fold_gram(
+        training: &Self::Subset,
+        normalization: &ColumnNormalizationParams,
+        output: &mut impl MatrixWrite<f64>,
+    ) -> bool {
+        M::fold_gram(training, normalization, output)
     }
 }
 
@@ -64,12 +84,35 @@ where
     Ok(selected)
 }
 
+#[cfg(any(
+    feature = "faer_v0_24",
+    feature = "nalgebra_v0_34",
+    feature = "ndarray_v0_17"
+))]
+macro_rules! dense_fold_gram {
+    () => {
+        fn fold_gram(
+            training: &Self::Subset,
+            normalization: &ColumnNormalizationParams,
+            output: &mut impl MatrixWrite<f64>,
+        ) -> bool {
+            crate::solver::gram::native_gram(
+                &normalization.view().apply(training),
+                output,
+                &lazymatrix::Execution::serial(),
+            )
+        }
+    };
+}
+
 #[cfg(feature = "faer_v0_24")]
 impl RowSubset for faer::Mat<f64> {
     type Subset = Self;
     fn select_rows(&self, rows: &[usize]) -> Result<Self, FitError> {
         dense(self, rows)
     }
+
+    dense_fold_gram!();
 }
 
 #[cfg(feature = "faer_v0_24")]
@@ -78,6 +121,8 @@ impl RowSubset for faer::MatRef<'_, f64> {
     fn select_rows(&self, rows: &[usize]) -> Result<Self::Subset, FitError> {
         dense(self, rows)
     }
+
+    dense_fold_gram!();
 }
 
 #[cfg(feature = "nalgebra_v0_34")]
@@ -91,6 +136,8 @@ where
     fn select_rows(&self, rows: &[usize]) -> Result<Self::Subset, FitError> {
         dense(self, rows)
     }
+
+    dense_fold_gram!();
 }
 
 #[cfg(feature = "ndarray_v0_17")]
@@ -99,6 +146,8 @@ impl<S: ndarray::Data<Elem = f64>> RowSubset for ndarray::ArrayBase<S, ndarray::
     fn select_rows(&self, rows: &[usize]) -> Result<Self::Subset, FitError> {
         dense(self, rows)
     }
+
+    dense_fold_gram!();
 }
 
 #[cfg(any(

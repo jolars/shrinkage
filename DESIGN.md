@@ -1422,8 +1422,10 @@ families on training responses, preserving the intercept setting. `RowSubset`
 gathers raw observations into owned dense or CSC backend storage, using
 LazyMatrix's `IndexedRows` for sparse filtering; statistics and products remain
 in LazyMatrix. Dense views and strided ndarray views select into owned matrices.
-Custom backends can implement the same capability. No matrix backend is enabled
-by default.
+When a solver caches dense cross-products, large training subsets with at least
+32 features can use LazyMatrix's native Gram kernel. The kernel uses the fold's
+normalization and runs serially within each fold. Custom backends can use the
+column fallback. No matrix backend is enabled by default.
 
 Each fold selects rows before fitting normalization and calls its path solver
 once. Its path retains preprocessing, solver buffers, screening, and working
