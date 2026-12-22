@@ -42,9 +42,7 @@ REGISTRY = Registry(
 )
 
 
-def materialize(context):
-    reference = context.parameters["dataset_ref"]
-    cache = context.runtime["caches"].get("datamonger")
+def prepare_regression_data(reference, cache):
     entry = data_info(reference, registry=REGISTRY, cache_dir=cache)
     (task,) = [
         task
@@ -65,23 +63,34 @@ def materialize(context):
     scales = x.std(axis=0)
     x /= np.where(scales > 0, scales, 1)
     y -= y.mean()
-    alpha = context.parameters["alpha_fraction"] * np.max(np.abs(x.T @ y)) / len(y)
-    if not np.isfinite(alpha) or alpha <= 0:
+    max_dot = np.max(np.abs(x.T @ y))
+    if not np.isfinite(max_dot) or max_dot <= 0:
         raise ValueError(f"{reference} has no positive finite lasso anchor.")
-    np.savez(context.output_dir / "data.npz", x=x, y=y, alpha=alpha)
     info = fetched.info
+    metadata = {
+        "dataset_id": info.dataset_id,
+        "registry_release": info.registry_release,
+        "registry_index_sha256": info.registry_index_sha256,
+        "artifact_digests": dict(info.artifact_digests),
+        "verification": info.verification,
+        "canonical_digest": info.canonical_digest,
+        "citations": list(info.citations),
+        "n_samples": len(y),
+        "n_features": x.shape[1],
+    }
+    return x, y, float(max_dot), metadata
+
+
+def materialize(context):
+    x, y, max_dot, metadata = prepare_regression_data(
+        context.parameters["dataset_ref"], context.runtime["caches"].get("datamonger")
+    )
+    alpha = context.parameters["alpha_fraction"] * max_dot / len(y)
+    if not np.isfinite(alpha) or alpha <= 0:
+        raise ValueError("The benchmark alpha must be positive and finite.")
+    np.savez(context.output_dir / "data.npz", x=x, y=y, alpha=alpha)
     return Dataset(
-        data={
-            "dataset_id": info.dataset_id,
-            "registry_release": info.registry_release,
-            "registry_index_sha256": info.registry_index_sha256,
-            "artifact_digests": dict(info.artifact_digests),
-            "verification": info.verification,
-            "canonical_digest": info.canonical_digest,
-            "citations": list(info.citations),
-            "n_samples": len(y),
-            "n_features": x.shape[1],
-        },
+        data=metadata,
         files=[Artifact("data.npz", "application/octet-stream")],
     )
 

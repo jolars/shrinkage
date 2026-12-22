@@ -10,6 +10,7 @@ presentation:
     - {repository: shrinkage, path: docs/public/site.webmanifest, publish: site.webmanifest}
     - {repository: shrinkage, path: docs/public/web-app-manifest-192x192.png, publish: web-app-manifest-192x192.png}
     - {repository: shrinkage, path: docs/public/web-app-manifest-512x512.png, publish: web-app-manifest-512x512.png}
+    - {repository: shrinkage, path: packages/python/docs/figures/cross-validation.json, publish: packages/python/figures/cross-validation.json}
   icons:
     - {path: favicon-96x96.png, rel: icon, type: image/png, sizes: 96x96}
     - {path: favicon.svg, rel: icon, type: image/svg+xml}
@@ -115,6 +116,8 @@ presentation:
         items:
           - text: "Overview"
             link: "packages/python/index.html"
+          - text: "Cross-validation"
+            link: "packages/python/cross-validation.html"
           - text: "Lasso benchmark"
             link: "packages/python/benchmarks.html"
           - text: "Clustered lasso benchmark"

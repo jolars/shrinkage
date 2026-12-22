@@ -1,0 +1,594 @@
+{
+  "target_relative_gap": 1e-06,
+  "seed": 71,
+  "repetitions": 7,
+  "iteration_limits": {
+    "Shrinkage": 50000,
+    "scikit-learn": 50000,
+    "Celer": 1000
+  },
+  "software": {
+    "shrinkage": "0.4.0",
+    "numpy": "2.5.5",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.8.0",
+    "celer": "0.7.4",
+    "joblib": "1.6.0",
+    "datamonger": "0.10.0"
+  },
+  "python": "3.13.15",
+  "hardware": {
+    "cpu": "AMD Ryzen 7 8700G w/ Radeon 780M Graphics",
+    "platform": "Linux-6.18.66-x86_64-with-glibc2.44",
+    "affinity": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ]
+  },
+  "native_extension": {
+    "path": "/home/dev/projects/shrinkage/packages/python/src/shrinkage/_shrinkage.cpython-313-x86_64-linux-gnu.so",
+    "sha256": "0fe7b9b72411b647f82cbf6623940a6937f94a98e09441976c7f86a29535822d"
+  },
+  "datasets": [
+    {
+      "title": "BRCA1",
+      "dataset_id": "datamonger:brca1@1",
+      "registry_release": "1.14.0",
+      "registry_index_sha256": "932d216fcff11de7b29b798e968d02bfc9875d9024f7344ce2cd73389cdf7513",
+      "artifact_digests": {
+        "data": "89c09744bf3229b7cc9c205791e5b4776c4d6b79ef06736e01e1d62eb9c6e012"
+      },
+      "verification": "decoded",
+      "canonical_digest": "6eeb45c767fa1dd88bb687d1d25e7a407ba158882c56d11d70d8e3fba0312574",
+      "citations": [
+        {
+          "citation": "The Cancer Genome Atlas Network (2012). Comprehensive molecular portraits of human breast tumours. Nature 490:61-70. doi:10.1038/nature11412. Underlying TCGA Level 3 gene expression archive at the NCI GDC: f0b74706-6b9e-4430-931d-9f233b4ac67c. Datamonger portable representation, version 1: doi:10.5281/zenodo.23418110."
+        }
+      ],
+      "n_samples": 536,
+      "n_features": 17322,
+      "prepared_sha256": "9b2089c0e63c543b046fea6e9cc84a2afd46015002af72ac6d090047ab1e3126",
+      "fold_assignment_sha256": "86d77573d09b193a249f4dd1f27195f9ab67cceea9c6f00c3c6116118e8f4b53",
+      "alphas": [
+        0.36282789439627167,
+        0.3461724527370761,
+        0.3302815711934264,
+        0.31512015299741664,
+        0.3006547124815532,
+        0.28685330112195795,
+        0.2736854369765227,
+        0.26112203736217166,
+        0.24913535462254213,
+        0.23769891484421898,
+        0.22678745938617176,
+        0.2163768890932545,
+        0.20644421107055844,
+        0.19696748790106314,
+        0.1879257891944265,
+        0.17929914535990488,
+        0.17106850350130526,
+        0.16321568533655845,
+        0.15572334704897448,
+        0.14857494098150673,
+        0.1417546790894229,
+        0.13524749807066347,
+        0.12903902609687457,
+        0.12311555107163683,
+        0.11746399034578534,
+        0.11207186182293315,
+        0.10692725639138212,
+        0.10201881162153366,
+        0.09733568667070747,
+        0.09286753833994235,
+        0.08860449822989866,
+        0.08453715094540735,
+        0.08065651330052977,
+        0.07695401447819857,
+        0.07342147710062119,
+        0.07005109916863737,
+        0.0668354368301417,
+        0.063767387939514,
+        0.06084017637174544,
+        0.058047337056618145,
+        0.05538270169988274,
+        0.052840385159899236,
+        0.050414772449651216,
+        0.04810050633542652,
+        0.04589247550477469,
+        0.043785803277608414,
+        0.041775836835516944,
+        0.039858136945502144,
+        0.038028468155442176,
+        0.03628278943962717
+      ],
+      "results": [
+        {
+          "method": "Shrinkage",
+          "workers": 1,
+          "tolerance": 1e-06,
+          "max_fold_relative_gap": 9.997259657224757e-07,
+          "max_refit_relative_gap": 9.735911532565772e-07,
+          "selected_alpha": 0.039858136945502144,
+          "times_ms": [
+            4793.523858,
+            4805.663588,
+            4805.183531,
+            4813.708426,
+            4802.27272,
+            4811.145928,
+            4796.522131
+          ]
+        },
+        {
+          "method": "scikit-learn",
+          "workers": 1,
+          "tolerance": 5e-07,
+          "max_fold_relative_gap": 9.996504094614182e-07,
+          "max_refit_relative_gap": 6.937576726556382e-07,
+          "selected_alpha": 0.039858136945502144,
+          "times_ms": [
+            7759.278734,
+            7980.0921,
+            7789.299899,
+            8024.455978,
+            8025.336426,
+            6488.495521,
+            8422.237825
+          ]
+        },
+        {
+          "method": "Celer",
+          "workers": 1,
+          "tolerance": 1.5625e-08,
+          "max_fold_relative_gap": 9.089078489212046e-07,
+          "max_refit_relative_gap": 2.0831312873303578e-08,
+          "selected_alpha": 0.039858136945502144,
+          "times_ms": [
+            2263.656134,
+            2296.149637,
+            2304.428968,
+            2289.997365,
+            2257.847743,
+            2322.296555,
+            2318.121063
+          ]
+        },
+        {
+          "method": "Shrinkage",
+          "workers": 8,
+          "tolerance": 1e-06,
+          "max_fold_relative_gap": 9.997259657224757e-07,
+          "max_refit_relative_gap": 9.735911532565772e-07,
+          "selected_alpha": 0.039858136945502144,
+          "times_ms": [
+            3385.449925,
+            3410.951728,
+            3361.497565,
+            3365.09452,
+            3369.233491,
+            3375.683934,
+            3354.32196
+          ]
+        },
+        {
+          "method": "scikit-learn",
+          "workers": 8,
+          "tolerance": 5e-07,
+          "max_fold_relative_gap": 9.996504094614182e-07,
+          "max_refit_relative_gap": 6.937576726556382e-07,
+          "selected_alpha": 0.039858136945502144,
+          "times_ms": [
+            4888.853457,
+            4861.051629,
+            4871.885846,
+            4881.226078,
+            4819.706793,
+            4898.429557,
+            4955.204962
+          ]
+        },
+        {
+          "method": "Celer",
+          "workers": 8,
+          "tolerance": 1.5625e-08,
+          "max_fold_relative_gap": 9.089078489212046e-07,
+          "max_refit_relative_gap": 2.0831312873303578e-08,
+          "selected_alpha": 0.039858136945502144,
+          "times_ms": [
+            2558.014004,
+            2513.207938,
+            2553.847922,
+            2537.848462,
+            2557.328446,
+            2543.196424,
+            2552.722988
+          ]
+        }
+      ]
+    },
+    {
+      "title": "AqSolDB",
+      "dataset_id": "harvard-dataverse:aqsoldb@1",
+      "registry_release": "1.14.0",
+      "registry_index_sha256": "932d216fcff11de7b29b798e968d02bfc9875d9024f7344ce2cd73389cdf7513",
+      "artifact_digests": {
+        "data": "7c47e021d03a5720f53cfddb7aef90c8911ea276a36306c839798733d8630332"
+      },
+      "verification": "decoded",
+      "canonical_digest": "54e148906bdd1867c7594bbec6558119402c23435c7e495951e01c73cd557a4a",
+      "citations": [
+        {
+          "citation": "Sorkun MC, Khetan A, Er S (2019). AqSolDB, V1. Harvard Dataverse. https://doi.org/10.7910/DVN/OVHAW8",
+          "role": "dataset"
+        },
+        {
+          "citation": "Sorkun MC, Khetan A, Er S (2019). AqSolDB, a curated reference set of aqueous solubility and 2D descriptors for a diverse set of compounds. Scientific Data 6, 143. https://doi.org/10.1038/s41597-019-0151-1",
+          "role": "paper"
+        }
+      ],
+      "n_samples": 9982,
+      "n_features": 17,
+      "prepared_sha256": "820a2897601015cca0adec999c36a512bb5d2c95b1d2ca5ebb589a7e7a30edd0",
+      "fold_assignment_sha256": "204f248e48a5f868b4a0b944d2aadc45ffa3323463ae70413812ca4e4a8df6d6",
+      "alphas": [
+        1.441139452600818,
+        1.311866617934224,
+        1.194189792073424,
+        1.0870687919005122,
+        0.9895567406184811,
+        0.9007916980042323,
+        0.8199890414431419,
+        0.7464345303987066,
+        0.6794779930118998,
+        0.6185275790240685,
+        0.5630445282231166,
+        0.5125384081695991,
+        0.4665627791074609,
+        0.42471124774018265,
+        0.38661387499039407,
+        0.35193390598999774,
+        0.3203647933961345,
+        0.2916274877211315,
+        0.265467970724791,
+        0.2416550100658839,
+        0.21997811536549697,
+        0.20024567761522066,
+        0.18228327548381312,
+        0.1659321335512417,
+        0.15104771884194118,
+        0.1374984632515947,
+        0.12516460057456094,
+        0.1139371078520594,
+        0.1037167416833532,
+        0.09441316098157372,
+        0.08594412841994684,
+        0.07823478350974697,
+        0.07121698088448382,
+        0.06482868794120265,
+        0.05901343651445772,
+        0.05371982373612923,
+        0.04890105766902414,
+        0.04451454369797101,
+        0.040521508022386986,
+        0.03688665492224773,
+        0.033577854767924104,
+        0.030565860016105242,
+        0.027824046681404507,
+        0.02532817899843357,
+        0.02305619519411722,
+        0.020988012476621784,
+        0.019105349517132136,
+        0.017391564855336585,
+        0.015831509800234275,
+        0.01441139452600818
+      ],
+      "results": [
+        {
+          "method": "Shrinkage",
+          "workers": 1,
+          "tolerance": 1e-06,
+          "max_fold_relative_gap": 9.99108501598912e-07,
+          "max_refit_relative_gap": 9.692962765716806e-07,
+          "selected_alpha": 0.01441139452600818,
+          "times_ms": [
+            84.150348,
+            84.297369,
+            84.626393,
+            84.32247,
+            84.381561,
+            84.824195,
+            85.143087
+          ]
+        },
+        {
+          "method": "scikit-learn",
+          "workers": 1,
+          "tolerance": 5e-07,
+          "max_fold_relative_gap": 9.83148202127232e-07,
+          "max_refit_relative_gap": 9.737011252538762e-07,
+          "selected_alpha": 0.01441139452600818,
+          "times_ms": [
+            36.560534,
+            36.499843,
+            36.865137,
+            36.691315,
+            36.307541,
+            37.152979,
+            36.369522
+          ]
+        },
+        {
+          "method": "Celer",
+          "workers": 1,
+          "tolerance": 7.8125e-09,
+          "max_fold_relative_gap": 5.2060289863199096e-05,
+          "max_refit_relative_gap": 6.95231577968467e-07,
+          "selected_alpha": 0.01441139452600818,
+          "times_ms": [],
+          "failure": "Relative duality gap exceeded the target."
+        },
+        {
+          "method": "Shrinkage",
+          "workers": 8,
+          "tolerance": 1e-06,
+          "max_fold_relative_gap": 9.99108501598912e-07,
+          "max_refit_relative_gap": 9.692962765716806e-07,
+          "selected_alpha": 0.01441139452600818,
+          "times_ms": [
+            28.09401,
+            28.955758,
+            27.665885,
+            28.925198,
+            27.778486,
+            27.710516,
+            28.606635
+          ]
+        },
+        {
+          "method": "scikit-learn",
+          "workers": 8,
+          "tolerance": 5e-07,
+          "max_fold_relative_gap": 9.83148202127232e-07,
+          "max_refit_relative_gap": 9.737011252538762e-07,
+          "selected_alpha": 0.01441139452600818,
+          "times_ms": [
+            50.405292,
+            48.761435,
+            48.789556,
+            49.612134,
+            49.010318,
+            50.267561,
+            47.990838
+          ]
+        },
+        {
+          "method": "Celer",
+          "workers": 8,
+          "tolerance": 7.8125e-09,
+          "max_fold_relative_gap": 5.2060289863199096e-05,
+          "max_refit_relative_gap": 6.95231577968467e-07,
+          "selected_alpha": 0.01441139452600818,
+          "times_ms": [],
+          "failure": "Relative duality gap exceeded the target."
+        }
+      ]
+    },
+    {
+      "title": "Rhee2006",
+      "dataset_id": "datamonger:rhee2006@1",
+      "registry_release": "1.14.0",
+      "registry_index_sha256": "932d216fcff11de7b29b798e968d02bfc9875d9024f7344ce2cd73389cdf7513",
+      "artifact_digests": {
+        "data": "893a104177f8d946fcd7ff429406757aa0d24be890982f0a7ee9cb9540ae00d3"
+      },
+      "verification": "decoded",
+      "canonical_digest": "1666c5a63336a4681c026736d0467c8d95aa0464513e2a67704d45bc9bdc9436",
+      "citations": [
+        {
+          "citation": "Rhee S-Y, Taylor J, Wadhera G, Ben-Hur A, Brutlag DL, and Shafer RW (2006). Genotypic predictors of human immunodeficiency virus type 1 drug resistance. PNAS 103:17355-17360. doi:10.1073/pnas.0607274103.",
+          "role": "paper"
+        },
+        {
+          "citation": "Datamonger Rhee2006 portable representation, version 1. https://doi.org/10.5281/zenodo.23398467.",
+          "role": "dataset"
+        }
+      ],
+      "n_samples": 842,
+      "n_features": 361,
+      "prepared_sha256": "1805d1626d5ad2486214a6642a7694c2e7bac9002dc104523d8bc100fb3b38c0",
+      "fold_assignment_sha256": "394e31c0e526d6edb98915f10d6ace748b452ed35eccdd68022acf66c14ae05f",
+      "alphas": [
+        1.0481652214032857,
+        0.9541428912774911,
+        0.868554535473463,
+        0.7906436111277659,
+        0.7197214386502426,
+        0.6551611142647528,
+        0.5963919686060997,
+        0.5428945223909094,
+        0.49419589457402235,
+        0.4498656224016228,
+        0.4095118564132192,
+        0.3727778967588792,
+        0.3393390402151193,
+        0.30889971002921496,
+        0.2811908432217038,
+        0.25596751225261666,
+        0.23300676002857948,
+        0.21210562911372363,
+        0.19307936772396814,
+        0.17575979664688324,
+        0.15999382265181825,
+        0.1456420852498488,
+        0.13257772484182329,
+        0.12068526136577305,
+        0.1098595735316938,
+        0.10000496962082647,
+        0.09103434163593585,
+        0.08286839532585014,
+        0.07543494927820252,
+        0.06866829688483062,
+        0.06250862554004223,
+        0.05690148793785474,
+        0.051797320794835726,
+        0.04715100674438132,
+        0.042921475529876275,
+        0.039071340971554076,
+        0.03556657049809117,
+        0.0323761843218194,
+        0.029471981598469876,
+        0.0268282911508868,
+        0.02442174455327832,
+        0.022231069570223624,
+        0.02023690212457733,
+        0.018421615132195496,
+        0.016769162690498617,
+        0.015264938243604297,
+        0.01389564547030609,
+        0.012649180753635778,
+        0.011514526193120073,
+        0.010481652214032857
+      ],
+      "results": [
+        {
+          "method": "Shrinkage",
+          "workers": 1,
+          "tolerance": 1e-06,
+          "max_fold_relative_gap": 9.957980498538067e-07,
+          "max_refit_relative_gap": 9.284923701025199e-07,
+          "selected_alpha": 0.016769162690498617,
+          "times_ms": [
+            355.507249,
+            368.187796,
+            370.188816,
+            368.54683,
+            373.420438,
+            368.056955,
+            373.265256
+          ]
+        },
+        {
+          "method": "scikit-learn",
+          "workers": 1,
+          "tolerance": 5e-07,
+          "max_fold_relative_gap": 9.97191134707334e-07,
+          "max_refit_relative_gap": 3.3604544470156704e-07,
+          "selected_alpha": 0.016769162690498617,
+          "times_ms": [
+            96.957246,
+            95.281148,
+            96.163587,
+            98.987166,
+            100.709202,
+            98.958445,
+            96.288968
+          ]
+        },
+        {
+          "method": "Celer",
+          "workers": 1,
+          "tolerance": 5e-07,
+          "max_fold_relative_gap": 9.965516129264547e-07,
+          "max_refit_relative_gap": 2.9009590437715545e-07,
+          "selected_alpha": 0.016769162690498617,
+          "times_ms": [
+            338.709063,
+            331.674502,
+            331.43473,
+            333.785604,
+            331.786624,
+            332.183558,
+            331.865174
+          ]
+        },
+        {
+          "method": "Shrinkage",
+          "workers": 8,
+          "tolerance": 1e-06,
+          "max_fold_relative_gap": 9.957980498538067e-07,
+          "max_refit_relative_gap": 9.284923701025199e-07,
+          "selected_alpha": 0.016769162690498617,
+          "times_ms": [
+            112.004466,
+            114.175227,
+            114.067676,
+            108.049466,
+            113.785883,
+            114.176907,
+            112.50184
+          ]
+        },
+        {
+          "method": "scikit-learn",
+          "workers": 8,
+          "tolerance": 5e-07,
+          "max_fold_relative_gap": 9.97191134707334e-07,
+          "max_refit_relative_gap": 3.3604544470156704e-07,
+          "selected_alpha": 0.016769162690498617,
+          "times_ms": [
+            46.679254,
+            57.712014,
+            46.431002,
+            58.837596,
+            59.857357,
+            47.348562,
+            46.14968
+          ]
+        },
+        {
+          "method": "Celer",
+          "workers": 8,
+          "tolerance": 5e-07,
+          "max_fold_relative_gap": 9.965516129264547e-07,
+          "max_refit_relative_gap": 2.9009590437715545e-07,
+          "selected_alpha": 0.016769162690498617,
+          "times_ms": [
+            382.62707,
+            382.946953,
+            381.173116,
+            386.561819,
+            376.002754,
+            382.314897,
+            366.488009
+          ]
+        }
+      ]
+    }
+  ],
+  "threadpools": [
+    {
+      "user_api": "blas",
+      "internal_api": "openblas",
+      "num_threads": 1,
+      "prefix": "libscipy_openblas",
+      "filepath": "/home/dev/projects/shrinkage/.devenv/state/venv/lib/python3.13/site-packages/numpy.libs/libscipy_openblas64_-4b78795a.so",
+      "version": "0.3.34.237.2",
+      "threading_layer": "pthreads",
+      "architecture": "SkylakeX"
+    },
+    {
+      "user_api": "openmp",
+      "internal_api": "openmp",
+      "num_threads": 1,
+      "prefix": "libgomp",
+      "filepath": "/home/dev/projects/shrinkage/.devenv/state/venv/lib/python3.13/site-packages/scikit_learn.libs/libgomp-e985bcbb.so.1.0.0",
+      "version": null
+    },
+    {
+      "user_api": "blas",
+      "internal_api": "openblas",
+      "num_threads": 1,
+      "prefix": "libscipy_openblas",
+      "filepath": "/home/dev/projects/shrinkage/.devenv/state/venv/lib/python3.13/site-packages/scipy.libs/libscipy_openblas-5f890258.so",
+      "version": "0.3.31.dev",
+      "threading_layer": "pthreads",
+      "architecture": "SkylakeX"
+    }
+  ]
+}

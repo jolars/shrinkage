@@ -169,27 +169,9 @@ penalties with `problem.fit_path_with(...)`.
 
 ## Cross-validation
 
-Select a penalty strength from held-out scores and use the selected full-data
-fit for prediction. Install `shrinkage[plot]` to draw the validation curve.
-
-```python
-from shrinkage import CrossValidation
-
-cv = problem.cross_validate_regularization_path_with(
-    HybridCoordinateDescent(),
-    PathOptions(nlambda=20),
-    cv=CrossValidation(n_folds=5, seed=7, selection_rule="one_standard_error"),
-)
-predictions = cv.fit.predict(X)
-ax = cv.plot()
-```
-
-The plot shows mean scores with one-standard-error bars and marks both selection
-rules. Automatic paths share relative strengths across folds, with each fold
-estimating its own starting strength from its training rows. Use
-`cross_validate_path_with` for explicit candidates and supply them in order of
-preference for simpler fits. Each plotted candidate index corresponds to the
-complete penalty in `cv.refit_path.penalties`.
+Use the [cross-validation guide](cross-validation.md) to select a penalty
+strength, plot validation scores, and compare the time to fit 10-fold lasso
+cross-validation.
 
 ## Training and prediction input
 

@@ -113,3 +113,26 @@ devenv shell -- task python:bench:clustered
 The runner uses Datamonger registry 1.14.0. It records the dataset versions,
 artifact digests, and prepared input and native extension hashes with the plot
 data.
+
+## Lasso cross-validation
+
+From the repository root, run the release comparison and refresh the [Python
+cross-validation guide](../docs/cross-validation.md).
+
+```sh
+devenv shell -- task python:bench:cv
+```
+
+The task uses a separate Python 3.13 environment under `.build/python-cv-env`.
+It installs scikit-learn 1.8.0 there because Celer 0.7.4 passes the `n_alphas`
+argument that scikit-learn 1.9 removed. For reproducible parallel timing, run on
+an idle machine with at least eight physical cores. On Linux, use `taskset` to
+select one logical CPU per physical core.
+
+The runner requires joblib to support eight workers for the full comparison. It
+records seven fresh native CV calls per method and worker budget, after
+independent accuracy checks and a discarded warm-up. It saves the samples, gap
+checks, selected penalties, package versions, input hashes, and extension path
+and hash in `docs/figures/cross-validation.json`. The table on the guide is
+generated from those measurements. The runner also accepts `--serial` and
+`--dataset` for diagnostics, with results under `.build/`.
