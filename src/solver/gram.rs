@@ -20,6 +20,10 @@ impl<M> Clone for GramKernel<M> {
 }
 
 impl<M> GramKernel<M> {
+    pub(crate) fn eligible(rows: usize, columns: usize) -> bool {
+        rows >= columns && rows.saturating_mul(columns).saturating_mul(columns) >= 1_500_000
+    }
+
     pub(crate) fn native() -> Self
     where
         M: WeightedGramKernel<f64>,
@@ -45,6 +49,15 @@ impl<M> GramKernel<M> {
             lazymatrix::Execution::default()
         };
         (self.compute)(matrix, output, &execution)
+    }
+}
+
+impl<T: crate::RowSubset + ?Sized> GramKernel<&T> {
+    pub(crate) fn for_refit() -> Self {
+        Self {
+            compute: |matrix, output, _| matrix.data().refit_gram(matrix.normalization(), output),
+            serial: true,
+        }
     }
 }
 
@@ -140,11 +153,7 @@ impl CrossProducts {
         let rows = matrix.nrows();
         let n = rows as f64;
         let native = kernel
-            .filter(|_| {
-                selected.is_none()
-                    && rows >= p
-                    && rows.saturating_mul(p).saturating_mul(p) >= 1_500_000
-            })
+            .filter(|_| selected.is_none() && GramKernel::<M>::eligible(rows, p))
             .is_some_and(|kernel| {
                 let ok = kernel.compute(
                     matrix,
@@ -240,7 +249,7 @@ mod tests {
     }
 
     #[test]
-    fn cv_uses_native_gram_for_dense_training_subsets() {
+    fn cv_uses_native_gram_for_dense_training_subsets_and_refit() {
         use crate::{CrossValidation, FoldAssignments, Lasso};
         let (n, p) = (1024, 64);
         let x = faer::Mat::from_fn(n, p, |i, j| {
@@ -257,9 +266,18 @@ mod tests {
             .unwrap();
         NATIVE_BUILDS.with(|count| count.set(0));
         let result = model.cross_validate_path(&x, &y, &lambdas, &cv).unwrap();
-        assert_eq!(NATIVE_BUILDS.with(|count| count.get()), 2);
+        assert_eq!(NATIVE_BUILDS.with(|count| count.get()), 3);
         for (a, b) in reference.mean_scores().iter().zip(result.mean_scores()) {
             assert!((a - b).abs() < 1e-10);
+        }
+        for (a, b) in reference
+            .refit_path()
+            .fits()
+            .iter()
+            .zip(result.refit_path().fits())
+        {
+            assert!((a.objective() - b.objective()).abs() < 1e-10);
+            assert!((a.intercept() - b.intercept()).abs() < 1e-10);
         }
 
         #[cfg(feature = "parallel")]
@@ -280,7 +298,7 @@ mod tests {
                         &cv,
                     )
                     .unwrap();
-                assert_eq!(NATIVE_BUILDS.with(|count| count.get()), 2);
+                assert_eq!(NATIVE_BUILDS.with(|count| count.get()), 3);
                 assert_eq!(fit.folds().len(), 2);
             },
         )

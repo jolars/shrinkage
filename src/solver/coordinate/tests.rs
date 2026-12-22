@@ -106,6 +106,40 @@ fn automatic_gram_cache_accounts_for_path_length_and_design_shape() {
 
 #[cfg(feature = "faer_v0_24")]
 #[test]
+fn native_gram_pays_for_repeated_path_gap_checks_even_with_a_small_support() {
+    let (n, p) = (512, 128);
+    let x = faer::Mat::from_fn(n, p, |i, j| {
+        if (i & (j + 1)).count_ones() % 2 == 0 {
+            1.0
+        } else {
+            -1.0
+        }
+    });
+    let y: Vec<_> = (0..n).map(|i| x[(i, 0)]).collect();
+    let problem = crate::Problem::new(&x, Gaussian::new(&y).fit_intercept(false))
+        .normalize(crate::Normalization::None)
+        .with_native_gram();
+    let solver = CoordinateDescent::new();
+    let penalties: Vec<_> = (0..24).map(|i| L1::new(1.0 - i as f64 * 0.02)).collect();
+    let path = problem
+        .with_solver(&solver)
+        .fit_path(crate::Explicit::new(penalties.clone()))
+        .unwrap();
+    assert_eq!(path.fits()[0].iterations(), 0);
+    for (fit, penalty) in path.fits().iter().zip(&penalties) {
+        close(fit.coefficients()[0], 1.0 - penalty.lambda);
+        assert!(fit.duality_gap() <= fit.stopping_threshold());
+    }
+    assert_eq!(path.fits()[2].working_set_diagnostics().full_checks, 1);
+    let residual = problem
+        .with_solver(&solver.precompute_gram(false))
+        .fit_path(crate::Explicit::new(penalties))
+        .unwrap();
+    assert_eq!(residual.fits()[2].working_set_diagnostics().full_checks, 2);
+}
+
+#[cfg(feature = "faer_v0_24")]
+#[test]
 fn automatic_gram_cache_skips_paths_with_little_coordinate_work() {
     let rows = 512;
     let columns = 64;

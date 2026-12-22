@@ -259,11 +259,13 @@ impl Lasso {
     where
         M: crate::RowSubset + ?Sized,
     {
-        self.problem(x, y).cross_validate_path_with(
-            &self.solver(),
-            lambdas.iter().copied().map(L1::new).collect(),
-            cv,
-        )
+        self.problem(x, y)
+            .with_refit_gram()
+            .cross_validate_path_with(
+                &self.solver(),
+                lambdas.iter().copied().map(L1::new).collect(),
+                cv,
+            )
     }
 
     /// Cross-validate automatic paths using training-fold anchors and preprocessing.
@@ -285,6 +287,7 @@ impl Lasso {
         M: crate::RowSubset + ?Sized,
     {
         self.problem(x, y)
+            .with_refit_gram()
             .cross_validate_regularization_path_with(&self.solver(), options, cv)
     }
 
@@ -309,11 +312,13 @@ impl Lasso {
         M: crate::RowSubset + Sync + ?Sized,
         M::Error: Send,
     {
-        self.problem(x, y).cross_validate_path_parallel_with(
-            &self.solver(),
-            lambdas.iter().copied().map(L1::new).collect(),
-            cv,
-        )
+        self.problem(x, y)
+            .with_refit_gram()
+            .cross_validate_path_parallel_with(
+                &self.solver(),
+                lambdas.iter().copied().map(L1::new).collect(),
+                cv,
+            )
     }
 
     /// Cross-validate automatic regularization paths across folds on the active Rayon pool.
@@ -338,6 +343,7 @@ impl Lasso {
         M::Error: Send,
     {
         self.problem(x, y)
+            .with_refit_gram()
             .cross_validate_regularization_path_parallel_with(&self.solver(), options, cv)
     }
 
@@ -412,12 +418,14 @@ impl Lasso {
         M::Subset: Sync,
         M::Error: Send,
     {
-        self.problem(x, y).cross_validate_path_with_parallel_paths(
-            &self.solver(),
-            lambdas.iter().copied().map(L1::new).collect(),
-            cv,
-            parallel,
-        )
+        self.problem(x, y)
+            .with_refit_gram()
+            .cross_validate_path_with_parallel_paths(
+                &self.solver(),
+                lambdas.iter().copied().map(L1::new).collect(),
+                cv,
+                parallel,
+            )
     }
 
     /// Cross-validate automatic paths with fold and interval parallelism.
@@ -442,6 +450,7 @@ impl Lasso {
         M::Error: Send,
     {
         self.problem(x, y)
+            .with_refit_gram()
             .cross_validate_regularization_path_with_parallel_paths(
                 &self.solver(),
                 options,

@@ -18,6 +18,7 @@ mod gram;
 mod tests;
 
 const CHECK_INTERVAL: usize = 10;
+const GRAM_CHECK_INTERVAL: usize = 5;
 
 #[cfg(feature = "parallel")]
 type ColumnSummaries = std::sync::Arc<[ColumnSummary]>;
@@ -426,6 +427,32 @@ pub(crate) struct Workspace {
 }
 
 impl Workspace {
+    pub(crate) fn for_path<M: RawColumns<f64>>(
+        prepared: &crate::problem::Prepared<M>,
+        datafit: Gaussian<'_>,
+        options: &CoordinateDescent,
+        penalties: &[L1],
+    ) -> Result<Self, NumericalFailure> {
+        let matrix = &prepared.matrix;
+        let mut work = Self::new(matrix, datafit, options, penalties.len())?;
+        if let Some(pending) = &mut work.pending_gram {
+            if !datafit.fit_intercept
+                && matrix.normalization().centers().is_none()
+                && prepared.gram_kernel.is_some()
+                && GramKernel::<M>::eligible(matrix.nrows(), matrix.ncols())
+            {
+                let checks = penalties
+                    .iter()
+                    .filter(|&&penalty| {
+                        penalty.lambda > 0.0 && options.criterion(penalty).uses_gap()
+                    })
+                    .count();
+                pending.account_for_gap_checks(matrix.ncols(), checks);
+            }
+        }
+        Ok(work)
+    }
+
     pub(crate) fn deviance(&self) -> Result<f64, NumericalFailure> {
         finite(
             2.0 * self.residual.loss(0)?,
@@ -915,6 +942,16 @@ struct CoordinateKernel<'s, 'a, M, T: ?Sized> {
 }
 
 impl<M: RawColumns<f64>, T: SolverObserver + ?Sized> CoordinateKernel<'_, '_, M, T> {
+    fn check_interval(&self) -> usize {
+        // A cached check needs no training-row pass. Check sooner when
+        // each coordinate change updates a long vector of correlations.
+        if self.work.gram.is_some() && self.work.coefficients.len() >= 64 {
+            GRAM_CHECK_INTERVAL
+        } else {
+            CHECK_INTERVAL
+        }
+    }
+
     fn small_working_set(&self) -> bool {
         self.work.working.active.len() <= self.work.coefficients.len() / 2
             && self.work.working.active.len() < self.work.coefficients.len()
@@ -928,7 +965,7 @@ impl<M: RawColumns<f64>, T: SolverObserver + ?Sized> Kernel for CoordinateKernel
     const RESTRICTED_PROGRESS_FRACTION: f64 = point::COORDINATE_PROGRESS_FRACTION;
 
     fn full_check_due(&self, iteration: usize, moved: bool) -> bool {
-        !self.small_working_set() && (!moved || iteration % CHECK_INTERVAL == 0)
+        !self.small_working_set() && (!moved || iteration % self.check_interval() == 0)
     }
 
     fn check_intermediate(
@@ -1018,7 +1055,7 @@ impl<M: RawColumns<f64>, T: SolverObserver + ?Sized> Kernel for CoordinateKernel
     }
 
     fn check_working(&mut self, iteration: usize, moved: bool) -> Result<Option<f64>, Self::Error> {
-        if !self.small_working_set() || (moved && iteration % CHECK_INTERVAL != 0) {
+        if !self.small_working_set() || (moved && iteration % self.check_interval() != 0) {
             return Ok(None);
         }
         let work = &mut *self.work;

@@ -1394,18 +1394,21 @@ Working sets retain current nonzeros and restore excluded violators through full
 checks. Residuals refresh before complete checks, including convergence and
 iteration limits. For dense paths with more rows than features, the solver
 weighs the cost of building cross-products against the expected savings over the
-path. It limits automatic caches to 16 MiB per design. The cache tracks the
-residual loss and correlations for intermediate working-set checks. For gap
-stopping without an intercept or column centering, the solver can certify
-convergence from the change in parameters since the last training-row check. It
-scales the dual vector conservatively and recomputes correlations from the rows
-after 16 cached certificates, near exact fits, and when rounding could affect
-the stopping decision. Every fit retains its residual-based dual vector. Checks
-that can trigger further sweeps use row correlations for safe screening.
-Screening eligibility is rebuilt at each strength and disabled at zero penalty.
-Single fits use adaptive working sets by default. Proximal and multivariate
-paths reuse native products and iteration storage with complete mapping checks,
-including all unpenalized intercepts.
+path. It limits automatic caches to 16 MiB per design. When a native Gram kernel
+is available, this estimate includes the column scans saved by checking the
+duality gap at warm starts and at convergence. The cache tracks the residual
+loss and correlations for intermediate working-set checks. With at least 64
+features, the solver checks cached progress every five sweeps. For gap stopping
+without an intercept or column centering, the solver can certify convergence
+from the change in parameters since the last training-row check. It scales the
+dual vector conservatively and recomputes correlations from the rows after 16
+cached certificates, near exact fits, and when rounding could affect the
+stopping decision. Every fit retains its residual-based dual vector. Checks that
+can trigger further sweeps use row correlations for safe screening. Screening
+eligibility is rebuilt at each strength and disabled at zero penalty. Single
+fits use adaptive working sets by default. Proximal and multivariate paths reuse
+native products and iteration storage with complete mapping checks, including
+all unpenalized intercepts.
 
 ### Cross-validation
 
@@ -1424,8 +1427,10 @@ LazyMatrix's `IndexedRows` for sparse filtering; statistics and products remain
 in LazyMatrix. Dense views and strided ndarray views select into owned matrices.
 When a solver caches dense cross-products, large training subsets with at least
 32 features can use LazyMatrix's native Gram kernel. The kernel uses the fold's
-normalization and runs serially within each fold. Custom backends can use the
-column fallback. No matrix backend is enabled by default.
+normalization and runs serially within each fold. The Gaussian lasso convenience
+API also uses the kernel for eligible full-data refits, with preprocessing
+fitted on all observations. Custom backends can use the column fallback. No
+matrix backend is enabled by default.
 
 Each fold selects rows before fitting normalization and calls its path solver
 once. Its path retains preprocessing, solver buffers, screening, and working

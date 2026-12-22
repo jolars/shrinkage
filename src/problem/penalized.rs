@@ -21,6 +21,17 @@ impl<X, D, P> std::ops::Deref for PenalizedProblem<X, D, P> {
     }
 }
 
+impl<M: crate::RowSubset + ?Sized, D, P> PenalizedProblem<&M, D, P> {
+    pub(crate) fn with_refit_gram(self) -> Self {
+        if self.design().ncols() < crate::cross_validation::MIN_GRAM_COLUMNS {
+            return self;
+        }
+        self.problem
+            .with_gram_kernel(crate::solver::gram::GramKernel::for_refit())
+            .with_penalty(self.penalty)
+    }
+}
+
 impl<X, D, P> PenalizedProblem<X, D, P> {
     /// Compose a design, datafit, and complete objective penalty.
     pub fn new(design: X, datafit: D, penalty: P) -> Self {

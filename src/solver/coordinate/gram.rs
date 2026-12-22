@@ -58,6 +58,15 @@ impl PendingGram {
         self.remaining_visits == 0
     }
 
+    pub(super) fn account_for_gap_checks(&mut self, columns: usize, points: usize) {
+        // A warm start and its final certificate usually cost two full
+        // scans of p columns. Estimate native Gram construction at half
+        // the cost of the p(p+1)/2 individual column dots.
+        if (columns + 1).div_ceil(4) <= points.saturating_mul(2) {
+            self.remaining_visits = 0;
+        }
+    }
+
     pub(super) fn record_visits(&mut self, visits: usize) {
         self.remaining_visits = self.remaining_visits.saturating_sub(visits);
     }
@@ -198,11 +207,7 @@ impl Gram {
         self.correlations.copy_from_slice(&anchor.correlations);
         for (j, change) in changes().enumerate() {
             if change != 0.0 {
-                for (correlation, &product) in
-                    self.correlations.iter_mut().zip(self.products.row(j))
-                {
-                    *correlation -= change * product;
-                }
+                subtract_row(&mut self.correlations, self.products.row(j), change);
             }
         }
         self.loss = anchor.loss;
@@ -218,9 +223,7 @@ impl Gram {
     pub(super) fn subtract(&mut self, j: usize, delta: f64) {
         let products = self.products.row(j);
         self.loss += delta * (0.5 * delta * products[j] - self.correlations[j]);
-        for (correlation, &product) in self.correlations.iter_mut().zip(products) {
-            *correlation -= delta * product;
-        }
+        subtract_row(&mut self.correlations, products, delta);
     }
 
     // Reconstruct from the last row check before accepting a point. Sweep
@@ -332,6 +335,21 @@ impl Gram {
                 })?;
         let gap = (1.0 - scale).powi(2) * centered_loss + intercept_loss + slack;
         gap.is_finite().then_some(gap)
+    }
+}
+
+// Reuse LazyMatrix's runtime-dispatched contiguous update without copying
+// the cached row. Short rows stay in the inlined loop.
+#[inline]
+fn subtract_row(correlations: &mut [f64], row: &[f64], delta: f64) {
+    #[cfg(feature = "faer_v0_24")]
+    if row.len() >= 64 {
+        use lazymatrix::RawColumn;
+        faer::ColRef::from_slice(row).affine_add_to(-delta, 0.0, correlations);
+        return;
+    }
+    for (correlation, &product) in correlations.iter_mut().zip(row) {
+        *correlation -= delta * product;
     }
 }
 

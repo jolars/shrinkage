@@ -2,6 +2,9 @@ use lazymatrix::{ColumnNormalizationParams, ColumnStats, MatrixWrite, RawColumns
 
 use crate::FitError;
 
+// On narrow designs, packing panels costs more than the native multiply saves.
+pub(crate) const MIN_GRAM_COLUMNS: usize = 32;
+
 /// Select raw observations before fitting training-fold preprocessing.
 ///
 /// Selected designs retain column order and use the same backend error type.
@@ -30,6 +33,17 @@ pub trait RowSubset: RawColumns<f64> + ColumnStats<f64> {
     ) -> bool {
         false
     }
+
+    /// Optional counterpart of `fold_gram` for the original design, which
+    /// may be a borrowed view even when its training subsets are owned.
+    #[doc(hidden)]
+    fn refit_gram(
+        &self,
+        _normalization: &ColumnNormalizationParams,
+        _output: &mut impl MatrixWrite<f64>,
+    ) -> bool {
+        false
+    }
 }
 
 impl<M: RowSubset + ?Sized> RowSubset for &M {
@@ -44,6 +58,14 @@ impl<M: RowSubset + ?Sized> RowSubset for &M {
         output: &mut impl MatrixWrite<f64>,
     ) -> bool {
         M::fold_gram(training, normalization, output)
+    }
+
+    fn refit_gram(
+        &self,
+        normalization: &ColumnNormalizationParams,
+        output: &mut impl MatrixWrite<f64>,
+    ) -> bool {
+        (**self).refit_gram(normalization, output)
     }
 }
 
@@ -89,15 +111,23 @@ where
     feature = "nalgebra_v0_34",
     feature = "ndarray_v0_17"
 ))]
-macro_rules! dense_fold_gram {
+macro_rules! dense_cv_gram {
     () => {
         fn fold_gram(
             training: &Self::Subset,
             normalization: &ColumnNormalizationParams,
             output: &mut impl MatrixWrite<f64>,
         ) -> bool {
+            training.refit_gram(normalization, output)
+        }
+
+        fn refit_gram(
+            &self,
+            normalization: &ColumnNormalizationParams,
+            output: &mut impl MatrixWrite<f64>,
+        ) -> bool {
             crate::solver::gram::native_gram(
-                &normalization.view().apply(training),
+                &normalization.view().apply(self),
                 output,
                 &lazymatrix::Execution::serial(),
             )
@@ -112,7 +142,7 @@ impl RowSubset for faer::Mat<f64> {
         dense(self, rows)
     }
 
-    dense_fold_gram!();
+    dense_cv_gram!();
 }
 
 #[cfg(feature = "faer_v0_24")]
@@ -122,7 +152,7 @@ impl RowSubset for faer::MatRef<'_, f64> {
         dense(self, rows)
     }
 
-    dense_fold_gram!();
+    dense_cv_gram!();
 }
 
 #[cfg(feature = "nalgebra_v0_34")]
@@ -137,7 +167,7 @@ where
         dense(self, rows)
     }
 
-    dense_fold_gram!();
+    dense_cv_gram!();
 }
 
 #[cfg(feature = "ndarray_v0_17")]
@@ -147,7 +177,7 @@ impl<S: ndarray::Data<Elem = f64>> RowSubset for ndarray::ArrayBase<S, ndarray::
         dense(self, rows)
     }
 
-    dense_fold_gram!();
+    dense_cv_gram!();
 }
 
 #[cfg(any(

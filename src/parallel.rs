@@ -267,6 +267,14 @@ where
     ) -> bool {
         M::fold_gram(training.matrix.as_inner(), normalization, output)
     }
+
+    fn refit_gram(
+        &self,
+        normalization: &lazymatrix::ColumnNormalizationParams,
+        output: &mut impl MatrixWrite<f64>,
+    ) -> bool {
+        self.matrix.as_inner().refit_gram(normalization, output)
+    }
 }
 
 impl<M: MatVecInto<X, Y>, X, Y> MatVecInto<X, Y> for ParallelMatrix<'_, M> {
