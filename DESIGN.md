@@ -1395,13 +1395,17 @@ checks. Residuals refresh before complete checks, including convergence and
 iteration limits. For dense paths with more rows than features, the solver
 weighs the cost of building cross-products against the expected savings over the
 path. It limits automatic caches to 16 MiB per design. The cache tracks the
-residual loss and correlations for intermediate working-set checks. Periodic
-refreshes use the change in parameters since the last training-row check. Final
-diagnostics and safe zero screening use the training rows. Screening eligibility
-is rebuilt at each strength and disabled at zero penalty. Single fits use
-adaptive working sets by default. Proximal and multivariate paths reuse native
-products and iteration storage with complete mapping checks, including all
-unpenalized intercepts.
+residual loss and correlations for intermediate working-set checks. For gap
+stopping without an intercept or column centering, the solver can certify
+convergence from the change in parameters since the last training-row check. It
+scales the dual vector conservatively and recomputes correlations from the rows
+after 16 cached certificates, near exact fits, and when rounding could affect
+the stopping decision. Every fit retains its residual-based dual vector. Checks
+that can trigger further sweeps use row correlations for safe screening.
+Screening eligibility is rebuilt at each strength and disabled at zero penalty.
+Single fits use adaptive working sets by default. Proximal and multivariate
+paths reuse native products and iteration storage with complete mapping checks,
+including all unpenalized intercepts.
 
 ### Cross-validation
 

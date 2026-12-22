@@ -4,10 +4,11 @@ use std::sync::OnceLock;
 
 use lazymatrix::{LazyMatrix, RawColumns};
 
-use super::ColumnSummary;
+use super::{ColumnSummary, Diagnostics, coordinate_violation};
 use crate::solver::gram::{CrossProducts, GramKernel};
 
 const REFRESH_INTERVAL: usize = 128;
+const MAX_CACHED_CHECKS: usize = 16;
 
 #[derive(Clone)]
 pub(super) struct PendingGram {
@@ -84,6 +85,7 @@ pub(super) struct Gram {
     loss: f64,
     anchor: Option<Anchor>,
     last_refresh: usize,
+    cached_checks: usize,
 }
 
 struct Anchor {
@@ -113,6 +115,7 @@ impl Gram {
             loss: 0.0,
             anchor: None,
             last_refresh: 0,
+            cached_checks: 0,
         })
     }
 
@@ -124,6 +127,7 @@ impl Gram {
             loss: 0.0,
             anchor: None,
             last_refresh: 0,
+            cached_checks: 0,
         }
     }
 
@@ -161,6 +165,7 @@ impl Gram {
         anchor.correlations.copy_from_slice(&self.correlations);
         anchor.loss = loss;
         self.loss = loss;
+        self.cached_checks = 0;
         self.last_refresh = iteration;
     }
 
@@ -170,10 +175,14 @@ impl Gram {
         intercept: f64,
         iteration: usize,
     ) -> Option<()> {
-        let anchor = self.anchor.as_ref()?;
         if iteration - self.last_refresh < REFRESH_INTERVAL {
-            return Some(());
+            return self.anchor.as_ref().map(|_| ());
         }
+        self.recompute(coefficients, intercept, iteration)
+    }
+
+    fn recompute(&mut self, coefficients: &[f64], intercept: f64, iteration: usize) -> Option<()> {
+        let anchor = self.anchor.as_ref()?;
 
         // Recompute from the last row certificate using the change in the
         // parameters. This avoids accumulating sweep error or subtracting the
@@ -214,7 +223,80 @@ impl Gram {
         }
     }
 
-    // The estimate can guide the working set. Certification uses the rows.
+    // Reconstruct from the last row check before accepting a point. Sweep
+    // updates alone can accumulate drift, especially over a long warm path.
+    pub(super) fn certificate(
+        &mut self,
+        beta: &[f64],
+        lambda: f64,
+        reference_loss: f64,
+        rows: usize,
+        tolerance: f64,
+        iteration: usize,
+    ) -> Option<(Diagnostics, f64)> {
+        if self.cached_checks >= MAX_CACHED_CHECKS || lambda <= 0.0 || !reference_loss.is_normal() {
+            return None;
+        }
+        self.recompute(beta, 0.0, iteration)?;
+        let anchor = self.anchor.as_ref()?;
+        let mut maximum = 0.0_f64;
+        let mut kkt = 0.0_f64;
+        let mut max_rms = 0.0_f64;
+        let mut magnitude = (2.0 * reference_loss).sqrt();
+        let mut norm = 0.0;
+        for (j, (&b, &c)) in beta.iter().zip(&self.correlations).enumerate() {
+            let rms = self.products.row(j)[j].sqrt();
+            // Zero columns contribute neither a correlation nor a loss change.
+            if rms == 0.0 && b == 0.0 && anchor.parameters[j] == 0.0 && c == 0.0 {
+                continue;
+            }
+            if !c.is_finite() || !rms.is_normal() {
+                return None;
+            }
+            maximum = maximum.max(c.abs());
+            kkt = kkt.max(coordinate_violation(b, c, lambda));
+            norm += b.abs();
+            max_rms = max_rms.max(rms);
+            magnitude += rms * (anchor.parameters[j].abs() + (b - anchor.parameters[j]).abs());
+        }
+
+        // Cauchy-Schwarz bounds the size of the dot products by the
+        // column RMS times the residual scale before cancellation. Allow
+        // for both the n-term row reductions and the p-term Gram update.
+        let rounding = 8.0 * f64::EPSILON * (rows as f64 + beta.len() as f64);
+        let uncertainty = rounding * magnitude * magnitude;
+        let margin = rounding * magnitude * max_rms;
+        if !margin.is_normal() || !self.loss.is_finite() || self.loss <= uncertainty {
+            return None;
+        }
+        let scale = (lambda / (maximum + margin)).min(1.0);
+        if !(scale / rows as f64).is_normal() {
+            return None;
+        }
+        let objective = self.loss + lambda * norm;
+        // For theta = scale * r / n, y' r / n = 2 F + beta' (X' r / n).
+        // Evaluate P - D in its nonnegative Fenchel form near convergence.
+        let mut gap = (1.0 - scale).powi(2) * self.loss;
+        for (&b, &c) in beta.iter().zip(&self.correlations) {
+            gap += (lambda * b.abs() - b * (scale * c)).max(0.0);
+        }
+        if !objective.is_finite() || !gap.is_finite() || gap + uncertainty >= tolerance {
+            return None;
+        }
+        self.cached_checks += 1;
+        Some((
+            Diagnostics {
+                objective,
+                residual_loss: self.loss,
+                kkt_violation: kkt,
+                dual_objective: objective - gap,
+                duality_gap: gap,
+            },
+            scale,
+        ))
+    }
+
+    // This inexpensive estimate only guides working-set updates.
     pub(super) fn estimate_gap(&self, beta: &[f64], lambda: f64) -> Option<f64> {
         let p = beta.len();
         let mean = self.correlations.get(p).copied().unwrap_or(0.0);
@@ -250,5 +332,85 @@ impl Gram {
                 })?;
         let gap = (1.0 - scale).powi(2) * centered_loss + intercept_loss + slack;
         gap.is_finite().then_some(gap)
+    }
+}
+
+#[cfg(all(test, feature = "faer_v0_24"))]
+mod tests {
+    use crate::solver::coordinate::{Workspace, solve_with_workspace};
+    use crate::{CoordinateDescent, Gaussian, L1, path::PathPoint};
+    use lazymatrix::LazyMatrix;
+
+    #[test]
+    fn gram_certificate_reuses_the_row_anchor_and_returns_a_feasible_dual() {
+        let n = 256;
+        let x = faer::Mat::from_fn(n, 3, |i, j| {
+            if j == 2 {
+                0.0
+            } else if i & (1 << j) == 0 {
+                1.0
+            } else {
+                -1.0
+            }
+        });
+        let y: Vec<_> = (0..n).map(|i| x[(i, 0)] - 0.5 * x[(i, 1)]).collect();
+        let datafit = Gaussian::new(&y).fit_intercept(false);
+        let matrix = LazyMatrix::from_column_parts(&x, None, None);
+        let solver = CoordinateDescent::new().precompute_gram(true);
+        let mut work = Workspace::new(&matrix, datafit, &solver, 50).unwrap();
+        let fit = solve_with_workspace(
+            &matrix,
+            None,
+            datafit,
+            PathPoint::single(&L1::new(0.1)),
+            &solver,
+            &mut work,
+        )
+        .unwrap();
+        let anchor = work.gram.as_ref().unwrap().anchor.as_ref().unwrap();
+        assert_eq!(anchor.parameters, [0.0; 3]);
+        assert!(fit.kkt_violation < 1e-12);
+        for j in 0..3 {
+            let dot: f64 = (0..n).map(|i| x[(i, j)] * fit.dual_certificate[i]).sum();
+            assert!(dot.abs() <= 0.1);
+        }
+        let dual: f64 = y
+            .iter()
+            .zip(&fit.dual_certificate)
+            .map(|(y, theta)| theta * (y - 0.5 * n as f64 * theta))
+            .sum();
+        assert!((dual - fit.dual_objective).abs() < 1e-13);
+        assert!((fit.objective - dual - fit.duality_gap).abs() < 1e-13);
+        assert!(fit.duality_gap <= fit.stopping_threshold);
+    }
+
+    #[test]
+    fn gram_certification_refreshes_periodically_and_falls_back_near_exact_fits() {
+        let x = faer::Mat::from_fn(128, 1, |i, _| if i % 2 == 0 { 1.0 } else { -1.0 });
+        let y: Vec<_> = (0..128).map(|i| x[(i, 0)]).collect();
+        let datafit = Gaussian::new(&y).fit_intercept(false);
+        let matrix = LazyMatrix::from_column_parts(&x, None, None);
+        let solver = CoordinateDescent::new().precompute_gram(true);
+        let mut work = Workspace::new(&matrix, datafit, &solver, 50).unwrap();
+        let mut solve = |lambda| {
+            let fit = solve_with_workspace(
+                &matrix,
+                None,
+                datafit,
+                PathPoint::single(&L1::new(lambda)),
+                &solver,
+                &mut work,
+            )
+            .unwrap();
+            assert!(fit.duality_gap <= fit.stopping_threshold);
+            assert!((fit.coefficients[0] - (1.0 - lambda)).abs() < 1e-12);
+            work.gram.as_ref().unwrap().cached_checks
+        };
+        for i in 1..=super::MAX_CACHED_CHECKS {
+            assert_eq!(solve(0.5 - i as f64 * 0.01), i);
+        }
+        assert_eq!(solve(0.2), 0);
+        assert_eq!(solve(0.1), 1);
+        assert_eq!(solve(1e-10), 0);
     }
 }

@@ -575,6 +575,7 @@ impl Workspace {
         datafit: Gaussian<'_>,
         penalty: L1,
         iteration: usize,
+        gap_tolerance: Option<f64>,
     ) -> Result<Diagnostics, NumericalFailure> {
         self.residual.refresh(
             matrix,
@@ -585,6 +586,16 @@ impl Workspace {
             iteration,
         )?;
         self.working.diagnostics.full_checks += 1;
+        self.last_check = iteration;
+        // A free intercept requires centering the actual dual vector.
+        // Lazy centering can also amplify cancellation in the raw columns.
+        if !datafit.fit_intercept && matrix.normalization().centers().is_none() {
+            if let Some(check) = gap_tolerance
+                .and_then(|tolerance| self.gram_diagnostics(penalty, tolerance, iteration))
+            {
+                return Ok(check);
+            }
+        }
         let check = diagnostics(
             matrix,
             datafit.response,
@@ -601,8 +612,36 @@ impl Workspace {
             iteration,
         )?;
         self.refresh_gram(datafit.fit_intercept, check.residual_loss, iteration)?;
-        self.last_check = iteration;
         Ok(check)
+    }
+
+    fn gram_diagnostics(
+        &mut self,
+        penalty: L1,
+        tolerance: f64,
+        iteration: usize,
+    ) -> Option<Diagnostics> {
+        let gram = self.gram.as_mut()?;
+        let rows = self.residual.base.len();
+        let (check, scale) = gram.certificate(
+            &self.coefficients,
+            penalty.lambda,
+            self.reference_loss,
+            rows,
+            tolerance,
+            iteration,
+        )?;
+        // The public fit owns theta, even on a cached path. The refreshed
+        // residual also supplies deviance for automatic paths.
+        let factor = scale / rows as f64;
+        for (dual, &r) in self.dual_certificate.iter_mut().zip(&self.residual.base) {
+            *dual = factor * r;
+        }
+        self.correlations.copy_from_slice(&gram.correlations);
+        for (dual, &c) in self.dual_correlations.iter_mut().zip(&gram.correlations) {
+            *dual = scale * c;
+        }
+        Some(check)
     }
 
     fn refresh_gram(
@@ -742,7 +781,7 @@ pub(crate) fn solve_with_workspace_observed<M: RawColumns<f64>, T: SolverObserve
     let check = outcome
         .check
         .diagnostics
-        .expect("returned point has a row check");
+        .expect("returned point has complete diagnostics");
     Ok(Solution {
         coefficients: work.coefficients.clone(),
         intercept: work.intercept,
@@ -838,6 +877,7 @@ fn run_point<M: RawColumns<f64>, T: SolverObserver + ?Sized>(
             options,
             criterion,
             stationarity_tolerance,
+            gap_tolerance: criterion.uses_gap().then_some(threshold),
             work,
             observer,
             n,
@@ -867,6 +907,7 @@ struct CoordinateKernel<'s, 'a, M, T: ?Sized> {
     options: &'s CoordinateDescent,
     criterion: StoppingCriterion,
     stationarity_tolerance: f64,
+    gap_tolerance: Option<f64>,
     work: &'s mut Workspace,
     observer: &'s mut T,
     n: f64,
@@ -932,9 +973,13 @@ impl<M: RawColumns<f64>, T: SolverObserver + ?Sized> Kernel for CoordinateKernel
     }
 
     fn check_full(&mut self, iteration: usize) -> Result<Check<Self::Diagnostics>, Self::Error> {
-        let diagnostics = self
-            .work
-            .diagnose(self.matrix, self.datafit, self.penalty, iteration)?;
+        let diagnostics = self.work.diagnose(
+            self.matrix,
+            self.datafit,
+            self.penalty,
+            iteration,
+            self.gap_tolerance,
+        )?;
         Ok(Check {
             value: stopping_value(&diagnostics, self.criterion),
             stationarity: diagnostics.kkt_violation,

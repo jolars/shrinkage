@@ -721,6 +721,7 @@ fn full_checks_include_iteration_limits_between_ten_sweep_boundaries() {
                 Gaussian::new(&[-1.0, 1.0]).fit_intercept(false),
                 L1::new(0.0),
                 limit,
+                None,
             )
             .unwrap();
         close(fit.kkt_violation, final_check.kkt_violation);
