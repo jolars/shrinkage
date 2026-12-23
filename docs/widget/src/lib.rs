@@ -1,6 +1,6 @@
 //! Numerical calculations shared by the browser explorer and native checks.
 
-use nalgebra::{DMatrix, DVector};
+use faer::{Col, Mat};
 use serde::{Deserialize, Serialize};
 use shrinkage::{
     Binomial, ClusteredLasso, CoordinateDescent, Datafit, ElasticNet, FitError, Gaussian,
@@ -93,8 +93,8 @@ impl Config {
         }
     }
 
-    pub fn observations(&self) -> (DMatrix<f64>, Vec<f64>) {
-        let x = DMatrix::from_fn(32, 2, |i, j| {
+    pub fn observations(&self) -> (Mat<f64>, Vec<f64>) {
+        let x = Mat::from_fn(32, 2, |i, j| {
             let angle = 2. * std::f64::consts::PI * i as f64 / 32.;
             let u = std::f64::consts::SQRT_2 * angle.cos();
             let v = std::f64::consts::SQRT_2 * angle.sin();
@@ -228,7 +228,7 @@ impl<F: for<'a> FnMut(SolverStep<'a>, Option<usize>)> SolverObserver for Recorde
 }
 
 fn run<'a, D, P, S>(
-    x: &'a DMatrix<f64>,
+    x: &'a Mat<f64>,
     datafit: D,
     penalty: P,
     solver: &S,
@@ -238,7 +238,7 @@ fn run<'a, D, P, S>(
 where
     D: Datafit<Error = FitError>,
     P: Penalty<Error = FitError>,
-    S: ObservedSolver<Problem<&'a DMatrix<f64>, D>, P>,
+    S: ObservedSolver<Problem<&'a Mat<f64>, D>, P>,
     S::Fit: FitSummary,
     S::Error: std::fmt::Display,
 {
@@ -334,7 +334,7 @@ pub fn trace_from(config: &Config, method: Method, start: [f64; 2]) -> Result<Tr
             true,
         ),
         Method::Proximal => {
-            with_penalty!(config, p, fit!(p, ProximalGradient::<DVector<f64>>::new()))
+            with_penalty!(config, p, fit!(p, ProximalGradient::<Col<f64>>::new()))
         }
         Method::Irls => match config.penalty {
             Regularizer::L1 => fit!(L1::new(config.strength), Irls::new()),
@@ -351,14 +351,14 @@ pub fn trace_from(config: &Config, method: Method, start: [f64; 2]) -> Result<Tr
         Method::Hybrid => match config.penalty {
             Regularizer::Slope => fit!(
                 Slope::new(vec![config.strength, config.strength * config.rank_ratio]),
-                HybridCoordinateDescent::<DVector<f64>>::new()
+                HybridCoordinateDescent::<Col<f64>>::new()
             ),
             Regularizer::ClusteredLasso => fit!(
                 ClusteredLasso::new(
                     config.strength * config.mixing,
                     config.strength * (1. - config.mixing)
                 ),
-                HybridCoordinateDescent::<DVector<f64>>::new()
+                HybridCoordinateDescent::<Col<f64>>::new()
             ),
             _ => unreachable!("compatibility checked"),
         },
@@ -400,14 +400,14 @@ pub fn scene_with_radius(config: &Config, minimum_radius: f64) -> Result<Scene, 
 fn scene_with<D: SmoothDatafit, P: ProximalPenalty>(
     config: &Config,
     minimum_radius: f64,
-    x: &DMatrix<f64>,
+    x: &Mat<f64>,
     datafit: D,
     penalty: P,
 ) -> Result<Scene, String> {
     let problem = PenalizedProblem::new(x, datafit, penalty).normalize(Normalization::None);
     let reference = problem
         .fit_with(
-            &ProximalGradient::<DVector<f64>>::new()
+            &ProximalGradient::<Col<f64>>::new()
                 .tolerance(1e-9)
                 .max_iterations(50_000),
         )
