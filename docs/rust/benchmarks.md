@@ -19,8 +19,9 @@ features spaced evenly across the design, with coefficients alternating between
 `+1` and `-1`. It adds uniform noise and centers the response to give SmartCore
 a zero intercept. All three solvers receive the same column-major `f64` design
 and response, start from zero coefficients, and run in one thread with feature
-normalization disabled. Shrinkage and SmartCore use `ndarray` 0.17. Linfa uses
-`ndarray` 0.16.
+normalization disabled. The measurements shown here used `ndarray` 0.17 for
+Shrinkage and SmartCore and `ndarray` 0.16 for Linfa. The current benchmark uses
+faer 0.24 for Shrinkage.
 
 All three solvers target the following objective with $\lambda = 0.125$ and
 $\alpha = 0.5$.

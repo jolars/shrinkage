@@ -6,19 +6,21 @@ use std::io::BufReader;
 use std::path::Path;
 use std::time::Instant;
 
+use faer::{
+    Col,
+    sparse::{SparseColMat, Triplet},
+};
 use serde_json::Value;
-use shrinkage::lazymatrix::SprsCsc;
 use shrinkage::{
     FitError, Gaussian, GraphFusedLasso, HybridCoordinateDescent, HybridFit,
     HypergraphTotalVariation, Normalization, PenalizedProblem, Problem, ProximalGradient,
     ProximalPenalty, Solver, Termination,
 };
-use sprs::{CsMat, TriMat};
 
 const TOLERANCE: f64 = 1e-5;
 const PDHG_ITERATIONS: usize = 50;
 
-type Design = SprsCsc<CsMat<f64>>;
+type Design = SparseColMat<usize, f64>;
 
 struct Case {
     response: Vec<f64>,
@@ -46,18 +48,18 @@ impl Case {
 
     fn design(&self) -> (Design, Vec<f64>) {
         let n = self.response.len();
-        let mut matrix = TriMat::with_capacity((n, n), n);
+        let mut matrix = Vec::with_capacity(n);
         let y = self
             .response
             .iter()
             .enumerate()
             .map(|(j, &value)| {
                 let scale = row_scale(j);
-                matrix.add_triplet(j, j, scale);
+                matrix.push(Triplet::new(j, j, scale));
                 scale * value
             })
             .collect();
-        (SprsCsc::try_new(matrix.to_csc()).unwrap(), y)
+        (Design::try_new_from_triplets(n, n, &matrix).unwrap(), y)
     }
 
     // Recompute the primal objective and full mapping at step n directly
@@ -105,17 +107,17 @@ impl Case {
 fn benchmark<P>(name: &str, case: &Case, penalties: [P; 2], repetitions: usize)
 where
     P: Clone + ProximalPenalty,
-    for<'a> HybridCoordinateDescent:
+    for<'a> HybridCoordinateDescent<Col<f64>>:
         Solver<Problem<&'a Design, Gaussian<'a>>, P, Fit = HybridFit, Error = FitError>,
 {
     let (design, y) = case.design();
     let n = y.len() as f64;
     let datafit = Gaussian::new(&y).fit_intercept(false);
-    let pg = ProximalGradient::<Vec<f64>>::new()
+    let pg = ProximalGradient::<Col<f64>>::new()
         .initial_step(n)
         .tolerance(TOLERANCE / n)
         .screening(false);
-    let hybrid = HybridCoordinateDescent::<Vec<f64>>::new()
+    let hybrid = HybridCoordinateDescent::<Col<f64>>::new()
         .tolerance(TOLERANCE / n)
         .screening(false);
     eprintln!(

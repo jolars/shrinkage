@@ -216,8 +216,8 @@ class PathTests(unittest.TestCase):
     ) -> None:
         slope_clusters = isinstance(fit, HybridFit) and slope
         if isinstance(fit, HybridFit) and slope:
-            # Faer and ndarray may resolve near-ties differently. Compare the
-            # magnitude each feature receives from its cluster across backends.
+            # Near-ties can change cluster labels. Compare the magnitude
+            # assigned to each feature.
             magnitudes = fit.cluster_values[fit.cluster_labels]
             expected_magnitudes = np.asarray(expected["cluster_values"])[
                 np.asarray(expected["cluster_labels"])
@@ -249,7 +249,7 @@ class PathTests(unittest.TestCase):
                 assert isinstance(fit, HybridFit)
                 actual = fit.working_set_diagnostics
                 if slope_clusters:
-                    # Near-ties can change visit counts across backends.
+                    # Near-ties can also change the number of visits.
                     self.assertLessEqual(actual.block_visits, actual.feature_visits)
                     self.assertAlmostEqual(
                         actual.feature_visits, value["feature_visits"], delta=1

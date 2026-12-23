@@ -458,19 +458,26 @@ fn external_component_compatibility_errors_survive_runtime_dispatch() {
     );
 }
 
-#[cfg(all(feature = "faer_v0_24", feature = "ndarray_v0_17"))]
+#[cfg(feature = "faer_v0_24")]
 #[test]
 fn runtime_backend_selection_does_not_select_a_datafit_or_penalty() {
     let rows = [[-1.0, -1.0], [-1.0, 1.0], [1.0, -1.0], [1.0, 1.0]];
     let dense = faer::Mat::from_fn(4, 2, |i, j| rows[i][j]);
-    let array = ndarray::Array2::from_shape_fn((4, 2), |(i, j)| rows[i][j]);
+    let sparse = faer::sparse::SparseColMat::<usize, f64>::try_new_from_triplets(
+        4,
+        2,
+        &(0..4)
+            .flat_map(|i| (0..2).map(move |j| faer::sparse::Triplet::new(i, j, rows[i][j])))
+            .collect::<Vec<_>>(),
+    )
+    .unwrap();
     let y = [-4.0, -2.0, 2.0, 4.0];
     for backend in 0..2 {
         for doubled in [false, true] {
             for penalty_id in 0..4 {
                 let design: Box<dyn RuntimeDesign> = match backend {
                     0 => Box::new(MatrixDesign::<_, faer::Col<f64>>::new(&dense)),
-                    _ => Box::new(MatrixDesign::<_, ndarray::Array1<f64>>::new(&array)),
+                    _ => Box::new(MatrixDesign::<_, faer::Col<f64>>::new(&sparse)),
                 };
                 let datafit = select_datafit(&y, doubled);
                 let penalty = select_penalty(penalty_id);

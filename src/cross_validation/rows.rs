@@ -69,13 +69,8 @@ impl<M: RowSubset + ?Sized> RowSubset for &M {
     }
 }
 
-#[cfg(any(
-    feature = "faer_v0_24",
-    feature = "nalgebra_v0_34",
-    feature = "ndarray_v0_17",
-    feature = "sprs_v0_11"
-))]
-fn validate<E>(rows: &[usize], nrows: usize) -> Result<(), FitError<E>> {
+#[cfg(feature = "faer_v0_24")]
+fn validate(rows: &[usize], nrows: usize) -> Result<(), FitError> {
     if rows.last().is_some_and(|&row| row >= nrows)
         || rows.windows(2).any(|pair| pair[0] >= pair[1])
     {
@@ -86,31 +81,7 @@ fn validate<E>(rows: &[usize], nrows: usize) -> Result<(), FitError<E>> {
     Ok(())
 }
 
-#[cfg(any(
-    feature = "faer_v0_24",
-    feature = "nalgebra_v0_34",
-    feature = "ndarray_v0_17"
-))]
-fn dense<M, O>(matrix: &M, rows: &[usize]) -> Result<O, FitError<M::Error>>
-where
-    M: lazymatrix::MatrixRead<f64> + lazymatrix::MatrixErrorType,
-    O: lazymatrix::MatrixOwned<f64>,
-{
-    validate(rows, matrix.nrows())?;
-    let mut selected = O::zeros(rows.len(), matrix.ncols());
-    for j in 0..matrix.ncols() {
-        for (i, &row) in rows.iter().enumerate() {
-            selected.set(i, j, matrix.get(row, j));
-        }
-    }
-    Ok(selected)
-}
-
-#[cfg(any(
-    feature = "faer_v0_24",
-    feature = "nalgebra_v0_34",
-    feature = "ndarray_v0_17"
-))]
+#[cfg(feature = "faer_v0_24")]
 macro_rules! dense_cv_gram {
     () => {
         fn fold_gram(
@@ -139,7 +110,7 @@ macro_rules! dense_cv_gram {
 impl RowSubset for faer::Mat<f64> {
     type Subset = Self;
     fn select_rows(&self, rows: &[usize]) -> Result<Self, FitError> {
-        dense(self, rows)
+        self.as_ref().select_rows(rows)
     }
 
     dense_cv_gram!();
@@ -149,83 +120,20 @@ impl RowSubset for faer::Mat<f64> {
 impl RowSubset for faer::MatRef<'_, f64> {
     type Subset = faer::Mat<f64>;
     fn select_rows(&self, rows: &[usize]) -> Result<Self::Subset, FitError> {
-        dense(self, rows)
+        validate(rows, self.nrows())?;
+        Ok(faer::Mat::from_fn(rows.len(), self.ncols(), |i, j| {
+            self[(rows[i], j)]
+        }))
     }
 
     dense_cv_gram!();
-}
-
-#[cfg(feature = "nalgebra_v0_34")]
-impl<R, C, S> RowSubset for nalgebra::Matrix<f64, R, C, S>
-where
-    R: nalgebra::Dim,
-    C: nalgebra::Dim,
-    S: nalgebra::storage::Storage<f64, R, C>,
-{
-    type Subset = nalgebra::DMatrix<f64>;
-    fn select_rows(&self, rows: &[usize]) -> Result<Self::Subset, FitError> {
-        dense(self, rows)
-    }
-
-    dense_cv_gram!();
-}
-
-#[cfg(feature = "ndarray_v0_17")]
-impl<S: ndarray::Data<Elem = f64>> RowSubset for ndarray::ArrayBase<S, ndarray::Ix2> {
-    type Subset = ndarray::Array2<f64>;
-    fn select_rows(&self, rows: &[usize]) -> Result<Self::Subset, FitError> {
-        dense(self, rows)
-    }
-
-    dense_cv_gram!();
-}
-
-#[cfg(any(
-    feature = "faer_v0_24",
-    feature = "nalgebra_v0_34",
-    feature = "sprs_v0_11"
-))]
-struct SelectedCsc {
-    offsets: Vec<usize>,
-    indices: Vec<usize>,
-    values: Vec<f64>,
-}
-
-#[cfg(any(
-    feature = "faer_v0_24",
-    feature = "nalgebra_v0_34",
-    feature = "sprs_v0_11"
-))]
-fn sparse<M: RawColumns<f64> + lazymatrix::IndexedRowSource<f64>>(
-    matrix: &M,
-    rows: &[usize],
-) -> Result<SelectedCsc, FitError<M::Error>> {
-    use lazymatrix::RawColumn;
-    validate(rows, matrix.nrows())?;
-    let selected = lazymatrix::IndexedRows::new(matrix, rows);
-    let mut offsets = Vec::with_capacity(matrix.ncols() + 1);
-    let mut indices = Vec::new();
-    let mut values = Vec::new();
-    for j in 0..matrix.ncols() {
-        offsets.push(indices.len());
-        selected.raw_column(j).for_each_stored(|row, value| {
-            indices.push(row);
-            values.push(value);
-        });
-    }
-    offsets.push(indices.len());
-    Ok(SelectedCsc {
-        offsets,
-        indices,
-        values,
-    })
 }
 
 #[cfg(feature = "faer_v0_24")]
 impl RowSubset for faer::sparse::SparseColMat<usize, f64> {
     type Subset = Self;
     fn select_rows(&self, rows: &[usize]) -> Result<Self, FitError> {
-        faer_sparse(self, rows)
+        self.as_ref().select_rows(rows)
     }
 }
 
@@ -233,63 +141,19 @@ impl RowSubset for faer::sparse::SparseColMat<usize, f64> {
 impl RowSubset for faer::sparse::SparseColMatRef<'_, usize, f64> {
     type Subset = faer::sparse::SparseColMat<usize, f64>;
     fn select_rows(&self, rows: &[usize]) -> Result<Self::Subset, FitError> {
-        faer_sparse(self, rows)
-    }
-}
+        use faer::sparse::{SparseColMat, Triplet};
+        use lazymatrix::RawColumn;
 
-#[cfg(feature = "faer_v0_24")]
-fn faer_sparse<
-    M: RawColumns<f64> + lazymatrix::IndexedRowSource<f64, Error = std::convert::Infallible>,
->(
-    matrix: &M,
-    rows: &[usize],
-) -> Result<faer::sparse::SparseColMat<usize, f64>, FitError> {
-    let SelectedCsc {
-        offsets,
-        indices,
-        values,
-    } = sparse(matrix, rows)?;
-    let mut triplets = Vec::with_capacity(values.len());
-    for j in 0..matrix.ncols() {
-        for k in offsets[j]..offsets[j + 1] {
-            triplets.push(faer::sparse::Triplet::new(indices[k], j, values[k]));
+        validate(rows, self.nrows())?;
+        let selected = lazymatrix::IndexedRows::new(self, rows);
+        let mut triplets = Vec::new();
+        for j in 0..self.ncols() {
+            selected.raw_column(j).for_each_stored(|row, value| {
+                triplets.push(Triplet::new(row, j, value));
+            });
         }
-    }
-    faer::sparse::SparseColMat::try_new_from_triplets(rows.len(), matrix.ncols(), &triplets)
-        .map_err(|error| crate::error::invalid(format!("selecting sparse rows failed: {error:?}")))
-}
-
-#[cfg(feature = "nalgebra_v0_34")]
-impl RowSubset for nalgebra_sparse::CscMatrix<f64> {
-    type Subset = Self;
-    fn select_rows(&self, rows: &[usize]) -> Result<Self, FitError> {
-        let SelectedCsc {
-            offsets,
-            indices,
-            values,
-        } = sparse(self, rows)?;
-        Self::try_from_csc_data(rows.len(), self.ncols(), offsets, indices, values).map_err(
-            |error| crate::error::invalid(format!("selecting sparse rows failed: {error}")),
-        )
-    }
-}
-
-#[cfg(feature = "sprs_v0_11")]
-impl<M> RowSubset for lazymatrix::SprsCsc<M>
-where
-    Self: RawColumns<f64>
-        + ColumnStats<f64, Error = std::convert::Infallible>
-        + lazymatrix::IndexedRowSource<f64>,
-{
-    type Subset = lazymatrix::SprsCsc<sprs::CsMat<f64>>;
-    fn select_rows(&self, rows: &[usize]) -> Result<Self::Subset, FitError> {
-        use lazymatrix::MatrixShape;
-        let SelectedCsc {
-            offsets,
-            indices,
-            values,
-        } = sparse(self, rows)?;
-        let matrix = sprs::CsMat::new_csc((rows.len(), self.ncols()), offsets, indices, values);
-        Ok(lazymatrix::SprsCsc::try_new(matrix).unwrap())
+        SparseColMat::try_new_from_triplets(rows.len(), self.ncols(), &triplets).map_err(|error| {
+            crate::error::invalid(format!("selecting sparse rows failed: {error:?}"))
+        })
     }
 }

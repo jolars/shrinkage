@@ -1,11 +1,6 @@
 //! Native product buffers, sparse designs, and strided backend views.
 
-#![cfg(any(
-    feature = "faer_v0_24",
-    feature = "nalgebra_v0_34",
-    feature = "ndarray_v0_17",
-    feature = "sprs_v0_11"
-))]
+#![cfg(feature = "faer_v0_24")]
 
 #[path = "common/matrix.rs"]
 mod matrix;
@@ -33,11 +28,6 @@ fn close(a: f64, b: f64) {
 }
 
 #[test]
-#[cfg(any(
-    feature = "faer_v0_24",
-    feature = "nalgebra_v0_34",
-    feature = "ndarray_v0_17"
-))]
 fn centered_products_preserve_small_variation_around_large_offsets() {
     use shrinkage::RuntimeDesign;
 
@@ -78,16 +68,7 @@ fn centered_products_preserve_small_variation_around_large_offsets() {
         }
     }
 
-    #[cfg(feature = "faer_v0_24")]
     verify::<_, faer::Col<f64>>(&faer::Mat::from_fn(4, 2, |i, j| {
-        CENTERS[j] + CENTERED[i][j]
-    }));
-    #[cfg(feature = "nalgebra_v0_34")]
-    verify::<_, nalgebra::DVector<f64>>(&nalgebra::DMatrix::from_fn(4, 2, |i, j| {
-        CENTERS[j] + CENTERED[i][j]
-    }));
-    #[cfg(feature = "ndarray_v0_17")]
-    verify::<_, ndarray::Array1<f64>>(&ndarray::Array2::from_shape_fn((4, 2), |(i, j)| {
         CENTERS[j] + CENTERED[i][j]
     }));
 }
@@ -496,7 +477,6 @@ where
     }
 }
 
-#[cfg(feature = "faer_v0_24")]
 #[test]
 fn faer_dense_view_and_csc_use_native_columns() {
     use faer::{
@@ -506,6 +486,12 @@ fn faer_dense_view_and_csc_use_native_columns() {
     let dense = Mat::from_fn(5, 3, |i, j| ROWS[i][j]);
     verify::<_, Col<f64>>(&dense);
     verify::<_, Col<f64>>(&dense.as_ref());
+    let padded = faer::Mat::from_fn(5, 5, |j, i| match j {
+        1..=3 => ROWS[i][j - 1],
+        _ => f64::NAN,
+    });
+    let strided = padded.as_ref().submatrix(1, 0, 3, 5).transpose();
+    verify::<_, faer::Col<f64>>(&strided);
     let triplets: Vec<_> = (0..3)
         .flat_map(|j| {
             (0..5)
@@ -515,46 +501,4 @@ fn faer_dense_view_and_csc_use_native_columns() {
     let sparse = SparseColMat::<usize, f64>::try_new_from_triplets(5, 3, &triplets).unwrap();
     verify::<_, Col<f64>>(&sparse);
     verify::<_, Col<f64>>(&sparse.as_ref());
-}
-
-#[cfg(feature = "nalgebra_v0_34")]
-#[test]
-fn nalgebra_dense_view_and_csc_use_native_vectors() {
-    use nalgebra::{DMatrix, DVector};
-    use nalgebra_sparse::CscMatrix;
-    let dense = DMatrix::from_fn(5, 3, |i, j| ROWS[i][j]);
-    verify::<_, DVector<f64>>(&dense);
-    verify::<_, DVector<f64>>(&dense.view((0, 0), (5, 3)));
-    let offsets = vec![0, 4, 7, 12];
-    let indices = vec![1, 2, 3, 4, 0, 2, 3, 0, 1, 2, 3, 4];
-    let values = vec![2.0, 4.0, 6.0, 1.0, 1.0, 3.0, 1.0, 5.0, 5.0, 5.0, 5.0, 5.0];
-    let sparse = CscMatrix::try_from_csc_data(5, 3, offsets, indices, values).unwrap();
-    verify::<_, DVector<f64>>(&sparse);
-}
-
-#[cfg(feature = "ndarray_v0_17")]
-#[test]
-fn ndarray_row_major_column_major_and_strided_views_use_arrays() {
-    use ndarray::{Array1, Array2, Axis, ShapeBuilder, Slice};
-    let row_major = Array2::from_shape_fn((5, 3), |(i, j)| ROWS[i][j]);
-    let column_major = Array2::from_shape_fn((5, 3).f(), |(i, j)| ROWS[i][j]);
-    let padded = Array2::from_shape_fn((10, 6), |(i, j)| ROWS[i / 2][j / 2]);
-    verify::<_, Array1<f64>>(&row_major);
-    verify::<_, Array1<f64>>(&column_major);
-    let rows = padded.slice_axis(Axis(0), Slice::new(0, None, 2));
-    verify::<_, Array1<f64>>(&rows.slice_axis(Axis(1), Slice::new(0, None, 2)));
-}
-
-#[cfg(feature = "sprs_v0_11")]
-#[test]
-fn sprs_owned_and_borrowed_csc_use_vectors() {
-    use shrinkage::lazymatrix::SprsCsc;
-    let sparse = sprs::CsMat::new_csc(
-        (5, 3),
-        vec![0, 4, 7, 12],
-        vec![1, 2, 3, 4, 0, 2, 3, 0, 1, 2, 3, 4],
-        vec![2.0, 4.0, 6.0, 1.0, 1.0, 3.0, 1.0, 5.0, 5.0, 5.0, 5.0, 5.0],
-    );
-    verify::<_, Vec<f64>>(&SprsCsc::try_new(sparse.view()).unwrap());
-    verify::<_, Vec<f64>>(&SprsCsc::try_new(sparse).unwrap());
 }

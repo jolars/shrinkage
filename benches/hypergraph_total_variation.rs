@@ -3,7 +3,7 @@
 use std::hint::black_box;
 
 use criterion::{Criterion, criterion_group, criterion_main};
-use ndarray::{Array1, Array2};
+use faer::{Col, Mat};
 use shrinkage::{
     Gaussian, HybridCoordinateDescent, HypergraphTotalVariation, Normalization, PenalizedProblem,
     ProximalGradient, ProximalPenalty, Termination,
@@ -24,8 +24,8 @@ fn overlapping_grid(c: &mut Criterion) {
     }
     let l1 = 0.02;
     let fusion = 0.03;
-    let expected = Array1::from_shape_fn(p, |j| if j / width < width / 2 { -1.0 } else { 1.0 });
-    let mut subgradient = expected.mapv(|value: f64| l1 * value.signum());
+    let expected = Col::<f64>::from_fn(p, |j| if j / width < width / 2 { -1.0 } else { 1.0 });
+    let mut subgradient = Col::<f64>::from_fn(p, |j| l1 * expected[j].signum());
     let mut regularization = l1 * p as f64;
     for (members, weight) in &hyperedges {
         let minimum = *members
@@ -44,7 +44,7 @@ fn overlapping_grid(c: &mut Criterion) {
         }
     }
 
-    let x = Array2::from_shape_fn((p, p), |(i, j)| {
+    let x = Mat::from_fn(p, p, |i, j| {
         if i == j {
             1.0
         } else if i == j + 1 {
@@ -58,10 +58,14 @@ fn overlapping_grid(c: &mut Criterion) {
         residual[j] -= 0.4 * residual[j + 1];
     }
     // Back substitution makes the design gradient cancel the chosen subgradient.
-    let stationarity = x.t().dot(&residual) / p as f64 - subgradient;
+    let stationarity = (x.transpose() * &residual) / p as f64 - subgradient;
     assert!(stationarity.iter().all(|value| value.abs() < 1e-14));
-    let optimum = residual.dot(&residual) / (2.0 * p as f64) + regularization;
-    let y = (x.dot(&expected) + residual).to_vec();
+    let optimum = residual.squared_norm_l2() / (2.0 * p as f64) + regularization;
+    let y = (&x * &expected + residual)
+        .try_as_col_major()
+        .unwrap()
+        .as_slice()
+        .to_vec();
 
     let penalty = HypergraphTotalVariation::new(p, l1, fusion, hyperedges).unwrap();
     let mut output = vec![0.0; p];
@@ -76,8 +80,8 @@ fn overlapping_grid(c: &mut Criterion) {
 
     let problem = PenalizedProblem::new(&x, Gaussian::new(&y).fit_intercept(false), penalty)
         .normalize(Normalization::None);
-    let pg = ProximalGradient::<Array1<f64>>::new().tolerance(1e-8);
-    let hybrid = HybridCoordinateDescent::<Array1<f64>>::new().tolerance(1e-8);
+    let pg = ProximalGradient::<Col<f64>>::new().tolerance(1e-8);
+    let hybrid = HybridCoordinateDescent::<Col<f64>>::new().tolerance(1e-8);
     let pg_fit = problem.fit_with(&pg).unwrap();
     let hybrid_fit = problem.fit_with(&hybrid).unwrap();
     for (termination, objective, mapping, coefficients) in [
@@ -97,7 +101,7 @@ fn overlapping_grid(c: &mut Criterion) {
         assert_eq!(termination, Termination::Converged);
         assert!(mapping <= 1e-8);
         assert!((objective - optimum).abs() < 1e-8);
-        for (&value, &reference) in coefficients.iter().zip(&expected) {
+        for (&value, &reference) in coefficients.iter().zip(expected.iter()) {
             assert!((value - reference).abs() < 1e-5);
         }
     }

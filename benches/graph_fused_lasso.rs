@@ -3,7 +3,7 @@
 use std::hint::black_box;
 
 use criterion::{Criterion, criterion_group, criterion_main};
-use ndarray::{Array1, Array2};
+use faer::{Col, Mat};
 use shrinkage::{
     Gaussian, GraphFusedLasso, HybridCoordinateDescent, Normalization, PenalizedProblem,
     ProximalGradient, ProximalPenalty, Termination,
@@ -23,8 +23,8 @@ fn grid(c: &mut Criterion) {
     }
     let l1 = 0.02;
     let fusion = 0.03;
-    let expected = Array1::from_shape_fn(p, |j| if j / width < width / 2 { -1.0 } else { 1.0 });
-    let mut subgradient = expected.mapv(|value: f64| l1 * value.signum());
+    let expected = Col::<f64>::from_fn(p, |j| if j / width < width / 2 { -1.0 } else { 1.0 });
+    let mut subgradient = Col::<f64>::from_fn(p, |j| l1 * expected[j].signum());
     for &(i, j, weight) in &edges {
         let delta = expected[i] - expected[j];
         if delta != 0.0 {
@@ -34,7 +34,7 @@ fn grid(c: &mut Criterion) {
         }
     }
     let penalty = GraphFusedLasso::new(p, l1, fusion, edges).unwrap();
-    let x = Array2::from_shape_fn((p, p), |(i, j)| {
+    let x = Mat::from_fn(p, p, |i, j| {
         if i == j {
             1.0
         } else if i == j + 1 {
@@ -48,7 +48,11 @@ fn grid(c: &mut Criterion) {
         residual[j] -= 0.4 * residual[j + 1];
     }
     // Back substitution gives X^T residual / p equal to the penalty subgradient.
-    let y = (x.dot(&expected) + residual).to_vec();
+    let y = (&x * &expected + residual)
+        .try_as_col_major()
+        .unwrap()
+        .as_slice()
+        .to_vec();
     let mut output = vec![0.0; p];
     let mut group = c.benchmark_group("weighted_graph_grid");
     group.bench_function("prox", |bench| {
@@ -61,15 +65,15 @@ fn grid(c: &mut Criterion) {
 
     let problem = PenalizedProblem::new(&x, Gaussian::new(&y).fit_intercept(false), penalty)
         .normalize(Normalization::None);
-    let pg = ProximalGradient::<Array1<f64>>::new().tolerance(1e-8);
-    let hybrid = HybridCoordinateDescent::<Array1<f64>>::new().tolerance(1e-8);
+    let pg = ProximalGradient::<Col<f64>>::new().tolerance(1e-8);
+    let hybrid = HybridCoordinateDescent::<Col<f64>>::new().tolerance(1e-8);
     let pg_fit = problem.fit_with(&pg).unwrap();
     let hybrid_fit = problem.fit_with(&hybrid).unwrap();
     assert_eq!(pg_fit.termination(), Termination::Converged);
     assert_eq!(hybrid_fit.termination(), Termination::Converged);
     assert!((pg_fit.objective() - hybrid_fit.objective()).abs() < 1e-8);
     for coefficients in [pg_fit.coefficients(), hybrid_fit.coefficients()] {
-        for (&value, &reference) in coefficients.iter().zip(&expected) {
+        for (&value, &reference) in coefficients.iter().zip(expected.iter()) {
             assert!((value - reference).abs() < 1e-5);
         }
     }

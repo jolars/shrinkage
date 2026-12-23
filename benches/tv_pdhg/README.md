@@ -28,7 +28,7 @@ Run these commands from the repository root with Datamonger 0.13 on `PATH`.
 bench_data=$(mktemp -d)
 python3 benches/tv_pdhg/prepare.py "$bench_data" --cache-dir "$bench_data/cache"
 SHRINKAGE_TV_BENCH_DATA="$bench_data" devenv shell -- \
-  cargo bench --locked --no-default-features --features sprs_v0_11 --bench tv_pdhg
+  cargo bench --locked --no-default-features --features faer_v0_24 --bench tv_pdhg
 ```
 
 The preparation script pins registry 1.12.0 and uses Datamonger to verify every

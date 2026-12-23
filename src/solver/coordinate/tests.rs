@@ -50,10 +50,10 @@ fn close(a: f64, b: f64) {
     assert!((a - b).abs() < 1e-10 * (1.0 + b.abs()), "{a} != {b}");
 }
 
-#[cfg(feature = "ndarray_v0_17")]
+#[cfg(feature = "faer_v0_24")]
 #[test]
 fn gram_cache_waits_for_a_coordinate_sweep() {
-    let raw = ndarray::array![[1.0], [0.0], [-1.0]];
+    let raw = faer::mat![[1.0], [0.0], [-1.0]];
     let matrix = LazyMatrix::from_column_parts(&raw, None, None);
     let datafit = Gaussian::new(&[1.0, 0.0, -1.0]).fit_intercept(false);
     let solver = CoordinateDescent::new().precompute_gram(true);

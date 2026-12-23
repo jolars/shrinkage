@@ -22,12 +22,12 @@ fn slope_gram_precomputation_has_no_default_feature_limit() {
     assert_eq!(solver.precompute_gram(false).gram_limit::<Slope>(true), 0);
 }
 
-#[cfg(feature = "ndarray_v0_17")]
+#[cfg(feature = "faer_v0_24")]
 mod gram_fits {
     use super::*;
-    use ndarray::{Array1, Array2, ShapeBuilder};
+    use faer::{Col, Mat};
 
-    fn two_steps(curvature: f64) -> HybridCoordinateDescent<Array1<f64>> {
+    fn two_steps(curvature: f64) -> HybridCoordinateDescent<Col<f64>> {
         HybridCoordinateDescent::new()
             .working_sets(false)
             .screening(false)
@@ -51,16 +51,11 @@ mod gram_fits {
             (128, true, Some(false), false),
         ] {
             let n = p + 1;
-            let x = Array2::from_shape_fn(
-                (n, p).f(),
-                |(i, j)| {
-                    if i == j { (n as f64).sqrt() } else { 0.0 }
-                },
-            );
+            let x = Mat::from_fn(n, p, |i, j| if i == j { (n as f64).sqrt() } else { 0.0 });
             let y = vec![1.0; n];
             let datafit = Gaussian::new(&y).fit_intercept(false);
             let problem = Problem::new(&x, datafit).normalize(crate::Normalization::None);
-            let mut design = NativeDesign::<_, Array1<f64>>::new(problem.prepare(false).unwrap());
+            let mut design = NativeDesign::<_, Col<f64>>::new(problem.prepare(false).unwrap());
             let mut work = Workspace::new(n, p);
             let penalty = ClusteredLasso::new(0.01, 0.01);
             let mut solver = two_steps(2.0);
@@ -92,7 +87,7 @@ mod gram_fits {
         let z = [1.0, 1.0, -1.0, -1.0];
         let v = [1.0, -1.0, 1.0, -1.0];
         let y = [1.0, -1.0, -1.0, 1.0];
-        let x = Array2::from_shape_fn((4, 3).f(), |(i, j)| match j {
+        let x = Mat::from_fn(4, 3, |i, j| match j {
             0 => z[i],
             1 => -z[i] - 1.01e-5 * v[i],
             _ => 1.01e-5 * v[i] + 6.7e-9 * y[i],
@@ -118,10 +113,10 @@ mod gram_fits {
 
     #[test]
     fn gram_setup_waits_until_after_a_pg_only_fit() {
-        let x = Array2::ones((4, 1));
+        let x = Mat::ones(4, 1);
         let datafit = Gaussian::new(&[1.3; 4]).fit_intercept(false);
         let problem = Problem::new(&x, datafit).normalize(crate::Normalization::None);
-        let mut design = NativeDesign::<_, Array1<f64>>::new(problem.prepare(false).unwrap());
+        let mut design = NativeDesign::<_, Col<f64>>::new(problem.prepare(false).unwrap());
         let mut work = Workspace::new(4, 1);
         let penalty = ClusteredLasso::new(0.1, 0.0);
         let solution = iterate_observed(
@@ -142,7 +137,7 @@ mod gram_fits {
     #[test]
     fn restricted_gram_handles_a_rank_deficient_full_design() {
         let n = 64;
-        let x = Array2::from_shape_fn((n, 4).f(), |(i, j)| {
+        let x = Mat::from_fn(n, 4, |i, j| {
             let first = if i & 1 == 0 { 1.0 } else { -1.0 };
             let second = if i & 2 == 0 { 1.0 } else { -1.0 };
             let unused = if i & 4 == 0 { 1.0 } else { -1.0 };
@@ -157,7 +152,7 @@ mod gram_fits {
         let problem = Problem::new(&x, datafit).normalize(crate::Normalization::None);
         let prepared = problem.prepare(true).unwrap();
         assert!(CompactGaussian::new(&prepared.matrix, None, true, None).is_none());
-        let mut design = NativeDesign::<_, Array1<f64>>::new_screenable(prepared);
+        let mut design = NativeDesign::<_, Col<f64>>::new_screenable(prepared);
         let mut work = Workspace::new(n, x.ncols());
         let penalty = ClusteredLasso::new(0.01, 0.002);
         let solver = HybridCoordinateDescent::new()
@@ -189,10 +184,10 @@ mod gram_fits {
 
     #[test]
     fn cached_gram_reanchors_after_a_large_pg_step() {
-        let x = Array2::ones((4, 1));
+        let x = Mat::ones(4, 1);
         let datafit = Gaussian::new(&[1.3; 4]).fit_intercept(false);
         let problem = Problem::new(&x, datafit).normalize(crate::Normalization::None);
-        let mut design = NativeDesign::<_, Array1<f64>>::new(problem.prepare(false).unwrap());
+        let mut design = NativeDesign::<_, Col<f64>>::new(problem.prepare(false).unwrap());
         let mut work = Workspace::new(4, 1);
         let penalty = ClusteredLasso::new(0.1, 0.0);
         let fit = |design: &mut _, work: &mut _, curvature| {
@@ -221,7 +216,7 @@ mod gram_fits {
     fn compact_sweep_retries_on_original_rows_after_overflow() {
         // Orthogonal columns concentrate their mass in the compact rows. The
         // large block's scalar product overflows there, after an earlier move.
-        let x = Array2::from_shape_fn((8, 4).f(), |(i, j)| {
+        let x = Mat::from_fn(8, 4, |i, j| {
             let sign = if (i & j).count_ones() % 2 == 0 {
                 1.0
             } else {
@@ -234,7 +229,7 @@ mod gram_fits {
         });
         let datafit = Gaussian::new(&y).fit_intercept(false);
         let problem = Problem::new(&x, datafit).normalize(crate::Normalization::None);
-        let mut design = NativeDesign::<_, Array1<f64>>::new(problem.prepare(false).unwrap());
+        let mut design = NativeDesign::<_, Col<f64>>::new(problem.prepare(false).unwrap());
         assert!(CompactGaussian::new(design.matrix(), None, false, None).is_some());
         let penalty = ClusteredLasso::new(0.0, 0.0);
         let mut fit = |gram| {

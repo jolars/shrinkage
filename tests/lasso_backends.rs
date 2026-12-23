@@ -1,15 +1,9 @@
-//! Dense, strided, and CSC fits through the optional matrix backends.
+//! Dense, strided, and CSC fits with faer.
 
-#![cfg(any(
-    feature = "faer_v0_24",
-    feature = "nalgebra_v0_34",
-    feature = "ndarray_v0_17",
-    feature = "sprs_v0_11"
-))]
+#![cfg(feature = "faer_v0_24")]
 
 use shrinkage::lazymatrix::{ColumnStats, RawColumns};
 use shrinkage::{Centering, Lasso, LassoFit, Normalization, QuantileRange, Scaling, Termination};
-#[cfg(feature = "faer_v0_24")]
 use shrinkage::{CoordinateDescent, Gaussian, L1, PenalizedProblem};
 
 const ROWS: [[f64; 4]; 6] = [
@@ -22,7 +16,6 @@ const ROWS: [[f64; 4]; 6] = [
 ];
 const Y: [f64; 6] = [1.0, 4.0, 2.0, 3.0, 8.0, 5.0];
 
-#[cfg(feature = "faer_v0_24")]
 #[test]
 fn native_gram_matches_coordinate_fits_and_paths() {
     let rows = 2048;
@@ -71,7 +64,6 @@ fn native_gram_matches_coordinate_fits_and_paths() {
     }
 }
 
-#[cfg(feature = "faer_v0_24")]
 #[test]
 fn gram_fits_and_paths_match_residual_fits() {
     let (dense, sparse) = faer_matrices();
@@ -310,7 +302,6 @@ where
     }
 }
 
-#[cfg(feature = "faer_v0_24")]
 fn faer_matrices() -> (faer::Mat<f64>, faer::sparse::SparseColMat<usize, f64>) {
     let dense = faer::Mat::from_fn(6, 4, |i, j| ROWS[i][j]);
     let mut triplets = Vec::new();
@@ -328,7 +319,6 @@ fn faer_matrices() -> (faer::Mat<f64>, faer::sparse::SparseColMat<usize, f64>) {
     )
 }
 
-#[cfg(feature = "faer_v0_24")]
 #[test]
 fn typed_faer_dense_and_csc_preserve_original_scale() {
     let (dense, sparse) = faer_matrices();
@@ -377,43 +367,6 @@ fn typed_faer_dense_and_csc_preserve_original_scale() {
     }
 }
 
-#[cfg(feature = "nalgebra_v0_34")]
-fn nalgebra_matrices() -> (nalgebra::DMatrix<f64>, nalgebra_sparse::CscMatrix<f64>) {
-    let dense = nalgebra::DMatrix::from_fn(6, 4, |i, j| ROWS[i][j]);
-    let mut coo = nalgebra_sparse::CooMatrix::new(6, 4);
-    for (i, row) in ROWS.iter().enumerate() {
-        for (j, &value) in row.iter().enumerate() {
-            if value != 0.0 || i == 0 {
-                coo.push(i, j, value);
-            }
-        }
-    }
-    (dense, nalgebra_sparse::CscMatrix::from(&coo))
-}
-
-#[cfg(feature = "ndarray_v0_17")]
-fn ndarray_matrix() -> ndarray::Array2<f64> {
-    ndarray::Array2::from_shape_fn((6, 4), |(i, j)| ROWS[i][j])
-}
-
-#[cfg(feature = "sprs_v0_11")]
-fn sprs_matrix() -> sprs::CsMat<f64> {
-    let mut indptr = vec![0];
-    let mut indices = Vec::new();
-    let mut values = Vec::new();
-    for j in 0..4 {
-        for (i, row) in ROWS.iter().enumerate() {
-            if row[j] != 0.0 || i == 0 {
-                indices.push(i);
-                values.push(row[j]);
-            }
-        }
-        indptr.push(values.len());
-    }
-    sprs::CsMat::new_csc((6, 4), indptr, indices, values)
-}
-
-#[cfg(feature = "faer_v0_24")]
 #[test]
 fn faer_dense_csc_and_strided_view_agree() {
     let (dense, sparse) = faer_matrices();
@@ -423,99 +376,16 @@ fn faer_dense_csc_and_strided_view_agree() {
     compare(&transposed.transpose(), &sparse);
 }
 
-#[cfg(feature = "nalgebra_v0_34")]
-#[test]
-fn nalgebra_dense_and_csc_agree() {
-    let (dense, sparse) = nalgebra_matrices();
-    compare(&dense, &sparse);
-}
-
-#[cfg(feature = "ndarray_v0_17")]
 #[test]
 fn decimal_constant_column_has_exact_normalization() {
-    let x = ndarray::Array2::from_elem((3, 1), 0.1);
+    let x = faer::Mat::full(3, 1, 0.1);
     let fit = Lasso::new(0.0).fit(&x, &[2.0, 3.0, 4.0]).unwrap();
     assert_eq!(fit.preprocessing().centers(), Some([0.1].as_slice()));
     assert_eq!(fit.preprocessing().scales(), Some([1.0].as_slice()));
     assert_eq!(fit.coefficients(), &[0.0]);
 }
 
-#[cfg(feature = "ndarray_v0_17")]
-#[test]
-fn ndarray_layouts_and_views_agree() {
-    use ndarray::{Array2, Axis, ShapeBuilder, Slice};
-
-    let row_major = ndarray_matrix();
-    let column_major = Array2::from_shape_fn((6, 4).f(), |(i, j)| ROWS[i][j]);
-    compare(&row_major, &column_major);
-    compare(&row_major.view(), &column_major.view());
-
-    // NaNs in the padding expose accidental reads outside the borrowed view.
-    let padded = Array2::from_shape_fn((12, 8), |(i, j)| {
-        if i % 2 == 0 && j % 2 == 0 {
-            ROWS[i / 2][j / 2]
-        } else {
-            f64::NAN
-        }
-    });
-    let mut strided = padded.view();
-    strided.slice_axis_inplace(Axis(0), Slice::new(0, None, 2));
-    strided.slice_axis_inplace(Axis(1), Slice::new(0, None, 2));
-    compare(&row_major, &strided);
-}
-
-#[cfg(feature = "sprs_v0_11")]
-#[test]
-fn sprs_owned_and_borrowed_csc_agree() {
-    use shrinkage::lazymatrix::SprsCsc;
-
-    let owned = SprsCsc::try_new(sprs_matrix()).unwrap();
-    let borrowed = SprsCsc::try_new(owned.as_inner().view()).unwrap();
-    compare(&owned, &borrowed);
-}
-
-#[cfg(feature = "sprs_v0_11")]
-#[test]
-fn sprs_explicit_csr_conversion_preserves_fit() {
-    use shrinkage::lazymatrix::SprsCsc;
-
-    let csc = sprs_matrix();
-    let csr = csc.to_csr();
-    let converted = SprsCsc::try_new(csr.to_csc()).unwrap();
-    compare(&SprsCsc::try_new(csc).unwrap(), &converted);
-}
-
-#[cfg(all(feature = "faer_v0_24", feature = "nalgebra_v0_34"))]
-#[test]
-fn faer_and_nalgebra_agree() {
-    let (dense, _) = faer_matrices();
-    let (_, sparse) = nalgebra_matrices();
-    compare(&dense, &sparse);
-}
-
-#[cfg(all(feature = "faer_v0_24", feature = "ndarray_v0_17"))]
-#[test]
-fn faer_and_ndarray_agree() {
-    let (dense, _) = faer_matrices();
-    compare(&dense, &ndarray_matrix());
-}
-
-#[cfg(all(feature = "faer_v0_24", feature = "sprs_v0_11"))]
-#[test]
-fn faer_and_sprs_agree() {
-    let (dense, _) = faer_matrices();
-    let sparse = shrinkage::lazymatrix::SprsCsc::try_new(sprs_matrix()).unwrap();
-    compare(&dense, &sparse);
-}
-
-#[cfg(all(feature = "ndarray_v0_17", feature = "sprs_v0_11"))]
-#[test]
-fn ndarray_and_sprs_agree() {
-    let sparse = shrinkage::lazymatrix::SprsCsc::try_new(sprs_matrix()).unwrap();
-    compare(&ndarray_matrix(), &sparse);
-}
-
-#[cfg(all(feature = "parallel", feature = "faer_v0_24"))]
+#[cfg(feature = "parallel")]
 #[test]
 fn parallel_paths_preserve_explicit_order_and_full_certificates() {
     use shrinkage::ParallelPathOptions;
@@ -559,7 +429,7 @@ fn parallel_paths_preserve_explicit_order_and_full_certificates() {
         });
 }
 
-#[cfg(all(feature = "parallel", feature = "faer_v0_24"))]
+#[cfg(feature = "parallel")]
 #[test]
 fn parallel_paths_handle_early_stopping_and_iteration_limits() {
     use shrinkage::{ParallelPathOptions, PathOptions, PathTermination};

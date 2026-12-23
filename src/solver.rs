@@ -3,7 +3,7 @@
 mod column_products;
 pub(crate) mod gram;
 mod layout;
-pub use layout::{DesignLayout, PrepareDesign};
+pub use layout::DesignLayout;
 mod observer;
 mod point;
 mod strong;

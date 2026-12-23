@@ -88,6 +88,7 @@ def build_worker(directory):
         "linfa-elasticnet",
         "smartcore",
         "lazymatrix",
+        "faer",
         "ndarray",
     }
     versions = defaultdict(list)
@@ -101,7 +102,7 @@ def build_worker(directory):
             "rustc": subprocess.check_output(
                 ["rustc", "--version"], cwd=ROOT, text=True
             ).strip(),
-            "shrinkage_features": ["ndarray_v0_17"],
+            "shrinkage_features": ["faer_v0_24"],
             "smartcore_features": ["lazy-normalization", "ndarray-bindings", "std"],
             "versions": dict(versions),
             "source_sha256": source_sha256,

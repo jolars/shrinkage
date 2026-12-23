@@ -9,10 +9,8 @@ wrappers live in `src/model/`. Typed composition, datafits, penalties, and
 fitted results live in their respective modules. Keep individual datafits in
 `src/datafit/` and fitted result types in `src/fit/`. Model fitting follows
 `DESIGN.md`. The `normalization` and `lasso` examples exercise dense and sparse
-CSC input through LazyMatrix. Optional `faer_v0_24`, `nalgebra_v0_34`,
-`ndarray_v0_17`, and `sprs_v0_11` features expose its matrix integrations. The
-short names `faer`, `nalgebra`, `ndarray`, and `sprs` are aliases. sprs input
-uses LazyMatrix's checked `SprsCsc` wrapper.
+CSC input through LazyMatrix. The optional `faer_v0_24` feature and its `faer`
+alias enable dense and sparse CSC matrices and borrowed views.
 
 `experimental-block-reader` enables a provisional buffered proximal consumer in
 `src/experimental.rs`. `zarrs_v0_22` and `zarrs_v0_23` support the file-backed
@@ -82,13 +80,7 @@ cargo clippy --locked --all-targets --all-features -- -D warnings
 cargo build --locked --no-default-features
 cargo test --locked --no-default-features
 cargo test --locked --no-default-features --features faer_v0_24
-cargo test --locked --no-default-features --features nalgebra_v0_34
-cargo test --locked --no-default-features --features ndarray_v0_17
-cargo test --locked --no-default-features --features sprs_v0_11
 cargo test --locked --no-default-features --features faer
-cargo test --locked --no-default-features --features nalgebra
-cargo test --locked --no-default-features --features ndarray
-cargo test --locked --no-default-features --features sprs
 cargo test --locked --no-default-features --features zarrs_v0_22
 cargo test --locked --no-default-features --features zarrs_v0_23
 cargo test --locked --no-default-features --features zarrs

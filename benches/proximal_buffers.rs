@@ -218,10 +218,6 @@ fn benchmark(c: &mut Criterion) {
     for (n, p) in [(1_024, 64), (16_384, 16)] {
         copies::<Vec<f64>>(c, "vec", n, p);
         copies::<Col<f64>>(c, "faer", n, p);
-        #[cfg(feature = "nalgebra_v0_34")]
-        copies::<nalgebra::DVector<f64>>(c, "nalgebra", n, p);
-        #[cfg(feature = "ndarray_v0_17")]
-        copies::<ndarray::Array1<f64>>(c, "ndarray", n, p);
         let (dense, sparse, _) = fixture::dataset(n, p);
         products(c, "dense", &dense, n, p);
         products(c, "csc", &sparse, n, p);

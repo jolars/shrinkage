@@ -4,22 +4,19 @@
 
 Shrinkage's core library requires Rust 1.84 or newer. Until the first crates.io
 release, use a checkout of the repository. The default build enables no matrix
-backends and has no Python dependencies. Select the versioned feature matching
-your matrix library. With the checked-in lockfile, the integrations require:
+backends and has no Python dependencies. Enable `faer` for dense and sparse CSC
+matrices. With the checked-in lockfile, the integrations require:
 
-  | Feature          | Integration                            | Minimum Rust |
-  | ---------------- | -------------------------------------- | ------------ |
-  | `faer_v0_24`     | faer 0.24                              | 1.84         |
-  | `nalgebra_v0_34` | nalgebra 0.34 and nalgebra-sparse 0.11 | 1.87         |
-  | `ndarray_v0_17`  | ndarray 0.17                           | 1.84         |
-  | `sprs_v0_11`     | sprs 0.11 CSC through `SprsCsc`        | 1.88         |
-  | `zarrs_v0_22`    | zarrs 0.22                             | 1.89         |
-  | `zarrs_v0_23`    | zarrs 0.23                             | 1.91         |
+  | Feature       | Integration | Minimum Rust |
+  | ------------- | ----------- | ------------ |
+  | `faer_v0_24`  | faer 0.24   | 1.84         |
+  | `zarrs_v0_22` | zarrs 0.22  | 1.89         |
+  | `zarrs_v0_23` | zarrs 0.23  | 1.91         |
 
-The short names `faer`, `nalgebra`, `ndarray`, and `sprs` are aliases. The
-`zarrs` alias selects `zarrs_v0_22`. Enable `experimental-block-reader` with
-either versioned zarrs feature to fit from a file-backed matrix with a reusable
-block buffer. The experimental block reader alone supports Rust 1.84.
+The `faer` alias selects `faer_v0_24`. The `zarrs` alias selects `zarrs_v0_22`.
+Enable `experimental-block-reader` with either versioned zarrs feature to fit
+from a file-backed matrix with a reusable block buffer. The experimental block
+reader alone supports Rust 1.84.
 
 From a checkout, run the existing fitting example:
 

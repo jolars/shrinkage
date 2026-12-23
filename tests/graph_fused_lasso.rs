@@ -120,17 +120,15 @@ fn validates_inputs_and_keeps_fixed_zero_edge_costs() {
     close(&output, &[0.0, 0.625, 0.625, -1.75], 1e-12);
 }
 
-#[cfg(feature = "ndarray_v0_17")]
+#[cfg(feature = "faer_v0_24")]
 #[test]
 fn gaussian_and_binomial_hybrids_match_reference_paths() {
-    use ndarray::{Array1, Array2};
+    use faer::{Col, Mat};
     use shrinkage::{
         Binomial, Gaussian, HybridCoordinateDescent, Normalization, PenalizedProblem,
         ProximalGradient, Termination,
     };
-    let x = Array2::from_shape_fn((24, 4), |(i, j)| {
-        (((i + 1) * (j + 5) * 17) % 29) as f64 / 11.0
-    });
+    let x = Mat::from_fn(24, 4, |i, j| (((i + 1) * (j + 5) * 17) % 29) as f64 / 11.0);
     let y: Vec<_> = (0..24).map(|i| ((i * 13) % 19) as f64 / 4.0).collect();
     let labels: Vec<_> = (0..24).map(|i| f64::from((i * 13) % 19 > 8)).collect();
     let weights = vec![1.0, 0.25, 0.75];
@@ -139,8 +137,8 @@ fn gaussian_and_binomial_hybrids_match_reference_paths() {
     let triangle =
         GraphFusedLasso::new(4, 0.02, 0.06, vec![(0, 1, 1.0), (1, 2, 0.4), (0, 2, 0.75)]).unwrap();
     let chain = ChainFusedLasso::new(0.03, 0.05).with_weights(weights);
-    let pg = ProximalGradient::<Array1<f64>>::new().tolerance(1e-9);
-    let hybrid = HybridCoordinateDescent::<Array1<f64>>::new().tolerance(1e-9);
+    let pg = ProximalGradient::<Col<f64>>::new().tolerance(1e-9);
+    let hybrid = HybridCoordinateDescent::<Col<f64>>::new().tolerance(1e-9);
     macro_rules! compare {
         ($data:expr) => {{
             let p = PenalizedProblem::new(&x, $data, graph.clone())
@@ -220,18 +218,18 @@ fn cycle() -> GraphFusedLasso {
     .unwrap()
 }
 
-#[cfg(feature = "ndarray_v0_17")]
+#[cfg(feature = "faer_v0_24")]
 #[test]
 fn gaussian_and_binomial_fits_match_independent_stationarity_certificates() {
-    use ndarray::{Array1, Array2};
+    use faer::{Col, Mat};
     use shrinkage::{
         Binomial, Gaussian, HybridCoordinateDescent, Normalization, PenalizedProblem, Termination,
     };
-    let design = Array2::<f64>::eye(4);
+    let design = Mat::identity(4, 4);
     let gaussian = std::array::from_fn::<_, 4, _>(|j| POINT[j] + 4.0 * SUBGRADIENT[j]);
     let binomial =
         std::array::from_fn::<_, 4, _>(|j| 1.0 / (1.0 + (-POINT[j]).exp()) + 4.0 * SUBGRADIENT[j]);
-    let solver = HybridCoordinateDescent::<Array1<f64>>::new().tolerance(1e-10);
+    let solver = HybridCoordinateDescent::<Col<f64>>::new().tolerance(1e-10);
     let fit = PenalizedProblem::new(
         &design,
         Gaussian::new(&gaussian).fit_intercept(false),
@@ -254,16 +252,16 @@ fn gaussian_and_binomial_fits_match_independent_stationarity_certificates() {
     close(fit.coefficients(), &POINT, 1e-7);
 }
 
-#[cfg(feature = "ndarray_v0_17")]
+#[cfg(feature = "faer_v0_24")]
 #[test]
 fn explicit_cross_validation_matches_cold_fold_fits() {
-    use ndarray::{Array1, Array2, Axis};
+    use faer::{Col, Mat};
     use shrinkage::{
         CrossValidation, FoldAssignments, Gaussian, HybridCoordinateDescent, PenalizedProblem,
     };
-    let x = Array2::from_shape_fn((24, 4), |(i, j)| ((i * (j + 5)) % 23) as f64 / 7.0);
+    let x = Mat::from_fn(24, 4, |i, j| ((i * (j + 5)) % 23) as f64 / 7.0);
     let y: Vec<_> = (0..24).map(|i| (i * 13 % 19) as f64 / 4.0).collect();
-    let solver = HybridCoordinateDescent::<Array1<f64>>::new().tolerance(1e-9);
+    let solver = HybridCoordinateDescent::<Col<f64>>::new().tolerance(1e-9);
     let cv = CrossValidation::new(FoldAssignments::kfold(24, 3, 42).unwrap());
     let problem = PenalizedProblem::new(&x, Gaussian::new(&y), cycle());
     let result = problem
@@ -273,7 +271,7 @@ fn explicit_cross_validation_matches_cold_fold_fits() {
         let rows: Vec<_> = (0..24)
             .filter(|i| !fold.validation_rows().contains(i))
             .collect();
-        let train_x = x.select(Axis(0), &rows);
+        let train_x = Mat::from_fn(rows.len(), x.ncols(), |i, j| x[(rows[i], j)]);
         let train_y: Vec<_> = rows.iter().map(|&i| y[i]).collect();
         let cold = PenalizedProblem::new(&train_x, Gaussian::new(&train_y), cycle())
             .fit_with(&solver)
@@ -284,16 +282,20 @@ fn explicit_cross_validation_matches_cold_fold_fits() {
     }
 }
 
-#[cfg(feature = "sprs_v0_11")]
+#[cfg(feature = "faer_v0_24")]
 #[test]
 fn csc_gaussian_matches_the_cyclic_stationarity_certificate() {
     use shrinkage::{
         Gaussian, HybridCoordinateDescent, Normalization, PenalizedProblem, Termination,
-        lazymatrix::SprsCsc,
     };
-    let x = SprsCsc::try_new(sprs::CsMat::<f64>::eye_csc(4)).unwrap();
+    let x = faer::sparse::SparseColMat::<usize, f64>::try_new_from_triplets(
+        4,
+        4,
+        &std::array::from_fn::<_, 4, _>(|j| faer::sparse::Triplet::new(j, j, 1.0)),
+    )
+    .unwrap();
     let y = std::array::from_fn::<_, 4, _>(|j| POINT[j] + 4.0 * SUBGRADIENT[j]);
-    let solver = HybridCoordinateDescent::<Vec<f64>>::new().tolerance(1e-10);
+    let solver = HybridCoordinateDescent::<faer::Col<f64>>::new().tolerance(1e-10);
     let fit = PenalizedProblem::new(&x, Gaussian::new(&y).fit_intercept(false), cycle())
         .normalize(Normalization::None)
         .fit_with(&solver)
@@ -343,17 +345,17 @@ fn prox_matches_independent_epigraph_qps() {
     }
 }
 
-#[cfg(feature = "ndarray_v0_17")]
+#[cfg(feature = "faer_v0_24")]
 #[test]
 fn fits_match_independent_epigraph_objectives() {
-    use ndarray::{Array1, Array2};
+    use faer::{Col, Mat};
     use shrinkage::{
         Binomial, Gaussian, HybridCoordinateDescent, Normalization, PenalizedProblem, Termination,
     };
     let reference = epigraph_fixture();
     let rows = reference["x"].as_array().unwrap();
-    let x = Array2::from_shape_vec((5, 5), rows.iter().flat_map(numbers).collect()).unwrap();
-    let solver = HybridCoordinateDescent::<Array1<f64>>::new().tolerance(1e-9);
+    let x = Mat::from_fn(5, 5, |i, j| rows[i][j].as_f64().unwrap());
+    let solver = HybridCoordinateDescent::<Col<f64>>::new().tolerance(1e-9);
     for case in &reference["cases"].as_array().unwrap()[2..] {
         let penalty = fixture_penalty(&reference, case);
         let fit = if case["kind"] == "gaussian" {
@@ -377,10 +379,10 @@ fn fits_match_independent_epigraph_objectives() {
         };
         assert_eq!(fit.termination(), Termination::Converged);
         assert!((fit.objective() - case["objective"].as_f64().unwrap()).abs() < 1e-8);
-        let expected = Array1::from(numbers(&case["beta"]));
+        let expected = Col::from_iter(numbers(&case["beta"]));
         close(
             &fit.predict(&x).unwrap(),
-            x.dot(&expected).as_slice().unwrap(),
+            (&x * &expected).try_as_col_major().unwrap().as_slice(),
             1e-5,
         );
     }
@@ -476,17 +478,17 @@ fn graph_dual_checks_use_the_evaluated_edge_capacities() {
     );
 }
 
-#[cfg(feature = "ndarray_v0_17")]
+#[cfg(feature = "faer_v0_24")]
 #[test]
 fn gaussian_solvers_recover_the_mixed_scale_solution() {
-    use ndarray::{Array1, Array2};
+    use faer::{Col, Mat};
     use shrinkage::{
         Gaussian, HybridCoordinateDescent, Normalization, PenalizedProblem, ProximalGradient,
         Termination,
     };
 
     let m = 2.0_f64.powi(54);
-    let design = Array2::<f64>::eye(4);
+    let design = Mat::identity(4, 4);
     let response = [m, -m, 1.0, 0.0];
     let penalty = GraphFusedLasso::new(4, 0.0, 1.0, vec![(0, 1, m / 2.0), (1, 2, 0.0625)]).unwrap();
     let problem = PenalizedProblem::new(
@@ -496,12 +498,12 @@ fn gaussian_solvers_recover_the_mixed_scale_solution() {
     )
     .normalize(Normalization::None);
     let pg = problem
-        .fit_with(&ProximalGradient::<Array1<f64>>::new().initial_step(4.0))
+        .fit_with(&ProximalGradient::<Col<f64>>::new().initial_step(4.0))
         .unwrap();
     assert_eq!(pg.termination(), Termination::Converged);
     assert_eq!(pg.coefficients(), &[0.125, 0.125, 0.75, 0.0]);
     let hybrid = problem
-        .fit_with(&HybridCoordinateDescent::<Array1<f64>>::new().working_sets(false))
+        .fit_with(&HybridCoordinateDescent::<Col<f64>>::new().working_sets(false))
         .unwrap();
     assert_eq!(hybrid.termination(), Termination::Converged);
     assert_eq!(hybrid.coefficients(), pg.coefficients());

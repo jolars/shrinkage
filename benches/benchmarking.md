@@ -289,7 +289,7 @@ case. The 10.04% density case used 2.13 MiB in both builds.
 
 ```sh
 devenv shell -- cargo bench --locked --no-default-features \
-  --features ndarray_v0_17 --bench group_linf
+  --features faer_v0_24 --bench group_linf
 ```
 
 The harness uses a 128-feature bidiagonal Gaussian design and cyclic groups of

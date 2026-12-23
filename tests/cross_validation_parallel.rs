@@ -1,8 +1,8 @@
 //! Parallel fold execution and reproducibility on an owned matrix backend.
 
-#![cfg(all(feature = "parallel", feature = "nalgebra_v0_34"))]
+#![cfg(all(feature = "parallel", feature = "faer_v0_24"))]
 
-use nalgebra::{DMatrix, DVector};
+use faer::{Col, Mat};
 use rayon::ThreadPoolBuilder;
 use shrinkage::{
     CrossValidation, CrossValidationError, CrossValidationFit, FoldAssignments, Gaussian,
@@ -12,7 +12,7 @@ use shrinkage::{
 
 const Y: [f64; 8] = [-1.0, 0.0, 1.0, 3.0, 2.0, 4.0, 5.0, 1.0];
 
-fn design() -> DMatrix<f64> {
+fn design() -> Mat<f64> {
     let rows = [
         [-2.0, 0.0, 1.0],
         [-1.0, 1.0, 0.0],
@@ -23,11 +23,11 @@ fn design() -> DMatrix<f64> {
         [4.0, 0.0, -1.0],
         [0.0, 2.0, 0.0],
     ];
-    DMatrix::from_fn(Y.len(), 3, |i, j| rows[i][j])
+    Mat::from_fn(Y.len(), 3, |i, j| rows[i][j])
 }
 
 fn assert_same<F: ValidationFit, P>(
-    design: &DMatrix<f64>,
+    design: &Mat<f64>,
     actual: &CrossValidationFit<F, P>,
     expected: &CrossValidationFit<F, P>,
 ) {
@@ -94,7 +94,7 @@ fn lasso_paths_match_serial_in_one_and_two_worker_pools() {
 fn parallel_paths_clone_penalties_with_fold_local_scratch() {
     let x = design();
     let cv = CrossValidation::new(FoldAssignments::kfold(Y.len(), 3, 42).unwrap());
-    let solver = HybridCoordinateDescent::<DVector<f64>>::new();
+    let solver = HybridCoordinateDescent::<Col<f64>>::new();
     let problem = PenalizedProblem::new(&x, Gaussian::new(&Y), Slope::new(vec![1.0, 0.7, 0.5]));
     let candidates = vec![
         Slope::new(vec![1.0, 0.7, 0.5]),
@@ -127,7 +127,7 @@ fn parallel_nonconvergence_retains_fold_and_candidate() {
     let x = design();
     let cv = CrossValidation::new(FoldAssignments::new(vec![0, 1, 0, 1, 0, 1, 0, 1]).unwrap());
     let problem = PenalizedProblem::new(&x, Gaussian::new(&Y).fit_intercept(false), L1::new(1.0));
-    let solver = ProximalGradient::<DVector<f64>>::new()
+    let solver = ProximalGradient::<Col<f64>>::new()
         .max_iterations(1)
         .initial_step(0.001)
         .tolerance(1e-15);
@@ -176,13 +176,13 @@ fn folds_overlap_and_report_the_first_fold_error() {
         both_started: Condvar,
     }
 
-    impl PathSolver<Problem<&DMatrix<f64>, Gaussian<'_>>, L1> for FailingSolver {
+    impl PathSolver<Problem<&Mat<f64>, Gaussian<'_>>, L1> for FailingSolver {
         type Fit = LassoFit;
         type Error = FitError;
 
         fn solve_path(
             &self,
-            problem: &Problem<&DMatrix<f64>, Gaussian<'_>>,
+            problem: &Problem<&Mat<f64>, Gaussian<'_>>,
             _penalties: Vec<L1>,
         ) -> Result<PathFit<LassoFit, L1>, FitError> {
             let response = problem.datafit().response();

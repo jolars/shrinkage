@@ -4,7 +4,7 @@
 #[path = "common/python.rs"]
 mod python;
 
-use ndarray::{Array1, Array2, ShapeBuilder};
+use faer::{Col, Mat};
 use serde_json::{Value, json};
 use shrinkage::cross_validation::ValidationFit;
 use shrinkage::{
@@ -15,7 +15,7 @@ use shrinkage::{
 
 fn snapshot<F: ValidationFit, P>(
     result: &CrossValidationFit<F, P>,
-    x: &Array2<f64>,
+    x: &Mat<f64>,
     record: impl Fn(&P) -> Value,
 ) -> Result<Value, FitError> {
     Ok(json!({
@@ -44,14 +44,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         [4.0, 0.0, -1.0],
         [0.0, 2.0, 0.0],
     ];
-    let x = Array2::from_shape_fn((rows.len(), 3).f(), |(i, j)| rows[i][j]);
+    let x = Mat::from_fn(rows.len(), 3, |i, j| rows[i][j]);
     let gaussian = [-1.0, 0.0, 1.0, 3.0, 2.0, 4.0, 5.0, 1.0];
     let binomial = [0.1, 0.7, 0.25, 0.6, 0.45, 0.7, 0.85, 0.9];
     let fold_ids = vec![0, 0, 1, 1, 2, 2, 0, 1];
     let cv = CrossValidation::new(FoldAssignments::new(fold_ids.clone())?);
     let options = PathOptions::new().nlambda(3).lambda_min_ratio(0.15);
-    let hybrid = HybridCoordinateDescent::<Array1<f64>>::new();
-    let proximal = ProximalGradient::<Array1<f64>>::new();
+    let hybrid = HybridCoordinateDescent::<Col<f64>>::new();
+    let proximal = ProximalGradient::<Col<f64>>::new();
     let mut cases = Vec::new();
 
     macro_rules! evaluate {
@@ -122,7 +122,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
 
     let fixture = json!({
-        "generator": "cargo run --locked --example python_cv_fixture --features ndarray_v0_17",
+        "generator": "cargo run --locked --example python_cv_fixture --features faer_v0_24",
         "x": rows,
         "gaussian_y": gaussian,
         "binomial_y": binomial,

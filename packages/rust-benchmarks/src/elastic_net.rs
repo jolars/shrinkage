@@ -113,7 +113,7 @@ pub(crate) enum Role {
 }
 
 enum Design {
-    Shrinkage(ndarray::Array2<f64>, Vec<f64>),
+    Shrinkage(faer::Mat<f64>, Vec<f64>),
     Linfa(linfa::Dataset<f64, f64, ndarray_0_16::Ix1>),
     SmartCore(ndarray::Array2<f64>, Vec<f64>),
 }
@@ -139,16 +139,17 @@ pub(crate) struct Measurement {
 impl Prepared {
     pub(crate) fn new(role: Role, data: Dataset, penalty: Penalty) -> WorkerResult<Self> {
         let shape = (data.y.len(), data.columns.len());
-        let entries = data.columns.into_iter().flatten().collect();
         let design = match role {
             Role::Shrinkage => {
-                use ndarray::ShapeBuilder;
-                let x = ndarray::Array2::from_shape_vec(shape.f(), entries)?;
+                let x = faer::Mat::from_fn(shape.0, shape.1, |i, j| data.columns[j][i]);
                 Design::Shrinkage(x, data.y)
             }
             Role::Linfa => {
                 use ndarray_0_16::ShapeBuilder;
-                let x = ndarray_0_16::Array2::from_shape_vec(shape.f(), entries)?;
+                let x = ndarray_0_16::Array2::from_shape_vec(
+                    shape.f(),
+                    data.columns.into_iter().flatten().collect(),
+                )?;
                 let y = ndarray_0_16::Array1::from(data.y);
                 Design::Linfa(linfa::DatasetBase::new(x, y))
             }
@@ -157,7 +158,10 @@ impl Prepared {
                 if data.y.iter().sum::<f64>() != 0.0 {
                     return Err("SmartCore requires the benchmark's zero-mean response".into());
                 }
-                let x = ndarray::Array2::from_shape_vec(shape.f(), entries)?;
+                let x = ndarray::Array2::from_shape_vec(
+                    shape.f(),
+                    data.columns.into_iter().flatten().collect(),
+                )?;
                 Design::SmartCore(x, data.y)
             }
             Role::Evaluator => return Err("the evaluator cannot prepare a fit".into()),
@@ -344,22 +348,26 @@ mod tests {
     }
 
     #[test]
-    fn smartcore_matches_the_shared_penalty_scale() -> WorkerResult<()> {
-        let data = Dataset {
-            columns: vec![vec![1.0, 0.0], vec![0.0, 1.0]],
-            y: vec![1.25, -1.25],
-            seed: None,
-            signals: vec![],
-        };
-        let penalty = Penalty {
-            lambda: 0.125,
-            l1_ratio: 0.5,
-        };
-        let result = Prepared::new(Role::SmartCore, data, penalty)?
-            .fit(FitControl::Iterations { iterations: 100 })?;
-        assert_eq!(result.coefficients.len(), 2);
-        assert!((result.coefficients[0] - 1.0).abs() < 1e-5);
-        assert!((result.coefficients[1] + 1.0).abs() < 1e-5);
+    fn shrinkage_and_smartcore_match_the_shared_penalty_scale() -> WorkerResult<()> {
+        for (role, control) in [
+            (Role::Shrinkage, FitControl::Tolerance { tolerance: 1e-10 }),
+            (Role::SmartCore, FitControl::Iterations { iterations: 100 }),
+        ] {
+            let data = Dataset {
+                columns: vec![vec![1.0, 0.0], vec![0.0, 1.0]],
+                y: vec![1.25, -1.25],
+                seed: None,
+                signals: vec![],
+            };
+            let penalty = Penalty {
+                lambda: 0.125,
+                l1_ratio: 0.5,
+            };
+            let result = Prepared::new(role, data, penalty)?.fit(control)?;
+            assert_eq!(result.coefficients.len(), 2);
+            assert!((result.coefficients[0] - 1.0).abs() < 1e-5);
+            assert!((result.coefficients[1] + 1.0).abs() < 1e-5);
+        }
         Ok(())
     }
 }

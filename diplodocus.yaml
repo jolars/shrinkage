@@ -151,7 +151,7 @@ presentation:
         description: "Combine Gaussian, binomial, and multivariate Gaussian losses with compatible penalties and solvers. Extend the Rust API with your own components."
         path: "packages/rust/index.html"
       - title: "Dense and sparse matrices"
-        description: "Use faer, nalgebra, ndarray, or sparse CSC matrices. Enable the integrations you need through optional Rust features."
+        description: "Enable the faer feature to fit dense and sparse CSC matrices, including borrowed views."
         path: "installation.html"
       - title: "Compose models in Python"
         description: "Fit Gaussian and logistic models from NumPy arrays with explicit hybrid or proximal-gradient solvers, and inspect predictions and convergence."
@@ -207,9 +207,6 @@ packages:
           default-features: false
           features:
             - "faer_v0_24"
-            - "nalgebra_v0_34"
-            - "ndarray_v0_17"
-            - "sprs_v0_11"
             - "zarrs_v0_22"
             - "zarrs_v0_23"
             - "experimental-block-reader"

@@ -40,7 +40,7 @@ jobs:
 
       - name: Build compatible features and aliases
         run: |
-          for features in faer_v0_24 faer ndarray_v0_17 ndarray experimental-block-reader faer_v0_24,ndarray_v0_17,experimental-block-reader; do
+          for features in faer_v0_24 faer experimental-block-reader faer_v0_24,experimental-block-reader; do
             cargo +1.84.0 build --locked --lib --no-default-features --features "$features"
           done
 
@@ -72,13 +72,7 @@ jobs:
         run: |
           cargo test --locked --no-default-features
           cargo test --locked --no-default-features --features faer_v0_24
-          cargo test --locked --no-default-features --features nalgebra_v0_34
-          cargo test --locked --no-default-features --features ndarray_v0_17
-          cargo test --locked --no-default-features --features sprs_v0_11
           cargo test --locked --no-default-features --features faer
-          cargo test --locked --no-default-features --features nalgebra
-          cargo test --locked --no-default-features --features ndarray
-          cargo test --locked --no-default-features --features sprs
           cargo test --locked --no-default-features --features zarrs_v0_22
           cargo test --locked --no-default-features --features zarrs_v0_23
           cargo test --locked --no-default-features --features zarrs
@@ -91,10 +85,10 @@ jobs:
           cargo run --locked --example normalization --features faer_v0_24
           cargo run --locked --example lasso --features faer_v0_24
           cargo run --locked --example multivariate --features faer_v0_24
-          cargo run --locked --example python_lasso_fixture --features ndarray_v0_17 -- --check
+          cargo run --locked --example python_lasso_fixture --features faer_v0_24 -- --check
           cargo run --locked --example python_model_fixture --features faer_v0_24 -- --check
-          cargo run --locked --example python_path_fixture --features ndarray_v0_17 -- --check
-          cargo run --locked --example python_cv_fixture --features ndarray_v0_17 -- --check
+          cargo run --locked --example python_path_fixture --features faer_v0_24 -- --check
+          cargo run --locked --example python_cv_fixture --features faer_v0_24 -- --check
           cargo run --locked --example zarrs_buffered --features experimental-block-reader,zarrs_v0_22
           cargo run --locked --example zarrs_buffered --features experimental-block-reader,zarrs_v0_23
 

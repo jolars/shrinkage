@@ -43,13 +43,13 @@ fn pdhg_trials_keep_fixed_zeros_and_agree_with_the_exact_prox() {
     }
 }
 
-#[cfg(feature = "ndarray_v0_17")]
+#[cfg(feature = "faer_v0_24")]
 #[test]
 fn boxed_graph_pdhg_fit_reports_the_exact_mapping_at_the_iteration_limit() {
-    use ndarray::{Array1, Array2};
+    use faer::{Col, Mat};
     use shrinkage::{Gaussian, Normalization, PenalizedProblem, ProximalGradient, Termination};
 
-    let x = Array2::eye(4);
+    let x = Mat::identity(4, 4);
     let y = [2.4, -0.5, 0.9, -1.2];
     let graph = GraphFusedLasso::new(4, 0.02, 0.1, vec![(0, 1, 1.0), (1, 2, 0.4), (2, 3, 1.0)])
         .unwrap()
@@ -62,7 +62,7 @@ fn boxed_graph_pdhg_fit_reports_the_exact_mapping_at_the_iteration_limit() {
     .normalize(Normalization::None);
     let fit = problem
         .fit_with(
-            &ProximalGradient::<Array1<f64>>::new()
+            &ProximalGradient::<Col<f64>>::new()
                 .screening(false)
                 .tolerance(1e-8)
                 .max_iterations(1),
@@ -88,16 +88,16 @@ fn boxed_graph_pdhg_fit_reports_the_exact_mapping_at_the_iteration_limit() {
     assert!((fit.stopping_value() - mapping).abs() < 1e-14);
 }
 
-#[cfg(feature = "ndarray_v0_17")]
+#[cfg(feature = "faer_v0_24")]
 #[test]
 fn approximate_mapping_alone_cannot_end_a_fit() {
-    use ndarray::{Array1, Array2};
+    use faer::{Col, Mat};
     use shrinkage::{
         Gaussian, InitialPoint, Normalization, PenalizedProblem, ProximalGradient, SolverStep,
         Termination,
     };
 
-    let x = Array2::eye(2);
+    let x = Mat::identity(2, 2);
     let y = [3.0, -3.0];
     let current = [4.0, -4.0];
     let penalty = GraphFusedLasso::new(2, 0.0, 0.25, vec![(0, 1, 1.0)])
@@ -115,7 +115,7 @@ fn approximate_mapping_alone_cannot_end_a_fit() {
     let fit = PenalizedProblem::new(&x, Gaussian::new(&y).fit_intercept(false), penalty)
         .normalize(Normalization::None)
         .fit_from_with_observer(
-            &ProximalGradient::<Array1<f64>>::new()
+            &ProximalGradient::<Col<f64>>::new()
                 .initial_step(2.0)
                 .tolerance(tolerance),
             InitialPoint {
@@ -131,15 +131,15 @@ fn approximate_mapping_alone_cannot_end_a_fit() {
     assert!((fit.stopping_value() - (fit.coefficients()[0] - exact[0]).abs() / 2.0).abs() < 1e-14);
 }
 
-#[cfg(feature = "ndarray_v0_17")]
+#[cfg(feature = "faer_v0_24")]
 #[test]
 fn hypergraph_pdhg_hybrid_binomial_fit_matches_stationarity_reference() {
-    use ndarray::{Array1, Array2};
+    use faer::{Col, Mat};
     use shrinkage::{
         Binomial, HybridCoordinateDescent, Normalization, PenalizedProblem, Termination,
     };
 
-    let x = Array2::eye(4);
+    let x = Mat::identity(4, 4);
     let expected: [f64; 4] = [0.8, -0.4, 0.2, -0.6];
     let subgradient = [0.025, -0.025, 0.019, -0.019];
     let y = std::array::from_fn::<_, 4, _>(|j| {
@@ -155,7 +155,7 @@ fn hypergraph_pdhg_hybrid_binomial_fit_matches_stationarity_reference() {
     .with_pdhg_prox(50);
     let fit = PenalizedProblem::new(&x, Binomial::new(&y).fit_intercept(false), penalty)
         .normalize(Normalization::None)
-        .fit_with(&HybridCoordinateDescent::<Array1<f64>>::new().tolerance(1e-9))
+        .fit_with(&HybridCoordinateDescent::<Col<f64>>::new().tolerance(1e-9))
         .unwrap();
     assert_eq!(fit.termination(), Termination::Converged);
     assert!(fit.approximate_prox_steps() > 0);

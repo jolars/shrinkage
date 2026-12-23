@@ -6,13 +6,14 @@ rust-version = "1.89"
 publish = false
 
 [dependencies]
+faer = { version = "0.24", default-features = false, features = ["std", "linalg"] }
 linfa = { version = "=0.8.1", default-features = false }
 linfa-elasticnet = { version = "=0.8.1", default-features = false }
 ndarray = { version = "0.17.2", default-features = false, features = ["std"] }
 ndarray_0_16 = { package = "ndarray", version = "0.16.1", default-features = false, features = ["std"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
-shrinkage = { path = "../..", default-features = false, features = ["ndarray_v0_17"] }
+shrinkage = { path = "../..", default-features = false, features = ["faer_v0_24"] }
 smartcore = { version = "=0.7.0", default-features = false, features = ["lazy-normalization", "ndarray-bindings", "std"] }
 
 [workspace]

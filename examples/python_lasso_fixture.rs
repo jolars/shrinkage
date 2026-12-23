@@ -3,7 +3,7 @@
 //! Run with `--check` to verify the committed fixture, or redirect stdout to
 //! `packages/python/tests/fixtures/lasso_rust.json` to regenerate it.
 
-use ndarray::{Array2, ShapeBuilder};
+use faer::Mat;
 use serde_json::{Value, json};
 use shrinkage::{Lasso, Normalization, StoppingCriterion, Termination};
 
@@ -21,8 +21,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let y = [1.0, 2.3, 0.8, 3.9, 4.2, 2.7, 6.1, 5.4];
     let predict_rows = vec![vec![1.5, -0.5, 3.0, 1.0], vec![8.0, 2.0, 3.0, 0.0]];
     // Match the binding's column-major storage to use the same reduction order.
-    let x = Array2::from_shape_fn((8, 4).f(), |(i, j)| rows[i][j]);
-    let predict_x = Array2::from_shape_fn((2, 4).f(), |(i, j)| predict_rows[i][j]);
+    let x = Mat::from_fn(8, 4, |i, j| rows[i][j]);
+    let predict_x = Mat::from_fn(2, 4, |i, j| predict_rows[i][j]);
     let mut cases = Vec::new();
     for (name, normalization) in [
         ("auto", Normalization::Auto),
@@ -75,7 +75,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         )?);
     }
     let fixture = json!({
-        "generator": "cargo run --locked --example python_lasso_fixture --features ndarray_v0_17",
+        "generator": "cargo run --locked --example python_lasso_fixture --features faer_v0_24",
         "x": rows,
         "y": y,
         "predict_x": predict_rows,
@@ -94,9 +94,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 #[allow(clippy::too_many_arguments)]
 fn case(
-    x: &Array2<f64>,
+    x: &Mat<f64>,
     y: &[f64],
-    predict_x: &Array2<f64>,
+    predict_x: &Mat<f64>,
     name: &str,
     normalization: Normalization,
     fit_intercept: bool,

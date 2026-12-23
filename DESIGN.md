@@ -197,9 +197,8 @@ coefficient vector per sample; together, the two directions represent all four
 bridge copies in a forward/transpose pair. They allocate their buffers before
 measurement. Product cases compare the same normalized matrix through
 LazyMatrix's faer vectors and the prepared runtime consumer, checking outputs
-before timing. Copy cases also cover `Vec`, nalgebra, and ndarray when their
-versioned features are enabled. The existing heap harness measures normalization
-allocations separately.
+before timing. Copy cases also cover `Vec`. The existing heap harness measures
+normalization allocations separately.
 
 On an AMD Ryzen 9 7900 with Rust 1.89.0 release builds, comparing the original
 adapter from commit `2165279` with the blanket adapter in one exclusive compute
@@ -356,24 +355,12 @@ normalization. Reuse its existing capabilities and backend adapters, including
 dense and sparse integrations, rather than defining a competing matrix API.
 Inspect dependency upgrades before relying on new capabilities.
 
-The crate uses LazyMatrix 0.10.0 with default features disabled. Shrinkage's
-versioned features `faer_v0_24`, `nalgebra_v0_34`, `ndarray_v0_17`, and
-`sprs_v0_11` forward to the matching LazyMatrix features. The short names
-`faer`, `nalgebra`, `ndarray`, and `sprs` remain aliases for these release
-lines. Gate tests, doctests, examples, and benchmarks on the versioned features
-so either entry point works. These retain faer 0.24, nalgebra 0.34 with
-nalgebra-sparse 0.11, ndarray 0.17, and sprs 0.11. ndarray arrays and borrowed
-views support row-major, column-major, and strided storage. sprs CSC matrices
-and views use LazyMatrix's checked `SprsCsc` wrapper; callers explicitly convert
-CSR input to CSC before fitting. faer CSC storage also accepts borrowed
-`SparseColMatRef` views for fitting and cross-validation. LazyMatrix supplies
-fallible statistics and products, including a combined normalization-statistics
-hook. Keep upstream development overrides local so the regular fitting APIs
-build without the sibling repository.
-
-Shrinkage exposes one release line per backend. LazyMatrix implements every
-enabled release independently, retaining older matrix types when feature
-unification enables another release.
+The crate disables LazyMatrix's default features. Enable `faer_v0_24` or its
+`faer` alias for dense and sparse CSC matrices. Fitting and cross-validation
+accept borrowed views, including `SparseColMatRef`. LazyMatrix supplies fallible
+statistics and products, including a combined normalization-statistics hook.
+Keep upstream development overrides local so the regular fitting APIs build
+without the sibling repository.
 
 The API names column recipes and fitted parameters `ColumnNormalization` and
 `ColumnNormalizationParams`. `LazyMatrix<M>` still defaults to owned `f64`
@@ -394,11 +381,10 @@ avoiding a matrix copy matters more than repeated filtering costs.
 The normalization example fits column parameters once and applies borrowed views
 to equivalent dense and CSC storage. Row normalization and ordered recipes
 remain future work: their sample-specific transformations need a prediction
-contract beyond coefficient back-transformation. Optional ndarray BLAS support
-also remains deferred until provider linkage and feature validation are defined.
-Upstream's dense statistics and weighted column reductions apply through the
-existing matrix calls. IRLS's `weighted_norm_squared` calls can use the new
-contiguous dense reduction path without a separate Shrinkage kernel.
+contract beyond coefficient back-transformation. Upstream's dense statistics and
+weighted column reductions apply through the existing matrix calls. IRLS's
+`weighted_norm_squared` calls can use the new contiguous dense reduction path
+without a separate Shrinkage kernel.
 
 The `experimental-block-reader` feature prototypes caller-buffered rectangular
 access with the published LazyMatrix `ReadBlock` trait.
@@ -1424,7 +1410,7 @@ convenience methods. `CrossValidationDatafit` rebuilds Gaussian and binomial
 families on training responses, preserving the intercept setting. `RowSubset`
 gathers raw observations into owned dense or CSC backend storage, using
 LazyMatrix's `IndexedRows` for sparse filtering; statistics and products remain
-in LazyMatrix. Dense views and strided ndarray views select into owned matrices.
+in LazyMatrix. Contiguous and strided dense views select into owned matrices.
 When a solver caches dense cross-products, large training subsets with at least
 32 features can use LazyMatrix's native Gram kernel. The kernel uses the fold's
 normalization and runs serially within each fold. The Gaussian lasso convenience
@@ -1761,11 +1747,10 @@ mutability, and ownership contracts.
 The optional binding package in `packages/python` remains a separate Cargo
 workspace. NumPy is a Python runtime dependency; its input adapter uses PyO3's
 buffer API without adding Python or matrix backend dependencies to the default
-Rust build. The binding enables the versioned ndarray backend in its own
-workspace, moving each copied design vector into an owned column-major ndarray
-without another matrix copy. LazyMatrix supplies its raw columns and statistics.
-The numerical boundary accepts dense, single-response Gaussian and binomial
-data. The private `_prepare_dense_inputs` entry point tests the shared
+Rust build. The binding enables `faer_v0_24` in its own workspace and uses faer
+views over the copied input buffers. LazyMatrix supplies its raw columns and
+statistics. The numerical boundary accepts dense, single-response Gaussian and
+binomial data. The private `_prepare_dense_inputs` entry point tests the shared
 `DenseInputs` container independently of fitting.
 
 Accept exact `numpy.ndarray` instances with native-endian `float64` dtype and
@@ -1790,14 +1775,14 @@ Keep the GIL and buffer exports alive throughout copying. Callers must prevent
 concurrent mutation or resizing, including through aliases or native operations
 already running without the GIL, until preparation returns. Release all buffer
 exports before any detached numerical operation. The resulting `DenseInputs`
-owns only a Rust ndarray and response vector and retains no Python objects.
-Tests exercise detached reads, source collection, alias mutation after
-preparation, input flags, error cleanup, and all accepted layouts. Fitting and
-prediction consume this ownership boundary while releasing the GIL around Rust
-numerical calls. Prediction accepts empty batches and applies the same design
-validation. Because the public methods do not signal completion of copying,
-callers keep inputs unchanged until the call returns. No scalar loop calls
-Python, including during layout copying and finite-value validation.
+owns only the design and response buffers and retains no Python objects. Tests
+exercise detached reads, source collection, alias mutation after preparation,
+input flags, error cleanup, and all accepted layouts. Fitting and prediction
+consume this ownership boundary while releasing the GIL around Rust numerical
+calls. Prediction accepts empty batches and applies the same design validation.
+Because the public methods do not signal completion of copying, callers keep
+inputs unchanged until the call returns. No scalar loop calls Python, including
+during layout copying and finite-value validation.
 
 The Python `Lasso` configuration returns an immutable `LassoFit` wrapper over
 the Rust result. It exposes all normalization presets, intercept selection,
@@ -1837,9 +1822,9 @@ sequences become immutable tuples at construction; dimensions and numerical
 validity are checked against the selected problem when fitting. The dense input
 adapter remains the only boundary for training and prediction matrices. After
 copying, a detached native call constructs fresh penalties and their mutable
-scratch. HybridCoordinateDescent dispatch selects one of six typed ndarray
+scratch. HybridCoordinateDescent dispatch selects one of six typed faer
 combinations. PG uses independently boxed datafit and penalty oracles through
-`RuntimeProblem` and the ndarray `MatrixDesign` adapter. Runtime backend errors
+`RuntimeProblem` and the faer `MatrixDesign` adapter. Runtime backend errors
 need not be thread-safe, so detached calls transport an owned error category and
 message and construct Python exceptions only after reattaching. No Python
 references or shared penalty workspaces reach the numerical loops.

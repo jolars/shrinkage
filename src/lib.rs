@@ -11,66 +11,30 @@
 //! `D(theta)` and the duality gap is
 //! `G(beta_0, beta, theta) = P(beta_0, beta) - D(theta)`.
 //!
-//! No matrix backend is enabled by default. Versioned features select
-//! LazyMatrix's integrations with faer 0.24 (`faer_v0_24`), nalgebra 0.34 and
-//! nalgebra-sparse 0.11 (`nalgebra_v0_34`), ndarray 0.17 (`ndarray_v0_17`), or
-//! sprs 0.11 (`sprs_v0_11`). The short names `faer`, `nalgebra`, `ndarray`, and
-//! `sprs` are aliases for these features. Match your direct matrix dependency
-//! to the selected release line.
-//!
-//! LazyMatrix implements each enabled backend release independently, so
-//! feature unification retains support for the selected matrix types.
-//! faer CSC inputs also accept borrowed `SparseColMatRef` views, including
-//! cross-validation, without first cloning the source matrix.
-//!
-//! With `ndarray_v0_17` or its `ndarray` alias, fit directly against an array or
-//! borrowed view:
+//! Enable `faer_v0_24` or its `faer` alias for dense and sparse CSC matrices.
+//! Fitting and cross-validation accept borrowed views of both formats.
 //!
 //! ```
-//! # #[cfg(feature = "ndarray_v0_17")] {
-//! use ndarray::array;
+//! # #[cfg(feature = "faer_v0_24")] {
+//! use faer::mat;
 //! use shrinkage::Lasso;
 //!
-//! let x = array![[0.0], [1.0], [2.0]];
-//! let fit = Lasso::new(0.1).fit(&x.view(), &[1.0, 3.0, 5.0])?;
+//! let x = mat![[0.0], [1.0], [2.0]];
+//! let fit = Lasso::new(0.1).fit(&x.as_ref(), &[1.0, 3.0, 5.0])?;
 //! let predictions = fit.predict(&x)?;
 //! # }
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
-//! With `sprs_v0_11` or its `sprs` alias, wrap CSC storage in
-//! `lazymatrix::SprsCsc`. Borrowing a view checks its orientation without copying
-//! its entries:
-//!
-//! ```
-//! # #[cfg(feature = "sprs_v0_11")] {
-//! use shrinkage::{Lasso, lazymatrix::SprsCsc};
-//! use sprs::CsMat;
-//!
-//! let x = CsMat::new_csc((3, 1), vec![0, 2], vec![1, 2], vec![1.0, 2.0]);
-//! let columns = SprsCsc::try_new(x.view()).unwrap();
-//! let fit = Lasso::new(0.1).fit(&columns, &[1.0, 3.0, 5.0])?;
-//! let predictions = fit.predict(&columns)?;
-//! # }
-//! # Ok::<(), Box<dyn std::error::Error>>(())
-//! ```
-//!
-//! With `ndarray_v0_17` or `sprs_v0_11`, import `shrinkage::PrepareDesign`
-//! and call `model.prepare_design(&array)` or `model.prepare_design(sparse)`
-//! before fitting. Coordinate solvers borrow contiguous ndarray columns and
-//! copy strided columns once. They reuse owned CSC storage and convert CSR
-//! to CSC. Pass the prepared design by reference to reuse it across fits.
-//! Direct ndarray fits borrow the original layout.
-//!
 //! [`lazymatrix::IndexedRows`] borrows a raw row selection. Normalization uses
 //! only those observations, and predictions retain the original feature scale:
 //!
 //! ```
-//! # #[cfg(feature = "ndarray_v0_17")] {
-//! use ndarray::array;
+//! # #[cfg(feature = "faer_v0_24")] {
+//! use faer::mat;
 //! use shrinkage::{Lasso, lazymatrix::IndexedRows};
 //!
-//! let x = array![[0.0], [100.0], [2.0]];
+//! let x = mat![[0.0], [100.0], [2.0]];
 //! let rows = [0, 2];
 //! let training = IndexedRows::new(&x, &rows);
 //! let fit = Lasso::new(0.1).fit(&training, &[1.0, 5.0])?;
@@ -142,12 +106,12 @@ pub use problem::{
 pub use screening::{
     DualCertificate, GapSafeDatafit, GapSafePenalty, ScreeningDesign, ScreeningDiagnostics,
 };
+pub use solver::DesignLayout;
 pub use solver::{
     CoordinateDescent, HybridCoordinateDescent, HybridStep, InitialPoint, Irls, ObservedSolver,
     ProximalDesign, ProximalGradient, ProximalVector, SelectedColumns, Solver, SolverObserver,
     SolverStep, StepKind, StoppingCriterion, WorkingSetDiagnostics, WorkingSetPolicy,
 };
-pub use solver::{DesignLayout, PrepareDesign};
 
 /// Matrix capabilities, borrowed columns, and lazy normalization.
 pub use lazymatrix;

@@ -3,7 +3,7 @@
 #[path = "common/python.rs"]
 mod python;
 
-use ndarray::{Array1, Array2, ShapeBuilder};
+use faer::{Col, Mat};
 use python::{assert_close, hybrid_snapshot, policy, proximal_snapshot};
 use serde_json::{Value, json};
 use shrinkage::{
@@ -46,8 +46,8 @@ impl Record for Slope {
 
 fn snapshot<F, P: Record>(
     result: Result<PathFit<F, P>, FitError>,
-    x: &Array2<f64>,
-    point: impl Fn(&F, &Array2<f64>) -> Result<Value, FitError>,
+    x: &Mat<f64>,
+    point: impl Fn(&F, &Mat<f64>) -> Result<Value, FitError>,
 ) -> Result<Value, FitError> {
     let path = match result {
         Ok(path) => path,
@@ -85,12 +85,7 @@ fn error_record(error: FitError) -> Value {
 }
 
 impl Case {
-    fn evaluate(
-        &self,
-        x: &Array2<f64>,
-        y: &[f64],
-        predict_x: &Array2<f64>,
-    ) -> Result<Value, FitError> {
+    fn evaluate(&self, x: &Mat<f64>, y: &[f64], predict_x: &Mat<f64>) -> Result<Value, FitError> {
         let automatic = !matches!(
             self.mode,
             "explicit" | "limited" | "invalid_point" | "line_search"
@@ -113,7 +108,7 @@ impl Case {
             1.0
         };
         let tolerance = if limited { 1e-15 } else { 1e-9 };
-        let hybrid = HybridCoordinateDescent::<Array1<f64>>::new()
+        let hybrid = HybridCoordinateDescent::<Col<f64>>::new()
             .tolerance(tolerance)
             .max_iterations(limit)
             .check_every(1)
@@ -123,7 +118,7 @@ impl Case {
                 initial_curvature: curvature,
                 max_backtracks: backtracks,
             });
-        let pg = ProximalGradient::<Array1<f64>>::new()
+        let pg = ProximalGradient::<Col<f64>>::new()
             .tolerance(tolerance)
             .max_iterations(limit)
             .initial_step(initial_step)
@@ -294,8 +289,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let gaussian = [1.0, 2.3, 0.8, 3.9, 4.2, 2.7, 6.1, 5.4];
     let binomial = [0.1, 0.2, 0.25, 0.3, 0.65, 0.7, 0.8, 0.9];
     let predict_rows = vec![vec![1.5, -0.5, 3.0, 1.0], vec![8.0, 2.0, 3.0, 0.0]];
-    let x = Array2::from_shape_fn((8, 4).f(), |(i, j)| rows[i][j]);
-    let predict_x = Array2::from_shape_fn((2, 4).f(), |(i, j)| predict_rows[i][j]);
+    let x = Mat::from_fn(8, 4, |i, j| rows[i][j]);
+    let predict_x = Mat::from_fn(2, 4, |i, j| predict_rows[i][j]);
     let mut cases = Vec::new();
     for family in ["gaussian", "binomial"] {
         let y = if family == "gaussian" {
@@ -384,7 +379,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     }
-    let fixture = json!({"generator": "cargo run --locked --example python_path_fixture --features ndarray_v0_17",
+    let fixture = json!({"generator": "cargo run --locked --example python_path_fixture --features faer_v0_24",
         "x": rows, "gaussian_y": gaussian, "binomial_y": binomial, "predict_x": predict_rows, "cases": cases});
     if std::env::args().any(|arg| arg == "--check") {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

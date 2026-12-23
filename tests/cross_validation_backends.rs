@@ -1,11 +1,6 @@
 //! Cross-validation uses the same backend statistics and solver products as fitting.
 
-#![cfg(any(
-    feature = "faer_v0_24",
-    feature = "nalgebra_v0_34",
-    feature = "ndarray_v0_17",
-    feature = "sprs_v0_11"
-))]
+#![cfg(feature = "faer_v0_24")]
 
 #[path = "common/cv_matrix.rs"]
 mod matrix;
@@ -221,12 +216,17 @@ fn compare(a: &[f64], b: &[f64]) {
     }
 }
 
-#[cfg(feature = "faer_v0_24")]
 #[test]
 fn faer_dense_views_and_csc() {
     let dense = faer::Mat::from_fn(8, 3, |i, j| ROWS[i][j]);
     verify::<_, faer::Col<f64>>(&dense);
     verify::<_, faer::Col<f64>>(&dense.as_ref());
+    let padded = faer::Mat::from_fn(5, 8, |j, i| match j {
+        1..=3 => ROWS[i][j - 1],
+        _ => f64::NAN,
+    });
+    let strided = padded.as_ref().submatrix(1, 0, 3, 8).transpose();
+    verify::<_, faer::Col<f64>>(&strided);
     let triplets = ROWS
         .iter()
         .enumerate()
@@ -240,49 +240,4 @@ fn faer_dense_views_and_csc() {
         faer::sparse::SparseColMat::<usize, f64>::try_new_from_triplets(8, 3, &triplets).unwrap();
     verify::<_, faer::Col<f64>>(&csc);
     verify::<_, faer::Col<f64>>(&csc.as_ref());
-}
-
-#[cfg(feature = "nalgebra_v0_34")]
-#[test]
-fn nalgebra_dense_views_and_csc() {
-    let dense = nalgebra::DMatrix::from_fn(8, 3, |i, j| ROWS[i][j]);
-    verify::<_, nalgebra::DVector<f64>>(&dense);
-    verify::<_, nalgebra::DVector<f64>>(&dense.view((0, 0), (8, 3)));
-    let mut coo = nalgebra_sparse::CooMatrix::new(8, 3);
-    for (i, row) in ROWS.iter().enumerate() {
-        for (j, &value) in row.iter().enumerate() {
-            if value != 0.0 {
-                coo.push(i, j, value);
-            }
-        }
-    }
-    verify::<_, nalgebra::DVector<f64>>(&nalgebra_sparse::CscMatrix::from(&coo));
-}
-
-#[cfg(feature = "ndarray_v0_17")]
-#[test]
-fn ndarray_dense_and_strided_views() {
-    let dense = ndarray::Array2::from_shape_fn((8, 3), |(i, j)| ROWS[i][j]);
-    verify::<_, ndarray::Array1<f64>>(&dense);
-    verify::<_, ndarray::Array1<f64>>(&dense.view());
-    let wide = ndarray::Array2::from_shape_fn((8, 6), |(i, j)| ROWS[i][j / 2]);
-    verify::<_, ndarray::Array1<f64>>(
-        &wide.slice_axis(ndarray::Axis(1), ndarray::Slice::new(0, None, 2)),
-    );
-}
-
-#[cfg(feature = "sprs_v0_11")]
-#[test]
-fn sprs_csc_and_borrowed_view() {
-    let mut triplets = sprs::TriMat::new((8, 3));
-    for (i, row) in ROWS.iter().enumerate() {
-        for (j, &value) in row.iter().enumerate() {
-            if value != 0.0 {
-                triplets.add_triplet(i, j, value);
-            }
-        }
-    }
-    let csc = triplets.to_csc::<usize>();
-    verify::<_, Vec<f64>>(&shrinkage::lazymatrix::SprsCsc::try_new(csc.view()).unwrap());
-    verify::<_, Vec<f64>>(&shrinkage::lazymatrix::SprsCsc::try_new(csc).unwrap());
 }

@@ -1,9 +1,9 @@
-//! Paired end-to-end comparisons of Gaussian coordinate descent by ndarray layout.
+//! Paired end-to-end comparisons of Gaussian coordinate descent by faer layout.
 
 use std::{hint::black_box, time::Instant};
 
-use ndarray::{Array2, CowArray, Ix2};
-use shrinkage::{Lasso, Normalization, PrepareDesign};
+use faer::Mat;
+use shrinkage::{Lasso, Normalization};
 
 #[path = "common/lasso.rs"]
 mod accuracy;
@@ -13,16 +13,13 @@ fn main() {
     println!("rows,features,points,layout,repeat,ms");
     for (n, p) in [(128, 16), (4096, 128), (512, 1024)] {
         let mut state = 42_u64;
-        let x = Array2::from_shape_fn((n, p), |_| {
+        let storage = Mat::from_fn(p, n, |_, _| {
             state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
             (state >> 11) as f64 / (1_u64 << 52) as f64 - 1.0
         });
-        let y: Vec<_> = x
-            .rows()
-            .into_iter()
-            .map(|row| row.iter().take(8).sum::<f64>())
-            .collect();
-        let columns = x.t().as_standard_layout().into_owned().reversed_axes();
+        let x = storage.transpose();
+        let y: Vec<_> = (0..n).map(|i| (0..8).map(|j| x[(i, j)]).sum()).collect();
+        let columns = x.to_owned();
         let strengths: Vec<_> = (0..20).map(|i| 0.3 * 0.85_f64.powi(i)).collect();
         for points in [1, 20] {
             let model = Lasso::new(*strengths.last().unwrap())
@@ -30,10 +27,14 @@ fn main() {
                 .normalize(Normalization::None)
                 .tolerance(TOLERANCE);
             let run = |layout, check| {
-                let design: CowArray<'_, f64, Ix2> = match layout {
-                    "rows" => x.view().into(),
-                    "columns" => columns.view().into(),
-                    _ => model.prepare_design(&x),
+                let packed;
+                let design = match layout {
+                    "rows" => x,
+                    "columns" => columns.as_ref(),
+                    _ => {
+                        packed = x.to_owned();
+                        packed.as_ref()
+                    }
                 };
                 if points == 1 {
                     let fit = black_box(model.fit(&design, &y).unwrap());

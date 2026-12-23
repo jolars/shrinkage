@@ -1,8 +1,8 @@
 //! Accepted solver observations, numerical equivalence, and coefficient scales.
 
-#![cfg(feature = "nalgebra_v0_34")]
+#![cfg(feature = "faer_v0_24")]
 
-use nalgebra::{DMatrix, DVector};
+use faer::{Col, Mat};
 use shrinkage::{
     Binomial, ChainFusedLasso, ClusteredLasso, CoordinateDescent, Datafit, ElasticNet, Gaussian,
     HybridCoordinateDescent, Irls, L1, Normalization, PenalizedProblem, Penalty, ProximalGradient,
@@ -63,7 +63,7 @@ macro_rules! check_trace {
 
 #[test]
 fn observed_fits_preserve_all_solver_results_and_only_emit_accepted_iterates() {
-    let x = DMatrix::from_row_slice(4, 2, &[1., 0.5, -1., -0.5, 0., 1., 0., -1.]);
+    let x = faer::mat![[1., 0.5], [-1., -0.5], [0., 1.], [0., -1.]];
     let y = [1.5, -1.5, -1., 1.];
     let binary = [0.8, 0.2, 0.3, 0.7];
     let steps = check_trace!(
@@ -89,7 +89,7 @@ fn observed_fits_preserve_all_solver_results_and_only_emit_accepted_iterates() {
         x,
         Gaussian::new(&y).fit_intercept(false),
         Ridge::new(0.1),
-        ProximalGradient::<DVector<f64>>::new()
+        ProximalGradient::<Col<f64>>::new()
     );
     check_trace!(
         x,
@@ -101,25 +101,25 @@ fn observed_fits_preserve_all_solver_results_and_only_emit_accepted_iterates() {
         x,
         Gaussian::new(&y).fit_intercept(false),
         ClusteredLasso::new(0.05, 0.05),
-        HybridCoordinateDescent::<DVector<f64>>::new()
+        HybridCoordinateDescent::<Col<f64>>::new()
     );
     check_trace!(
         x,
         Gaussian::new(&y).fit_intercept(false),
         ChainFusedLasso::new(0.05, 0.05),
-        HybridCoordinateDescent::<DVector<f64>>::new()
+        HybridCoordinateDescent::<Col<f64>>::new()
     );
     check_trace!(
         x,
         Binomial::new(&binary).fit_intercept(false),
         Slope::new(vec![0.05, 0.025]),
-        HybridCoordinateDescent::<DVector<f64>>::new()
+        HybridCoordinateDescent::<Col<f64>>::new()
     );
 }
 
 #[test]
 fn initially_optimal_and_iteration_limited_fits_have_final_events() {
-    let x = DMatrix::from_row_slice(2, 2, &[1., 0.5, 0., 1.]);
+    let x = faer::mat![[1., 0.5], [0., 1.]];
     let y = [1., -1.];
     let steps = check_trace!(
         x,
@@ -132,7 +132,7 @@ fn initially_optimal_and_iteration_limited_fits_have_final_events() {
         x,
         Gaussian::new(&y).fit_intercept(false),
         Ridge::new(0.01),
-        ProximalGradient::<DVector<f64>>::new().max_iterations(1)
+        ProximalGradient::<Col<f64>>::new().max_iterations(1)
     );
     check_trace!(
         x,
@@ -150,13 +150,13 @@ fn initially_optimal_and_iteration_limited_fits_have_final_events() {
         x,
         Gaussian::new(&y).fit_intercept(false),
         Slope::new(vec![0.01, 0.005]),
-        HybridCoordinateDescent::<DVector<f64>>::new().max_iterations(1)
+        HybridCoordinateDescent::<Col<f64>>::new().max_iterations(1)
     );
 }
 
 #[test]
 fn observations_use_optimization_scale_and_include_intercept_updates() {
-    let x = DMatrix::from_row_slice(4, 2, &[2., 5., 4., 7., 6., 4., 8., 8.]);
+    let x = faer::mat![[2., 5.], [4., 7.], [6., 4.], [8., 8.]];
     let y = [3., 7., 11., 15.];
     let problem = PenalizedProblem::new(&x, Gaussian::new(&y), L1::new(0.1));
     let mut final_state = None;
@@ -242,7 +242,7 @@ macro_rules! check_initial {
 
 #[test]
 fn explicit_initial_points_reach_the_same_optimum_in_every_kernel() {
-    let x = DMatrix::from_row_slice(4, 2, &[1., 0.5, -1., -0.5, 0., 1., 0., -1.]);
+    let x = faer::mat![[1., 0.5], [-1., -0.5], [0., 1.], [0., -1.]];
     let y = [1.5, -1.5, -1., 1.];
     let binary = [0.8, 0.2, 0.3, 0.7];
     for intercept in [false, true] {
@@ -258,7 +258,7 @@ fn explicit_initial_points_reach_the_same_optimum_in_every_kernel() {
                 x,
                 Gaussian::new(&y).fit_intercept(intercept),
                 Ridge::new(0.1),
-                ProximalGradient::<DVector<f64>>::new(),
+                ProximalGradient::<Col<f64>>::new(),
                 normalization
             );
             check_initial!(
@@ -272,14 +272,14 @@ fn explicit_initial_points_reach_the_same_optimum_in_every_kernel() {
                 x,
                 Gaussian::new(&y).fit_intercept(intercept),
                 ClusteredLasso::new(0.05, 0.05),
-                HybridCoordinateDescent::<DVector<f64>>::new(),
+                HybridCoordinateDescent::<Col<f64>>::new(),
                 normalization
             );
             check_initial!(
                 x,
                 Binomial::new(&binary).fit_intercept(intercept),
                 Slope::new(vec![0.05, 0.025]),
-                HybridCoordinateDescent::<DVector<f64>>::new(),
+                HybridCoordinateDescent::<Col<f64>>::new(),
                 normalization
             );
         }
@@ -288,7 +288,7 @@ fn explicit_initial_points_reach_the_same_optimum_in_every_kernel() {
 
 #[test]
 fn explicit_nonzero_intercepts_are_rejected_when_disabled() {
-    let x = DMatrix::identity(2, 2);
+    let x = Mat::identity(2, 2);
     let y = [1., -1.];
     let problem = PenalizedProblem::new(&x, Gaussian::new(&y).fit_intercept(false), L1::new(0.1))
         .normalize(Normalization::None);
@@ -409,7 +409,7 @@ macro_rules! check_inner_trace {
 
 #[test]
 fn inner_observations_expose_real_updates_without_changing_fits() {
-    let x = DMatrix::from_row_slice(4, 2, &[1., 0.5, -1., -0.5, 0., 1., 0., -1.]);
+    let x = faer::mat![[1., 0.5], [-1., -0.5], [0., 1.], [0., -1.]];
     let y = [1.5, -1.5, -1., 1.];
     let binary = [0.8, 0.2, 0.3, 0.7];
     check_inner_trace!(
@@ -430,28 +430,28 @@ fn inner_observations_expose_real_updates_without_changing_fits() {
         x,
         Gaussian::new(&y),
         ClusteredLasso::new(0.005, 0.005),
-        HybridCoordinateDescent::<DVector<f64>>::new(),
+        HybridCoordinateDescent::<Col<f64>>::new(),
         StepKind::Block { .. }
     );
     check_inner_trace!(
         x,
         Gaussian::new(&y),
         ChainFusedLasso::new(0.005, 0.005),
-        HybridCoordinateDescent::<DVector<f64>>::new(),
+        HybridCoordinateDescent::<Col<f64>>::new(),
         StepKind::Block { .. }
     );
     check_inner_trace!(
         x,
         Gaussian::new(&y),
         Slope::new(vec![0.01, 0.005]),
-        HybridCoordinateDescent::<DVector<f64>>::new(),
+        HybridCoordinateDescent::<Col<f64>>::new(),
         StepKind::Block { .. }
     );
     check_inner_trace!(
         x,
         Binomial::new(&binary),
         Slope::new(vec![0.01, 0.005]),
-        HybridCoordinateDescent::<DVector<f64>>::new(),
+        HybridCoordinateDescent::<Col<f64>>::new(),
         StepKind::ProximalGradient
     );
 }

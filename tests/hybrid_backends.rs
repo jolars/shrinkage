@@ -1,19 +1,10 @@
-//! Dense native products and lazy preprocessing agree across enabled backends.
+//! Dense native products and lazy preprocessing agree across faer layouts.
 
-#![cfg(any(
-    feature = "faer_v0_24",
-    feature = "nalgebra_v0_34",
-    feature = "ndarray_v0_17"
-))]
+#![cfg(feature = "faer_v0_24")]
 
 #[path = "common/matrix.rs"]
 mod matrix;
 
-#[cfg(any(
-    feature = "faer_v0_24",
-    feature = "nalgebra_v0_34",
-    feature = "ndarray_v0_17"
-))]
 mod dense {
     use shrinkage::{
         ClusteredLasso, Gaussian, HybridCoordinateDescent, HybridFit, PenalizedProblem, Termination,
@@ -286,7 +277,6 @@ mod dense {
     }
 }
 
-#[cfg(feature = "faer_v0_24")]
 #[test]
 fn faer_dense() {
     use shrinkage::{ClusteredLasso, Gaussian, HybridCoordinateDescent, PenalizedProblem};
@@ -306,7 +296,6 @@ fn faer_dense() {
     dense::verify_paths::<_, faer::Col<f64>>(&x);
 }
 
-#[cfg(feature = "faer_v0_24")]
 #[test]
 fn faer_borrowed_csc() {
     use shrinkage::{ClusteredLasso, Gaussian, HybridCoordinateDescent, PenalizedProblem};
@@ -337,7 +326,6 @@ fn faer_borrowed_csc() {
     dense::verify_paths::<_, faer::Col<f64>>(&x);
 }
 
-#[cfg(feature = "faer_v0_24")]
 #[test]
 fn hybrid_csc_matches_dense_and_materialized_normalization() {
     use faer::sparse::{SparseColMat, Triplet};
@@ -439,49 +427,26 @@ fn hybrid_csc_matches_dense_and_materialized_normalization() {
     }
 }
 
-#[cfg(feature = "nalgebra_v0_34")]
 #[test]
-fn nalgebra_dense() {
+fn faer_strided_view() {
     use shrinkage::{ClusteredLasso, Gaussian, HybridCoordinateDescent, PenalizedProblem};
-    let x = nalgebra::DMatrix::from_fn(5, 3, |i, j| dense::ROWS[i][j]);
+    let storage = faer::Mat::from_fn(3, 5, |j, i| dense::ROWS[i][j]);
+    let x = storage.transpose();
     dense::compare(
         PenalizedProblem::new(
             &x,
             Gaussian::new(&dense::Y),
             ClusteredLasso::new(0.03, 0.02),
         )
-        .fit_with(&HybridCoordinateDescent::<nalgebra::DVector<f64>>::new().tolerance(1e-10))
+        .fit_with(&HybridCoordinateDescent::<faer::Col<f64>>::new().tolerance(1e-10))
         .unwrap(),
     );
-    dense::verify_chain::<_, nalgebra::DVector<f64>>(&x);
-    dense::verify_slope::<_, nalgebra::DVector<f64>>(&x);
-    dense::verify_logistic::<_, nalgebra::DVector<f64>>(&x);
-    dense::verify_paths::<_, nalgebra::DVector<f64>>(&x);
+    dense::verify_chain::<_, faer::Col<f64>>(&x);
+    dense::verify_slope::<_, faer::Col<f64>>(&x);
+    dense::verify_logistic::<_, faer::Col<f64>>(&x);
+    dense::verify_paths::<_, faer::Col<f64>>(&x);
 }
 
-#[cfg(feature = "ndarray_v0_17")]
-#[test]
-fn ndarray_strided_view() {
-    use shrinkage::{ClusteredLasso, Gaussian, HybridCoordinateDescent, PenalizedProblem};
-    let storage = ndarray::Array2::from_shape_fn((10, 6), |(i, j)| dense::ROWS[i / 2][j / 2]);
-    let rows = storage.slice_axis(ndarray::Axis(0), ndarray::Slice::new(0, None, 2));
-    let x = rows.slice_axis(ndarray::Axis(1), ndarray::Slice::new(0, None, 2));
-    dense::compare(
-        PenalizedProblem::new(
-            &x,
-            Gaussian::new(&dense::Y),
-            ClusteredLasso::new(0.03, 0.02),
-        )
-        .fit_with(&HybridCoordinateDescent::<ndarray::Array1<f64>>::new().tolerance(1e-10))
-        .unwrap(),
-    );
-    dense::verify_chain::<_, ndarray::Array1<f64>>(&x);
-    dense::verify_slope::<_, ndarray::Array1<f64>>(&x);
-    dense::verify_logistic::<_, ndarray::Array1<f64>>(&x);
-    dense::verify_paths::<_, ndarray::Array1<f64>>(&x);
-}
-
-#[cfg(feature = "faer_v0_24")]
 #[test]
 fn every_normalization_preset_agrees_with_proximal_gradient() {
     use shrinkage::{

@@ -35,30 +35,6 @@
       "allowedVersions": "<0.25.0"
     },
     {
-      "description": "Keep nalgebra aligned with LazyMatrix's nalgebra_v0_34 adapters.",
-      "matchManagers": ["cargo"],
-      "matchPackageNames": ["nalgebra"],
-      "allowedVersions": "<0.35.0"
-    },
-    {
-      "description": "Keep nalgebra-sparse aligned with LazyMatrix's nalgebra_v0_34 adapters.",
-      "matchManagers": ["cargo"],
-      "matchPackageNames": ["nalgebra-sparse"],
-      "allowedVersions": "<0.12.0"
-    },
-    {
-      "description": "Keep ndarray aligned with LazyMatrix's ndarray_v0_17 adapter.",
-      "matchManagers": ["cargo"],
-      "matchPackageNames": ["ndarray"],
-      "allowedVersions": "<0.18.0"
-    },
-    {
-      "description": "Keep sprs aligned with LazyMatrix's sprs_v0_11 adapter.",
-      "matchManagers": ["cargo"],
-      "matchPackageNames": ["sprs"],
-      "allowedVersions": "<0.12.0"
-    },
-    {
       "description": "Keep the zarrs dependency on the zarrs_v0_22 adapter's release line.",
       "matchManagers": ["cargo"],
       "matchDepNames": ["zarrs"],

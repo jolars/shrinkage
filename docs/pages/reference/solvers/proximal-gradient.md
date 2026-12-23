@@ -42,10 +42,9 @@ intercept optimized when enabled. Add an absolute tolerance with
 `StoppingCriterion::DualityGap { absolute, relative }`. When the null loss is
 zero, the threshold equals the absolute tolerance.
 
-The vector type matches the matrix integration: `faer::Col<f64>`,
-`nalgebra::DVector<f64>`, `ndarray::Array1<f64>`, or `Vec<f64>` for sprs.
-Designs need forward and transposed products plus preprocessing capabilities.
-The iteration reuses its product and proximal workspaces.
+Use `ProximalGradient::<faer::Col<f64>>::new()` for dense and sparse faer
+matrices. Designs need forward and transposed products plus preprocessing
+capabilities. The iteration reuses its product and proximal workspaces.
 
 Typed and runtime problems share the solver. Explicit paths accept compatible
 penalty sequences; automatic paths additionally need `PathPenalty`.

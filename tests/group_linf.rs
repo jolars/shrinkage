@@ -209,22 +209,20 @@ fn proximal_maps_match_independent_epigraph_references() {
     }
 }
 
-#[cfg(feature = "ndarray_v0_17")]
+#[cfg(feature = "faer_v0_24")]
 mod dense {
     use super::*;
-    use ndarray::{Array1, Array2, Axis};
+    use faer::{Col, Mat};
     use shrinkage::{
         Binomial, CrossValidation, FoldAssignments, Gaussian, HybridCoordinateDescent,
         Normalization, PenalizedProblem, ProximalGradient, Termination,
     };
 
-    fn design(reference: &serde_json::Value) -> Array2<f64> {
+    fn design(reference: &serde_json::Value) -> Mat<f64> {
         let rows = reference["x"].as_array().unwrap();
-        Array2::from_shape_vec(
-            (rows.len(), rows[0].as_array().unwrap().len()),
-            rows.iter().flat_map(numbers).collect(),
-        )
-        .unwrap()
+        Mat::from_fn(rows.len(), rows[0].as_array().unwrap().len(), |i, j| {
+            rows[i][j].as_f64().unwrap()
+        })
     }
 
     #[test]
@@ -233,8 +231,8 @@ mod dense {
         let x = design(&reference);
         let y = numbers(&reference["y"]);
         let labels = numbers(&reference["labels"]);
-        let pg = ProximalGradient::<Array1<f64>>::new().tolerance(1e-9);
-        let hybrid = HybridCoordinateDescent::<Array1<f64>>::new().tolerance(1e-9);
+        let pg = ProximalGradient::<Col<f64>>::new().tolerance(1e-9);
+        let hybrid = HybridCoordinateDescent::<Col<f64>>::new().tolerance(1e-9);
         macro_rules! compare {
             ($datafit:expr, $kind:literal) => {{
                 let problem =
@@ -269,7 +267,7 @@ mod dense {
 
     #[test]
     fn a_covered_fit_has_a_nonzero_dual_certificate() {
-        let x = Array2::eye(4);
+        let x = Mat::identity(4, 4);
         let beta = [1.0, -1.0, 0.25, 0.0];
         // A feasible allocation supported on group maxima and the zero singleton.
         let subgradient = [0.0625, -0.125, 0.03125, 0.03125];
@@ -288,7 +286,7 @@ mod dense {
         let fit =
             PenalizedProblem::new(&x, Gaussian::new(&y).fit_intercept(false), penalty.clone())
                 .normalize(Normalization::None)
-                .fit_with(&HybridCoordinateDescent::<Array1<f64>>::new().tolerance(1e-10))
+                .fit_with(&HybridCoordinateDescent::<Col<f64>>::new().tolerance(1e-10))
                 .unwrap();
         assert_eq!(fit.termination(), Termination::Converged);
         close(fit.coefficients(), &beta, 1e-8);
@@ -317,8 +315,8 @@ mod dense {
         .unwrap();
         let penalties = vec![first.clone(), second];
         let cv = CrossValidation::new(FoldAssignments::kfold(y.len(), 3, 42).unwrap());
-        let pg = ProximalGradient::<Array1<f64>>::new().tolerance(1e-9);
-        let hybrid = HybridCoordinateDescent::<Array1<f64>>::new().tolerance(1e-9);
+        let pg = ProximalGradient::<Col<f64>>::new().tolerance(1e-9);
+        let hybrid = HybridCoordinateDescent::<Col<f64>>::new().tolerance(1e-9);
         macro_rules! compare {
             ($solver:expr, $datafit:ident, $response:expr) => {{
                 let problem = PenalizedProblem::new(&x, $datafit::new($response), first.clone())
@@ -340,7 +338,7 @@ mod dense {
                     let rows: Vec<_> = (0..$response.len())
                         .filter(|i| !fold.validation_rows().contains(i))
                         .collect();
-                    let train_x = x.select(Axis(0), &rows);
+                    let train_x = Mat::from_fn(rows.len(), x.ncols(), |i, j| x[(rows[i], j)]);
                     let train_y: Vec<_> = rows.iter().map(|&i| $response[i]).collect();
                     for (penalty, warm) in fold.path().iter() {
                         let cold = PenalizedProblem::new(
@@ -370,29 +368,34 @@ mod dense {
     }
 }
 
-#[cfg(feature = "sprs_v0_11")]
+#[cfg(feature = "faer_v0_24")]
 #[test]
 fn csc_fits_match_independent_epigraph_programs() {
     use shrinkage::{
         Binomial, Gaussian, HybridCoordinateDescent, Normalization, PenalizedProblem,
-        ProximalGradient, Termination, lazymatrix::SprsCsc,
+        ProximalGradient, Termination,
     };
 
     let reference = reference();
     let rows = reference["x"].as_array().unwrap();
-    let mut triplets = sprs::TriMat::new((rows.len(), rows[0].as_array().unwrap().len()));
+    let mut triplets = Vec::new();
     for (i, row) in rows.iter().enumerate() {
         for (j, value) in numbers(row).into_iter().enumerate() {
             if value != 0.0 {
-                triplets.add_triplet(i, j, value);
+                triplets.push(faer::sparse::Triplet::new(i, j, value));
             }
         }
     }
-    let x = SprsCsc::try_new(triplets.to_csc::<usize>()).unwrap();
+    let x = faer::sparse::SparseColMat::try_new_from_triplets(
+        rows.len(),
+        rows[0].as_array().unwrap().len(),
+        &triplets,
+    )
+    .unwrap();
     let y = numbers(&reference["y"]);
     let labels = numbers(&reference["labels"]);
-    let pg = ProximalGradient::<Vec<f64>>::new().tolerance(1e-9);
-    let hybrid = HybridCoordinateDescent::<Vec<f64>>::new().tolerance(1e-9);
+    let pg = ProximalGradient::<faer::Col<f64>>::new().tolerance(1e-9);
+    let hybrid = HybridCoordinateDescent::<faer::Col<f64>>::new().tolerance(1e-9);
     macro_rules! compare {
         ($datafit:expr, $kind:literal) => {{
             let problem = PenalizedProblem::new(&x, $datafit, fixture_penalty(&reference, $kind))

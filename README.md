@@ -17,15 +17,15 @@ reference, and contributor guides.
 ## Installation
 
 Add [shrinkage](https://crates.io/crates/shrinkage) from crates.io and enable
-the feature for your matrix library. For example, to use faer:
+the `faer` feature for dense and sparse matrices.
 
 ```console
 cargo add shrinkage --features faer
 cargo add faer@0.24
 ```
 
-The core library requires Rust 1.84 or newer. Some optional matrix backends
-require a newer compiler; see the [compatibility
+The core library requires Rust 1.84 or newer. File-backed Zarr input requires a
+newer compiler. See the [compatibility
 guide](https://shrinkage.cc/installation/).
 
 For Python, run `pip install shrinkage` and see the [Python
@@ -128,20 +128,12 @@ example](examples/binomial.rs) for logistic regression.
 
 ## Matrix backends
 
-No matrix backend is enabled by default. Match your matrix dependency to one of
-these features:
-
-  | Feature    | Versioned feature | Supported input                                         |
-  | ---------- | ----------------- | ------------------------------------------------------- |
-  | `faer`     | `faer_v0_24`      | Dense and sparse CSC matrices, including borrowed views |
-  | `nalgebra` | `nalgebra_v0_34`  | Dense matrices, views, and nalgebra-sparse 0.11 CSC     |
-  | `ndarray`  | `ndarray_v0_17`   | Two-dimensional arrays and views                        |
-  | `sprs`     | `sprs_v0_11`      | Sparse CSC matrices and views through `SprsCsc`         |
-
-The short names are aliases for the listed versioned features. Matrix access and
-normalization use [LazyMatrix](https://crates.io/crates/lazymatrix). The
-[installation guide](https://shrinkage.cc/installation/) also covers
-experimental file-backed input through Zarr.
+No matrix backend is enabled by default. The `faer` feature is an alias for
+`faer_v0_24`. It supports faer 0.24 dense and sparse CSC matrices, including
+borrowed views. Matrix access and normalization use
+[LazyMatrix](https://crates.io/crates/lazymatrix). The [installation
+guide](https://shrinkage.cc/installation/) also covers experimental file-backed
+input through Zarr.
 
 Fitting also accepts `shrinkage::lazymatrix::IndexedRows` to borrow a raw row
 selection and estimate normalization on that selection alone. Built-in

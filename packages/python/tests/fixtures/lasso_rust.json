@@ -1074,7 +1074,7 @@
       }
     }
   ],
-  "generator": "cargo run --locked --example python_lasso_fixture --features ndarray_v0_17",
+  "generator": "cargo run --locked --example python_lasso_fixture --features faer_v0_24",
   "predict_x": [
     [
       1.5,

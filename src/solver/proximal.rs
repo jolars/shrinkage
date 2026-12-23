@@ -91,8 +91,7 @@ where
 /// Proximal gradient with backtracking for convex smooth predictor losses and
 /// complete convex proximal penalties.
 ///
-/// `V` is the design backend's owned vector: `faer::Col<f64>`,
-/// `nalgebra::DVector<f64>`, `ndarray::Array1<f64>`, or `Vec<f64>` for sprs.
+/// Use `faer::Col<f64>` for `V` with dense and sparse faer matrices.
 /// No normalized design or Gram matrix is formed. LazyMatrix centers dense
 /// products before accumulation. Its generic scaled forward product still
 /// clones the input when the backend does not specialize normalization.

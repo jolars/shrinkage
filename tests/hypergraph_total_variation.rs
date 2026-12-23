@@ -342,23 +342,20 @@ fn full_and_restricted_proxes_match_independent_epigraph_references() {
     }
 }
 
-#[cfg(feature = "ndarray_v0_17")]
+#[cfg(feature = "faer_v0_24")]
 mod dense {
     use super::*;
-    use ndarray::{Array1, Array2, Axis};
+    use faer::{Col, Mat};
     use shrinkage::{
         Binomial, CrossValidation, FoldAssignments, Gaussian, GraphFusedLasso,
         HybridCoordinateDescent, Normalization, PenalizedProblem, ProximalGradient, Termination,
     };
 
-    fn design(reference: &serde_json::Value) -> Array2<f64> {
+    fn design(reference: &serde_json::Value) -> Mat<f64> {
         let rows = reference["x"].as_array().unwrap();
-        let columns = rows[0].as_array().unwrap().len();
-        Array2::from_shape_vec(
-            (rows.len(), columns),
-            rows.iter().flat_map(numbers).collect(),
-        )
-        .unwrap()
+        Mat::from_fn(rows.len(), rows[0].as_array().unwrap().len(), |i, j| {
+            rows[i][j].as_f64().unwrap()
+        })
     }
 
     #[test]
@@ -367,8 +364,8 @@ mod dense {
         let x = design(&reference);
         let gaussian = numbers(&reference["y"]);
         let binomial = numbers(&reference["labels"]);
-        let pg = ProximalGradient::<Array1<f64>>::new().tolerance(1e-9);
-        let hybrid = HybridCoordinateDescent::<Array1<f64>>::new().tolerance(1e-9);
+        let pg = ProximalGradient::<Col<f64>>::new().tolerance(1e-9);
+        let hybrid = HybridCoordinateDescent::<Col<f64>>::new().tolerance(1e-9);
         let cases = reference["cases"].as_array().unwrap();
         macro_rules! compare {
             ($data:expr, $case:expr) => {{
@@ -422,8 +419,8 @@ mod dense {
             vec![(vec![0, 1, 3], 0.5), (vec![2, 3, 4, 5], 1.0)],
         )
         .unwrap();
-        let pg = ProximalGradient::<Array1<f64>>::new().tolerance(1e-9);
-        let hybrid = HybridCoordinateDescent::<Array1<f64>>::new().tolerance(1e-9);
+        let pg = ProximalGradient::<Col<f64>>::new().tolerance(1e-9);
+        let hybrid = HybridCoordinateDescent::<Col<f64>>::new().tolerance(1e-9);
         macro_rules! compare {
             ($data:expr) => {{
                 let problem = PenalizedProblem::new(&x, $data, pairwise.clone())
@@ -481,7 +478,7 @@ mod dense {
         )
         .unwrap();
         let cv = CrossValidation::new(FoldAssignments::kfold(y.len(), 3, 42).unwrap());
-        let solver = HybridCoordinateDescent::<Array1<f64>>::new().tolerance(1e-9);
+        let solver = HybridCoordinateDescent::<Col<f64>>::new().tolerance(1e-9);
         let problem = PenalizedProblem::new(&x, Gaussian::new(&y), first.clone())
             .normalize(Normalization::Standardize);
         let cv_fit = problem
@@ -491,7 +488,7 @@ mod dense {
             let rows: Vec<_> = (0..y.len())
                 .filter(|i| !fold.validation_rows().contains(i))
                 .collect();
-            let train_x = x.select(Axis(0), &rows);
+            let train_x = Mat::from_fn(rows.len(), x.ncols(), |i, j| x[(rows[i], j)]);
             let train_y: Vec<_> = rows.iter().map(|&i| y[i]).collect();
             for (penalty, warm) in fold.path().iter() {
                 let cold =
@@ -518,7 +515,7 @@ mod dense {
         let penalty = HypergraphTotalVariation::new(x.ncols(), 0.0, 0.35, edges).unwrap();
         let problem = PenalizedProblem::new(&x, Gaussian::new(&y), penalty)
             .normalize(Normalization::Standardize);
-        let solver = HybridCoordinateDescent::<Array1<f64>>::new().tolerance(1e-8);
+        let solver = HybridCoordinateDescent::<Col<f64>>::new().tolerance(1e-8);
         let fit = problem.fit_with(&solver).unwrap();
         assert_eq!(fit.termination(), Termination::Converged);
         assert!(
@@ -530,30 +527,30 @@ mod dense {
     }
 }
 
-#[cfg(feature = "sprs_v0_11")]
+#[cfg(feature = "faer_v0_24")]
 #[test]
 fn sparse_csc_matches_the_normalized_gaussian_reference() {
     use shrinkage::{
         Gaussian, HybridCoordinateDescent, Normalization, PenalizedProblem, Termination,
-        lazymatrix::SprsCsc,
     };
     let reference = epigraph_reference();
     let rows = reference["x"].as_array().unwrap();
     let columns = rows[0].as_array().unwrap().len();
-    let mut triplets = sprs::TriMat::new((rows.len(), columns));
+    let mut triplets = Vec::new();
     for (i, row) in rows.iter().enumerate() {
         for (j, value) in numbers(row).into_iter().enumerate() {
             if value != 0.0 {
-                triplets.add_triplet(i, j, value);
+                triplets.push(faer::sparse::Triplet::new(i, j, value));
             }
         }
     }
-    let x = SprsCsc::try_new(triplets.to_csc::<usize>()).unwrap();
+    let x =
+        faer::sparse::SparseColMat::try_new_from_triplets(rows.len(), columns, &triplets).unwrap();
     let y = numbers(&reference["y"]);
     let case = &reference["cases"][2];
     let fit = PenalizedProblem::new(&x, Gaussian::new(&y), fixture_penalty(&reference, case))
         .normalize(Normalization::Standardize)
-        .fit_with(&HybridCoordinateDescent::<Vec<f64>>::new().tolerance(1e-9))
+        .fit_with(&HybridCoordinateDescent::<faer::Col<f64>>::new().tolerance(1e-9))
         .unwrap();
     assert_eq!(fit.termination(), Termination::Converged);
     assert!((fit.objective() - case["objective"].as_f64().unwrap()).abs() <= 1e-8);
@@ -574,15 +571,15 @@ fn penalty_retains_small_repeated_edge_costs() {
     );
 }
 
-#[cfg(feature = "ndarray_v0_17")]
+#[cfg(feature = "faer_v0_24")]
 #[test]
 fn screening_with_small_repeated_edges_accepts_an_optimal_warm_start() {
-    use ndarray::{Array1, array};
+    use faer::{Col, mat};
     use shrinkage::{
         Gaussian, HybridCoordinateDescent, InitialPoint, Normalization, PenalizedProblem,
         SolverStep, Termination,
     };
-    let x = array![[1.0, 0.0, 0.0]];
+    let x = mat![[1.0, 0.0, 0.0]];
     let y = [2.0 + 2.0_f64.powi(-39)];
     let edge = (vec![0, 1, 2], 2.0_f64.powi(-53));
     let penalty = HypergraphTotalVariation::new(3, 1.0, 1.0, vec![edge; 16_384]).unwrap();
@@ -592,7 +589,7 @@ fn screening_with_small_repeated_edges_accepts_an_optimal_warm_start() {
         coefficients: &[1.0, 0.0, 0.0],
         intercept: 0.0,
     };
-    let solver = HybridCoordinateDescent::<Array1<f64>>::new();
+    let solver = HybridCoordinateDescent::<Col<f64>>::new();
     let fit = problem
         .fit_from_with_observer(&solver, initial, &mut |_: SolverStep<'_>| {})
         .unwrap();
