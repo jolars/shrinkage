@@ -2,7 +2,13 @@ TARGET_DIR = @TARGET_DIR@
 STATLIB = $(TARGET_DIR)/release/libshrinkage_r.a
 PKG_LIBS = "$(STATLIB)" @NATIVE_LIBS@
 
-all: $(SHLIB)
+all: $(SHLIB) rust_clean
+
+# The staticlib bundles Rust's standard library. Remove this intermediate
+# after linking so R attributes package symbols to the native objects.
+.PHONY: rust_clean
+rust_clean: $(SHLIB)
+	rm -f "$(STATLIB)"
 
 $(SHLIB): $(STATLIB)
 

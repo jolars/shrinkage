@@ -104,11 +104,11 @@ package <- function(mode, stage_dir = NULL) {
   ]]
   archive <- paste0("shrinkage_", version, ".tar.gz")
   if (mode == "check") {
-    # Keep the linked-symbol scan. Static archive members also contain the
-    # Rust runtime, and scanning them flags its exit and abort entry points.
-    Sys.setenv(`_R_CHECK_COMPILED_CODE_USE_OBJECTS_SYMBOL_TABLES_` = "false")
     run("check", "--no-manual", shQuote(archive))
     log <- readLines("shrinkage.Rcheck/00check.log")
+    if (any(grepl("checking compiled code .* NOTE", log))) {
+      stop("R CMD check reported a compiled code note.")
+    }
     if (any(grepl("^Status:.*(WARNING|ERROR)", log))) {
       stop("R CMD check reported a warning or error.")
     }

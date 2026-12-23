@@ -1,0 +1,5 @@
+# Library code must return control to the host, including an embedding R session.
+disallowed-methods = [
+  "std::process::abort",
+  "std::process::exit",
+]
