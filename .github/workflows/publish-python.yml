@@ -67,7 +67,7 @@ jobs:
         run: rustup toolchain install
       - uses: PyO3/maturin-action@v1
         with:
-          maturin-version: "1.16.0"
+          maturin-version: "1.17.0"
           rust-toolchain: "1.89.0"
           working-directory: packages/python
           target: ${{ matrix.platform.target }}
@@ -98,7 +98,7 @@ jobs:
         run: rustup toolchain install
       - uses: PyO3/maturin-action@v1
         with:
-          maturin-version: "1.16.0"
+          maturin-version: "1.17.0"
           working-directory: packages/python
           command: sdist
           args: --out dist
