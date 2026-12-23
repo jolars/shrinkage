@@ -92,6 +92,29 @@ each fit. It rotates reader order over nine rounds and reports median elapsed
 milliseconds with the first and third quartiles. The files are warm in the OS
 cache.
 
+### Storage comparison
+
+[Recorded timings](buffered_results.tsv) use the Rust 1.100.1 bench profile on a
+Ryzen 7 8700G, Linux ext4 on NVMe, CPU 4 (`taskset -c 4`), and one Rayon and
+OpenBLAS thread. Each matrix occupies 8 MiB. The harness runs 8,192 by 128 first
+by default. Append `-- --reverse` to run 2,048 by 512 first in a fresh process.
+Both orders use the same warmup within each case.
+
+On this host, running a design second reduced the Zarr 0.22 median from 233 to
+54 ms for the tall design and from 471 to 106 ms for the wider design. Zarr 0.23
+showed the same pattern. Binary medians changed by less than 4% across orders.
+Repeating the default order with glibc's `MALLOC_MMAP_THRESHOLD_` fixed at 1 or
+16 MiB removed the second design's Zarr advantage. Process allocation history
+can affect this comparison. These runs do not measure cold disk throughput.
+
+For binary files, choose blocks spanning the contiguous axis when possible. In
+the separate block sweep, reading four full columns at a time from the tall
+row-major file required 262,144 seeks per scan. Reading 256 full rows at a time
+required 32. The sweep overlapped other builds on separate cores, so use it to
+identify large effects. All readers took 22 and 49 iterations on the tall and
+wider designs respectively. Maximum absolute stationarity residuals were below
+`9e-7`.
+
 ## Proximal gradient storage layouts
 
 ```sh

@@ -181,6 +181,12 @@ fn compare(n: usize, p: usize) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    compare(8192, 128)?;
-    compare(2048, 512)
+    let mut designs = [(8192, 128), (2048, 512)];
+    if std::env::args().any(|arg| arg == "--reverse") {
+        designs.reverse();
+    }
+    for (n, p) in designs {
+        compare(n, p)?;
+    }
+    Ok(())
 }
