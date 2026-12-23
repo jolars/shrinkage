@@ -7,8 +7,10 @@ mod matrix;
 #[path = "common/zarrs.rs"]
 mod zarrs_backend;
 
-use shrinkage::experimental::{BufferedDesign, fit_buffered};
-use shrinkage::lazymatrix::{ColumnStats, MatTransposeVecInto, MatVecInto, ZarrMatrix};
+use shrinkage::experimental::fit_buffered;
+use shrinkage::lazymatrix::{
+    BufferedMatrix, ColumnStats, MatTransposeVecInto, MatVecInto, ZarrMatrix,
+};
 use shrinkage::{
     Centering, DifferentiableDatafit, FitError, Gaussian, Normalization, PenalizedProblem,
     ProximalGradient, QuantileRange, Ridge, Scaling,
@@ -156,7 +158,7 @@ fn buffered_quantile_normalization_matches_an_explicit_design() {
     let (matrix, _) = fixture();
     let mut buffer = [f64::NAN; 6];
     {
-        let design = BufferedDesign::new(&matrix, [2, 2], &mut buffer);
+        let design = BufferedMatrix::with_buffer(&matrix, [2, 2], &mut buffer);
         assert_eq!(design.col_medians().unwrap(), [2.0, 2.0, 5.0]);
         assert_eq!(
             design
@@ -274,7 +276,7 @@ fn failures_during_statistics_and_later_products_stop_and_allow_retry() {
 fn buffered_products_overwrite_poisoned_outputs_and_match_the_adjoint() {
     let (matrix, _) = fixture();
     let mut buffer = [f64::NAN; 12];
-    let design = BufferedDesign::new(&matrix, [4, 3], &mut buffer);
+    let design = BufferedMatrix::with_buffer(&matrix, [4, 3], &mut buffer);
     let x = faer::col![1.0, 2.0, -1.0];
     let y = faer::col![2.0, -1.0, 0.0, 3.0, 1.0];
     let mut forward = faer::Col::full(5, f64::NAN);
@@ -294,7 +296,7 @@ fn buffered_products_overwrite_poisoned_outputs_and_match_the_adjoint() {
 fn failed_blocks_are_never_accumulated_into_products() {
     let (matrix, store) = fixture();
     let mut buffer = [999.0; 12];
-    let design = BufferedDesign::new(&matrix, [4, 3], &mut buffer);
+    let design = BufferedMatrix::with_buffer(&matrix, [4, 3], &mut buffer);
     for fail_after in [1, 5] {
         store.reset(fail_after);
         let mut forward = faer::Col::full(5, f64::NAN);
@@ -335,13 +337,13 @@ fn buffered_options_and_empty_training_are_validated_before_reads() {
     for (shape, capacity) in [([0, 2], 4), ([2, 2], 3), ([usize::MAX, 2], 4)] {
         assert!(
             catch_unwind(AssertUnwindSafe(|| {
-                BufferedDesign::new(&matrix, shape, &mut vec![0.0; capacity]);
+                BufferedMatrix::with_buffer(&matrix, shape, &mut vec![0.0; capacity]);
             }))
             .is_err()
         );
     }
     let mut buffer = [0.0; 4];
-    let design = BufferedDesign::new(&matrix, [2, 2], &mut buffer);
+    let design = BufferedMatrix::with_buffer(&matrix, [2, 2], &mut buffer);
     assert!(
         catch_unwind(AssertUnwindSafe(|| {
             design

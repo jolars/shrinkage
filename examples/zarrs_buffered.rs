@@ -1,7 +1,7 @@
 //! Fit a file-backed Zarr design with a reusable block buffer.
 
-use shrinkage::experimental::{BufferedDesign, fit_buffered};
-use shrinkage::lazymatrix::{MatVecInto, ZarrMatrix};
+use shrinkage::experimental::fit_buffered;
+use shrinkage::lazymatrix::{BufferedMatrix, MatVecInto, ZarrMatrix};
 use shrinkage::{Gaussian, Normalization, PenalizedProblem, ProximalGradient, Ridge, Termination};
 use std::sync::Arc;
 use zarrs::array::ArrayBuilder;
@@ -45,7 +45,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(fit.termination(), Termination::Converged);
     let coefficients = faer::Col::from_fn(fit.coefficients().len(), |j| fit.coefficients()[j]);
     let mut predictions = faer::Col::zeros(response.len());
-    BufferedDesign::new(&matrix, [32, 2], &mut buffer)
+    BufferedMatrix::with_buffer(&matrix, [32, 2], &mut buffer)
         .matvec_into(&coefficients, &mut predictions)?;
     let mse = predictions
         .iter()

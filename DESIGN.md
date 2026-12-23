@@ -380,17 +380,14 @@ weighted column reductions apply through the existing matrix calls. IRLS's
 `weighted_norm_squared` calls can use the new contiguous dense reduction path
 without a separate Shrinkage kernel.
 
-The `experimental-block-reader` feature prototypes caller-buffered rectangular
-access with the published LazyMatrix `ReadBlock` trait.
-`experimental::BufferedDesign` borrows one reusable buffer, implements raw
-forward and transpose products, and forwards column statistics without changing
-their combined scan hook. `experimental::fit_buffered` validates finite entries,
-shares normalization preparation, and reuses proximal iteration and fitted
-parameter transformation. The `zarrs_v0_22` and `zarrs_v0_23` features supply
-its storage backend. This path keeps decoding out of borrowed-column traits and
-discards failed blocks before accumulation. Observation and coefficient vectors
-remain in RAM. Strict byte budgets, caching, and reader stabilization remain
-future work.
+The `experimental-block-reader` feature enables `experimental::fit_buffered`.
+LazyMatrix's `BufferedMatrix` reads rectangles into one caller-owned buffer,
+computes products, and fits column statistics. Shrinkage validates finite
+entries and reuses the proximal solver and coefficient transformation.
+`BinaryMatrix` reads packed files without optional storage dependencies.
+`zarrs_v0_22` and `zarrs_v0_23` enable Zarr readers with native statistics. The
+solver discards failed blocks and keeps observation and coefficient vectors in
+RAM. The block size does not limit backend decoding workspace.
 
 For centering vector `c` and diagonal scale matrix `S`, optimize using
 

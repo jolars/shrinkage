@@ -198,3 +198,8 @@ required-features = ["parallel"]
 [[bench]]
 name = "dense_simd"
 harness = false
+
+[[bench]]
+name = "buffered"
+harness = false
+required-features = ["experimental-block-reader", "zarrs_all"]

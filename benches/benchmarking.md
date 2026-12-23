@@ -60,6 +60,38 @@ and checks the Lasso KKT conditions and the SLOPE proximal-gradient mapping. The
 policy applies to the input matrix. Raw workspace updates use LazyMatrix’s
 automatic dispatch independently of the input policy.
 
+## File-backed proximal fits
+
+The prototype uses LazyMatrix commit `87e35c4` on `buffered-matrix`. Check out
+that revision beside Shrinkage and use a command-local Cargo override until the
+buffered reader is released.
+
+```sh
+devenv shell -- cargo --config 'paths=["../lazymatrix"]' bench --locked \
+  --no-default-features --features experimental-block-reader,zarrs \
+  --bench buffered
+```
+
+Use `zarrs_v0_23` in place of `zarrs` for the newer backend. Append `-- --sweep`
+to try every block shape with every reader. Narrow slices across the storage
+order can make this sweep much slower.
+
+[The harness](buffered.rs) writes the same dense double-precision design to two
+binary files and an uncompressed filesystem Zarr array. Each reader gets a 256
+KiB output buffer. The default comparison reads complete rows or columns from
+each binary file and one 512 by 64 chunk per Zarr read. The buffer size excludes
+codec storage, reader scratch, and solver state.
+
+Each sample covers one fresh Gaussian ridge fit with an intercept, column
+standardization, penalty strength 0.1, and proximal-gradient tolerance `1e-6`.
+The timer includes validation, normalization, solver iterations, and coefficient
+back-transformation. File creation, opening, and block buffer allocation happen
+before timing. The harness independently checks the objective and stationarity
+before timing and checks convergence, iterations, and objective agreement on
+each fit. It rotates reader order over nine rounds and reports median elapsed
+milliseconds with the first and third quartiles. The files are warm in the OS
+cache.
+
 ## Proximal gradient storage layouts
 
 ```sh
