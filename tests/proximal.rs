@@ -95,7 +95,7 @@ fn proximal_lasso_agrees_with_coordinate_descent_on_correlated_columns() {
             L1::new(0.15),
         );
         let proximal = problem
-            .fit_with(&ProximalGradient::<Vec<f64>>::new().tolerance(1e-9))
+            .fit_with(&ProximalGradient::new().tolerance(1e-9))
             .unwrap();
         let coordinate = problem
             .fit_with(&CoordinateDescent::new().tolerance(1e-10))
@@ -119,7 +119,7 @@ fn lazy_normalization_preserves_the_complete_penalty_and_predictions() {
     let normalized = Matrix::from_rows(&[&[-1.5, -0.5], &[-0.5, -2.5], &[0.5, 3.5], &[1.5, -0.5]]);
     let y = [1.0, 2.0, -1.0, 4.0];
     let penalty = ElasticNet::new(0.15, 0.3);
-    let solver = ProximalGradient::<Vec<f64>>::new().tolerance(1e-9);
+    let solver = ProximalGradient::new().tolerance(1e-9);
     for intercept in [false, true] {
         let datafit = Gaussian::new(&y).fit_intercept(intercept);
         let lazy = PenalizedProblem::new(&x, datafit, penalty)
@@ -170,7 +170,7 @@ fn iteration_limit_reports_mapping_at_returned_parameters() {
     let fit = PenalizedProblem::new(&x, Gaussian::new(&y), penalty)
         .normalize(Normalization::None)
         .fit_with(
-            &ProximalGradient::<Vec<f64>>::new()
+            &ProximalGradient::new()
                 .initial_step(0.05)
                 .max_iterations(1)
                 .tolerance(1e-12),
@@ -224,14 +224,14 @@ fn empty_features_zero_columns_and_unpenalized_fits_work() {
             Gaussian::new(&[2.0, 3.0, 4.0]).fit_intercept(intercept),
             Ridge::new(1.0),
         )
-        .fit_with(&ProximalGradient::<Vec<f64>>::new())
+        .fit_with(&ProximalGradient::new())
         .unwrap();
         assert_eq!(fit.termination(), Termination::Converged);
         close(fit.intercept(), if intercept { 3.0 } else { 0.0 });
     }
     let x = Matrix::from_rows(&[&[0.0, 5.0, 0.0], &[1.0, 5.0, 0.0], &[2.0, 5.0, 0.0]]);
     let fit = PenalizedProblem::new(&x, Gaussian::new(&[1.0, 3.0, 5.0]), Ridge::new(0.0))
-        .fit_with(&ProximalGradient::<Vec<f64>>::new().tolerance(1e-9))
+        .fit_with(&ProximalGradient::new().tolerance(1e-9))
         .unwrap();
     close(fit.coefficients()[0], 2.0);
     close(fit.coefficients()[1], 0.0);
@@ -246,7 +246,7 @@ fn solver_validates_options_and_reports_line_search_failure() {
     let x = Matrix::from_rows(&[&[0.0], &[1.0], &[2.0]]);
     let problem = PenalizedProblem::new(&x, Gaussian::new(&[1.0, 3.0, 5.0]), Ridge::new(0.1));
     for solver in [
-        ProximalGradient::<Vec<f64>>::new().tolerance(0.0),
+        ProximalGradient::new().tolerance(0.0),
         ProximalGradient::new().tolerance(f64::NAN),
         ProximalGradient::new().initial_step(-1.0),
         ProximalGradient::new().initial_step(f64::INFINITY),
@@ -258,44 +258,40 @@ fn solver_validates_options_and_reports_line_search_failure() {
         ));
     }
     assert!(matches!(
-        problem.fit_with(
-            &ProximalGradient::<Vec<f64>>::new()
-                .initial_step(1e6)
-                .max_backtracks(0)
-        ),
+        problem.fit_with(&ProximalGradient::new().initial_step(1e6).max_backtracks(0)),
         Err(FitError::LineSearchFailure { .. })
     ));
     assert!(
         PenalizedProblem::new(&x, Gaussian::new(&[1.0]), Ridge::new(0.1))
-            .fit_with(&ProximalGradient::<Vec<f64>>::new())
+            .fit_with(&ProximalGradient::new())
             .is_err()
     );
     assert!(
         PenalizedProblem::new(&x, Gaussian::new(&[1.0, f64::NAN, 2.0]), Ridge::new(0.1))
-            .fit_with(&ProximalGradient::<Vec<f64>>::new())
+            .fit_with(&ProximalGradient::new())
             .is_err()
     );
     assert!(
         PenalizedProblem::new(&x, Gaussian::new(&[1.0, 2.0, 3.0]), Ridge::new(-1.0))
-            .fit_with(&ProximalGradient::<Vec<f64>>::new())
+            .fit_with(&ProximalGradient::new())
             .is_err()
     );
     assert!(
         PenalizedProblem::new(&x, Gaussian::new(&[1.0, 2.0, 3.0]), Ridge::new(0.1))
             .with_scales(vec![0.0])
-            .fit_with(&ProximalGradient::<Vec<f64>>::new())
+            .fit_with(&ProximalGradient::new())
             .is_err()
     );
     let empty = Matrix::empty(0, 1);
     assert!(
         PenalizedProblem::new(&empty, Gaussian::new(&[]), Ridge::new(0.0))
-            .fit_with(&ProximalGradient::<Vec<f64>>::new())
+            .fit_with(&ProximalGradient::new())
             .is_err()
     );
     let bad = Matrix::from_rows(&[&[f64::NAN]]);
     assert!(
         PenalizedProblem::new(&bad, Gaussian::new(&[1.0]), Ridge::new(0.0))
-            .fit_with(&ProximalGradient::<Vec<f64>>::new())
+            .fit_with(&ProximalGradient::new())
             .is_err()
     );
     assert!(
@@ -366,7 +362,7 @@ fn downstream_smooth_loss_and_nonseparable_complete_prox_compose() {
         CenteredQuadratic,
     )
     .normalize(Normalization::None)
-    .fit_with(&ProximalGradient::<Vec<f64>>::new().tolerance(1e-9))
+    .fit_with(&ProximalGradient::new().tolerance(1e-9))
     .unwrap();
     assert_eq!(fit.termination(), Termination::Converged);
     close(fit.coefficients()[0], 8.0 / 3.0);
@@ -429,6 +425,10 @@ impl shrinkage::lazymatrix::ColumnStats<f64> for FailingProducts {
     );
 }
 
+impl shrinkage::ProximalMatrix for FailingProducts {
+    type Vector = Vec<f64>;
+}
+
 impl shrinkage::lazymatrix::MatVecInto<Vec<f64>> for FailingProducts {
     fn matvec_into(&self, input: &Vec<f64>, output: &mut Vec<f64>) -> Result<(), std::io::Error> {
         let call = self.forward_calls.get() + 1;
@@ -479,7 +479,7 @@ fn product_errors_preserve_sources_and_stop_after_partial_writes() {
         };
         let error =
             PenalizedProblem::new(&matrix, Gaussian::new(&[1.0, 3.0, 5.0]), Ridge::new(0.1))
-                .fit_with(&ProximalGradient::<Vec<f64>>::new().initial_step(0.1))
+                .fit_with(&ProximalGradient::new().initial_step(0.1))
                 .unwrap_err();
         assert!(error.source().unwrap().to_string().contains("injected"));
         assert!(
@@ -518,7 +518,7 @@ fn runtime_backend_errors_retain_original_sources_and_discard_partial_outputs() 
             fail_statistics,
         };
         let error = RuntimeProblem::new(
-            Box::new(MatrixDesign::<_, Vec<f64>>::new(&matrix)),
+            Box::new(MatrixDesign::new(&matrix)),
             Box::new(Gaussian::new(&[1.0, 3.0, 5.0])),
             Box::new(Ridge::new(0.1)),
         )
@@ -584,7 +584,7 @@ fn multivariate_backend_failures_discard_partial_response_products() {
         let y = [1.0, 3.0, 5.0, -2.0, 0.0, 1.0];
         let datafit = MultivariateGaussian::new(&y, 3, 2);
         let layout = CoefficientLayout::new(1, 2).unwrap();
-        let solver = ProximalGradient::<Vec<f64>>::new().initial_step(0.1);
+        let solver = ProximalGradient::new().initial_step(0.1);
         let error = PenalizedProblem::new(
             &matrix,
             datafit,
@@ -603,7 +603,7 @@ fn multivariate_backend_failures_discard_partial_response_products() {
         assert_eq!(matrix.forward_calls.get(), expected_calls);
         matrix.forward_calls.set(0);
         let error = RuntimeMultivariateProblem::new(
-            Box::new(MatrixDesign::<_, Vec<f64>>::new(&matrix)),
+            Box::new(MatrixDesign::new(&matrix)),
             datafit,
             AxisPenalty::new(layout, PenaltyAxis::Features, Box::new(Ridge::new(0.1))),
         )
@@ -620,7 +620,7 @@ fn nonfinite_arithmetic_is_distinct_from_invalid_input() {
     assert!(matches!(
         PenalizedProblem::new(&matrix, Gaussian::new(&[f64::MAX]), Ridge::new(0.0))
             .normalize(Normalization::None)
-            .fit_with(&ProximalGradient::<Vec<f64>>::new()),
+            .fit_with(&ProximalGradient::new()),
         Err(FitError::NumericalFailure { .. })
     ));
     let matrix = Matrix::from_rows(&[&[f64::MAX]]);
@@ -631,7 +631,7 @@ fn nonfinite_arithmetic_is_distinct_from_invalid_input() {
             Ridge::new(0.0)
         )
         .normalize(Normalization::None)
-        .fit_with(&ProximalGradient::<Vec<f64>>::new()),
+        .fit_with(&ProximalGradient::new()),
         Err(FitError::NumericalFailure { .. })
     ));
 }
@@ -682,9 +682,7 @@ fn gaussian_predictor_gradient_matches_finite_differences() {
 fn orthogonal_ridge_and_elastic_net_have_analytic_solutions() {
     let x = Matrix::from_rows(&[&[-1.0, -1.0], &[-1.0, 1.0], &[1.0, -1.0], &[1.0, 1.0]]);
     let y = [2.0, -4.0, 6.0, 0.0];
-    let solver = ProximalGradient::<Vec<f64>>::new()
-        .tolerance(1e-9)
-        .initial_step(100.0);
+    let solver = ProximalGradient::new().tolerance(1e-9).initial_step(100.0);
     let ridge = PenalizedProblem::new(&x, Gaussian::new(&y), Ridge::new(0.5))
         .normalize(Normalization::None)
         .fit_with(&solver)
@@ -791,4 +789,27 @@ fn iteration_limit_path_points_continue_from_the_previous_parameters() {
     close(path[0].coefficients()[0], cold.coefficients()[0]);
     assert!(path[1].coefficients()[0] > path[0].coefficients()[0]);
     assert!(path[1].objective() < path[0].objective());
+}
+
+#[cfg(feature = "faer_v0_24")]
+#[test]
+fn one_solver_configuration_fits_different_matrix_vector_types() {
+    use shrinkage::{ClusteredLasso, HybridCoordinateDescent};
+    let native = faer::mat![[1., 0.], [0., 1.], [-1., -1.]];
+    let custom = Matrix::from_rows(&[&[1., 0.], &[0., 1.], &[-1., -1.]]);
+    let y = [1., -1., 0.];
+    let loss = Gaussian::new(&y);
+    let penalty = ClusteredLasso::new(0.1, 0.02);
+    let a = PenalizedProblem::new(&native, loss, penalty.clone());
+    let b = PenalizedProblem::new(&custom, loss, penalty);
+    let pg = ProximalGradient::new().tolerance(1e-9);
+    let hybrid = HybridCoordinateDescent::new().tolerance(1e-9);
+    close(
+        a.fit_with(&pg).unwrap().objective(),
+        b.fit_with(&pg).unwrap().objective(),
+    );
+    close(
+        a.fit_with(&hybrid).unwrap().objective(),
+        b.fit_with(&hybrid).unwrap().objective(),
+    );
 }

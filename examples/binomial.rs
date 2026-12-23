@@ -50,7 +50,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         assert_eq!(fit.termination(), Termination::Converged);
         println!("lambda={lambda:.5}: {:?}", fit.coefficients());
     }
-    let hybrid = HybridCoordinateDescent::<faer::Col<f64>>::new().tolerance(1e-9);
+    let hybrid = HybridCoordinateDescent::new().tolerance(1e-9);
     let configured = problem.with_solver(&hybrid);
     for fit in [
         configured.fit(&ClusteredLasso::new(0.02, 0.03))?,

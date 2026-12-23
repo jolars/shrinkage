@@ -594,10 +594,10 @@ fn full_pg_splits_magnitude_clusters_and_reactivates_the_zero_block() {
     )
     .normalize(Normalization::None);
     for check_every in [1, 4] {
-        let mut design = NativeDesign::<_, Vec<f64>>::new(problem.prepare(false).unwrap());
+        let mut design = NativeDesign::new(problem.prepare(false).unwrap());
         let mut work = Workspace::<Slope>::new(3, 3);
         work.coefficients.copy_from_slice(&[1.0, -1.0, 0.0]);
-        let options = HybridCoordinateDescent::<Vec<f64>>::new()
+        let options = HybridCoordinateDescent::new()
             .max_iterations(7)
             .check_every(check_every)
             .step_policy(HybridStep::FixedBound);
@@ -629,10 +629,10 @@ fn unchanged_sweeps_wait_for_pg_to_reactivate_a_zero_coordinate() {
     .normalize(Normalization::None);
     for check_every in [1, 4] {
         for budget in [6, 7] {
-            let mut design = NativeDesign::<_, Vec<f64>>::new(problem.prepare(false).unwrap());
+            let mut design = NativeDesign::new(problem.prepare(false).unwrap());
             let mut work = Workspace::<Slope>::new(2, 2);
             work.coefficients.copy_from_slice(&[1.0, 0.0]);
-            let options = HybridCoordinateDescent::<Vec<f64>>::new()
+            let options = HybridCoordinateDescent::new()
                 .max_iterations(budget)
                 .check_every(check_every)
                 .step_policy(HybridStep::FixedBound);

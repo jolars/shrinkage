@@ -61,7 +61,7 @@ fn copies<V: ProximalVector>(c: &mut Criterion, backend: &str, n: usize, p: usiz
 
 fn products<M>(c: &mut Criterion, storage: &str, matrix: &M, n: usize, p: usize)
 where
-    M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<Col<f64>> + MatTransposeVecInto<Col<f64>>,
+    M: RawColumns<f64> + ColumnStats<f64> + shrinkage::ProximalMatrix<Vector = Col<f64>>,
     M::Error: std::error::Error + 'static,
 {
     let parameters: Vec<_> = (0..p).map(|j| j as f64 / p as f64).collect();
@@ -73,7 +73,7 @@ where
     let mut predictor = vec![f64::NAN; n];
     let mut gradient = vec![f64::NAN; p];
     let normalized = LazyMatrix::new(matrix, MatrixNormalization::standardize()).unwrap();
-    let design = MatrixDesign::<_, Col<f64>>::new(matrix);
+    let design = MatrixDesign::new(matrix);
     let mut prepared = design
         .prepare(Normalization::Standardize, None, None, false)
         .unwrap();
@@ -155,11 +155,7 @@ where
 #[cfg(feature = "parallel")]
 fn selected_transpose<M>(c: &mut Criterion, storage: &str, matrix: &M, n: usize, p: usize)
 where
-    M: RawColumns<f64>
-        + ColumnStats<f64>
-        + MatVecInto<Col<f64>>
-        + MatTransposeVecInto<Col<f64>>
-        + Sync,
+    M: RawColumns<f64> + ColumnStats<f64> + shrinkage::ProximalMatrix<Vector = Col<f64>> + Sync,
     M::Error: std::error::Error + Send + 'static,
 {
     use std::{num::NonZeroUsize, time::Instant};
@@ -182,7 +178,7 @@ where
                 b.iter_custom(|iterations| {
                     execution.install(|| {
                         let design = execution.matrix(matrix);
-                        let native = MatrixDesign::<_, Col<f64>>::new(&design);
+                        let native = MatrixDesign::new(&design);
                         let mut prepared = native
                             .prepare(Normalization::Standardize, None, None, false)
                             .unwrap();

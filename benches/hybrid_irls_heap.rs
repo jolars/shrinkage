@@ -1,6 +1,5 @@
 //! Weighted aggregate storage across repeated logistic quadratic models.
 
-use faer::Col;
 use shrinkage::{
     Binomial, ChainFusedLasso, ClusteredLasso, HybridCoordinateDescent, Normalization,
     PenalizedProblem, Slope, Termination,
@@ -24,7 +23,7 @@ fn main() {
                 let profiler = dhat::Profiler::builder().testing().build();
                 let fit = problem
                     .fit_with(
-                        &HybridCoordinateDescent::<Col<f64>>::new()
+                        &HybridCoordinateDescent::new()
                             .tolerance(1e-7)
                             .max_iterations(100_000),
                     )

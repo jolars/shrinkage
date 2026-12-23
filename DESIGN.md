@@ -144,23 +144,26 @@ capability. Ridge means `lambda * ||beta||² / 2`; elastic net accepts separate
 strengths for `l1 * ||beta||₁ + l2 * ||beta||² / 2`. There is no inferred prox
 for a sum.
 
-`ProximalGradient<V>` uses LazyMatrix's fallible native-vector products and
+`ProximalGradient` uses LazyMatrix's fallible native-vector products and
 backtracking against the smooth quadratic upper bound. `ProximalDesign` exposes
 complete slice-based forward and transposed products to the shared iteration.
 Concrete adapters own normalized LazyMatrix views and native buffers, while
 iteration owns slice buffers for scalar updates. `ProximalVector` supplies owned
 CPU work buffers through a blanket implementation over LazyMatrix's
 `VectorOwned<Owned = Self>`, `VectorView`, `VectorViewMut`, and normalization
-operations. Shrinkage retains its public solver vector bound without separate
-backend implementations. Indexed access does not require contiguous storage.
-Slice buffers bridge predictor derivatives and complete proximal maps to those
-native buffers, with storage reused within a fit and along a penalty path. This
-CPU capability does not prescribe future device storage. Shared problem
-preparation retains normalization metadata without copying its vectors. All
-normalization algebra remains in LazyMatrix. Dense products center entries
-before accumulation to preserve small variation around large column offsets. The
-generic forward product clones coefficients only when scaling is active and the
-backend does not specialize normalization.
+operations. `ProximalMatrix::Vector` selects the product buffer for both
+`ProximalGradient` and `HybridCoordinateDescent`. The same solver configuration
+can fit matrices with different vector types. Faer matrices use
+`faer::Col<f64>`. Indexed rows and buffered designs use `Vec<f64>`. Execution
+wrappers retain the underlying matrix's vector type. Indexed access does not
+require contiguous storage. Slice buffers bridge predictor derivatives and
+complete proximal maps to those native buffers, with storage reused within a fit
+and along a penalty path. This CPU capability does not prescribe future device
+storage. Shared problem preparation retains normalization metadata without
+copying its vectors. All normalization algebra remains in LazyMatrix. Dense
+products center entries before accumulation to preserve small variation around
+large column offsets. The generic forward product clones coefficients only when
+scaling is active and the backend does not specialize normalization.
 
 `ProximalFit` owns original-scale parameters, preprocessing, objective, final
 step, and stopping diagnostics. The absolute proximal-gradient criterion uses
@@ -312,16 +315,16 @@ monomorphized. Keep both paths backed by the same mathematical components.
 
 For the initial CPU proximal solver, `RuntimeProblem` composes independently
 boxed `RuntimeDesign`, `SmoothDatafit`, and `ProximalPenalty` objects.
-`MatrixDesign<M, V>` adapts a borrowed backend independently of the other
+`MatrixDesign<M>` adapts a borrowed backend independently of the other
 components. Its object-safe preparation resolves normalization using the
 datafit's intercept policy, validates concrete columns, and constructs a
 `ProximalDesign` oracle with native product buffers. Consuming this oracle moves
 the fitted normalization vectors into `ProximalFit` without cloning them.
 
 The same iteration routine accepts concrete and erased design, datafit, and
-penalty oracles. Runtime iteration uses `ProximalGradient<Vec<f64>>` options and
-concrete slice storage, regardless of backend vector types. Virtual calls occur
-at whole-operation boundaries, outside scalar loops. Backend errors erase to
+penalty oracles. Runtime iteration uses `ProximalGradient` options and concrete
+slice storage, regardless of backend vector types. Virtual calls occur at
+whole-operation boundaries, outside scalar loops. Backend errors erase to
 `BackendError`, which retains the original error and its source chain. Erasing a
 fully instantiated `Problem<Matrix, Datafit, Penalty>` afterward does not avoid
 constructing the Cartesian product. Specialized coordinate solvers may erase a
@@ -670,7 +673,7 @@ in that sweep. Add aggregate columns and recompute curvature, including cross
 terms. Minimize an enabled free intercept exactly after each sweep. Every exact
 scalar minimization is nonincreasing in the original complete objective.
 
-**PG transitions, bounds, and convergence.** `HybridCoordinateDescent<V>` starts
+**PG transitions, bounds, and convergence.** `HybridCoordinateDescent` starts
 with a full PG transition, then performs five complete sweeps between PG
 transitions by default. Every transition directly refreshes the residual before
 its full gradient and after its candidate. Rebuild membership and all aggregate
@@ -821,7 +824,7 @@ aggregate columns and recompute curvature, including cross terms. Update
 residuals for each move, and minimize an enabled intercept after the sweep.
 
 **HybridCoordinateDescent integration.** Typed Gaussian problems use
-`HybridCoordinateDescent<V>` with the same schedule, line search, stopping
+`HybridCoordinateDescent` with the same schedule, line search, stopping
 tolerance, and budget semantics as clustered lasso. Private partition adapters
 share the driver and preserve penalty-specific membership. Rebuild all segments
 and aggregates after accepted full PG steps so segments can split. Convergence
@@ -968,7 +971,7 @@ tied magnitudes, and `task bench:proximal:heap` checks value and prox
 allocations.
 
 **Gaussian hybrid and state.** Typed Gaussian problems also support
-`HybridCoordinateDescent<V>`. Its driver, controls, line search, full-space
+`HybridCoordinateDescent`. Its driver, controls, line search, full-space
 stopping checks, and diagnostic accounting are shared with the fusion penalties.
 SLOPE has a private partition implementation following [Coordinate Descent for
 SLOPE](https://proceedings.mlr.press/v206/larsson23a.html). The complete
@@ -1095,7 +1098,7 @@ paths, and prediction.
 
 ### Logistic hybrid IRLS
 
-Typed `Binomial` problems support the same `HybridCoordinateDescent<V>` and
+Typed `Binomial` problems support the same `HybridCoordinateDescent` and
 `HybridFit` as Gaussian problems for the supported hybrid penalties. The
 original objective is the averaged binomial negative log likelihood plus the
 complete penalty on optimization-scale coefficients. The intercept remains

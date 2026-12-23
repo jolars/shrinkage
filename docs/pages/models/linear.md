@@ -15,14 +15,14 @@ one finite real value per observation.
 ## Fit an elastic net
 
 ```rust
-use faer::{Col, Mat};
+use faer::Mat;
 use shrinkage::{ElasticNet, Gaussian, Problem, ProximalGradient, Termination};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let x = Mat::from_fn(6, 2, |i, j| if j == 0 { i as f64 } else { (i % 2) as f64 });
     let y = [1.0, 3.0, 4.0, 7.0, 8.0, 11.0];
     let fit = Problem::new(&x, Gaussian::new(&y))
-        .with_solver(&ProximalGradient::<Col<f64>>::new())
+        .with_solver(&ProximalGradient::new())
         .fit(&ElasticNet::new(0.1, 0.2))?;
     assert_eq!(fit.termination(), Termination::Converged);
     println!("Original-scale coefficients: {:?}", fit.coefficients());

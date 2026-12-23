@@ -5,7 +5,7 @@ mod python;
 
 use python::{assert_close, hybrid_snapshot, policy, proximal_snapshot, step};
 
-use faer::{Col, Mat, MatRef};
+use faer::{Mat, MatRef};
 use serde_json::{Value, json};
 use shrinkage::{
     Binomial, ChainFusedLasso, ClusteredLasso, Gaussian, GraphFusedLasso, GroupLinf,
@@ -224,7 +224,7 @@ impl Case {
             "l2" => Normalization::L2,
             _ => unreachable!(),
         };
-        let hybrid = HybridCoordinateDescent::<Col<f64>>::new()
+        let hybrid = HybridCoordinateDescent::new()
             .tolerance(self.tolerance)
             .max_iterations(self.iterations)
             .max_outer_iterations(self.outer_iterations)
@@ -234,7 +234,7 @@ impl Case {
             .screening(self.screening)
             .working_set_policy(self.policy)
             .step_policy(self.step);
-        let pg = ProximalGradient::<Col<f64>>::new()
+        let pg = ProximalGradient::new()
             .tolerance(self.tolerance)
             .max_iterations(self.iterations)
             .initial_step(self.initial_step)

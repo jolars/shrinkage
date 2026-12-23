@@ -82,7 +82,7 @@ fn orthogonal_fit_retains_opposite_signs_in_one_magnitude_cluster() {
         Slope::new(vec![3.0, 1.0]),
     )
     .normalize(Normalization::None)
-    .fit_with(&HybridCoordinateDescent::<Vec<f64>>::new().tolerance(1e-10))
+    .fit_with(&HybridCoordinateDescent::new().tolerance(1e-10))
     .unwrap();
     assert_eq!(fit.termination(), Termination::Converged);
     assert_eq!(fit.coefficients(), [-0.5, 0.5]);
@@ -114,7 +114,7 @@ fn hybrid_and_pg_match_independent_qp_fixtures_and_certificates() {
         .normalize(Normalization::None);
         let pg = problem
             .fit_with(
-                &ProximalGradient::<Vec<f64>>::new()
+                &ProximalGradient::new()
                     .tolerance(1e-9)
                     .max_iterations(100_000),
             )
@@ -124,7 +124,7 @@ fn hybrid_and_pg_match_independent_qp_fixtures_and_certificates() {
         for policy in [HybridStep::default(), HybridStep::FixedBound] {
             let fit = problem
                 .fit_with(
-                    &HybridCoordinateDescent::<Vec<f64>>::new()
+                    &HybridCoordinateDescent::new()
                         .tolerance(1e-9)
                         .max_iterations(100_000)
                         .step_policy(policy),
@@ -252,7 +252,7 @@ fn explicit_and_lazy_normalization_preserve_predictions_and_magnitude_clusters()
                         .with_scales(vec![2.0, 3.0, 0.5]);
                 }
                 let fit = problem
-                    .fit_with(&HybridCoordinateDescent::<Vec<f64>>::new().tolerance(1e-10))
+                    .fit_with(&HybridCoordinateDescent::new().tolerance(1e-10))
                     .unwrap();
                 assert_eq!(fit.termination(), Termination::Converged);
                 let centers = fit
@@ -281,10 +281,10 @@ fn explicit_and_lazy_normalization_preserve_predictions_and_magnitude_clusters()
                 )
                 .normalize(Normalization::None);
                 let reference = reference_problem
-                    .fit_with(&HybridCoordinateDescent::<Vec<f64>>::new().tolerance(1e-10))
+                    .fit_with(&HybridCoordinateDescent::new().tolerance(1e-10))
                     .unwrap();
                 let pg = reference_problem
-                    .fit_with(&ProximalGradient::<Vec<f64>>::new().tolerance(1e-10))
+                    .fit_with(&ProximalGradient::new().tolerance(1e-10))
                     .unwrap();
                 assert_eq!(reference.termination(), Termination::Converged);
                 assert_eq!(pg.termination(), Termination::Converged);
@@ -332,7 +332,7 @@ fn normalization_can_change_original_scale_magnitude_equalities() {
     )
     .normalize(Normalization::None)
     .with_scales(vec![1.0, 2.0])
-    .fit_with(&HybridCoordinateDescent::<Vec<f64>>::new().tolerance(1e-10))
+    .fit_with(&HybridCoordinateDescent::new().tolerance(1e-10))
     .unwrap();
     assert_eq!(fit.cluster_labels(), [0, 0]);
     assert_eq!(fit.cluster_values(), [0.5]);
@@ -349,7 +349,7 @@ fn empty_features_zero_design_and_single_feature_limits() {
             Gaussian::new(&[1.0, 2.0, 3.0]).fit_intercept(free_intercept),
             Slope::new(vec![]),
         )
-        .fit_with(&HybridCoordinateDescent::<Vec<f64>>::new())
+        .fit_with(&HybridCoordinateDescent::new())
         .unwrap();
         assert_eq!(fit.termination(), Termination::Converged);
         assert!(fit.cluster_values().is_empty());
@@ -361,7 +361,7 @@ fn empty_features_zero_design_and_single_feature_limits() {
             Gaussian::new(&[1.0, 2.0, 3.0]).fit_intercept(free_intercept),
             Slope::new(vec![0.1, 0.0]),
         )
-        .fit_with(&HybridCoordinateDescent::<Vec<f64>>::new())
+        .fit_with(&HybridCoordinateDescent::new())
         .unwrap();
         assert_eq!(fit.termination(), Termination::Converged);
         assert_eq!(fit.cluster_values(), [0.0]);
@@ -376,7 +376,7 @@ fn empty_features_zero_design_and_single_feature_limits() {
             Slope::new(vec![weight]),
         )
         .normalize(Normalization::None)
-        .fit_with(&HybridCoordinateDescent::<Vec<f64>>::new())
+        .fit_with(&HybridCoordinateDescent::new())
         .unwrap();
         close(fit.coefficients()[0], -(2.0_f64 - weight).max(0.0), 1e-12);
     }
@@ -395,7 +395,7 @@ fn restricted_checks_trigger_full_verification_and_reactivate_predictors() {
     let fit = PenalizedProblem::new(&x, Gaussian::new(&y).fit_intercept(false), penalty.clone())
         .normalize(Normalization::None)
         .fit_with(
-            &HybridCoordinateDescent::<Vec<f64>>::new()
+            &HybridCoordinateDescent::new()
                 .screening(false)
                 .working_set_policy(WorkingSetPolicy::Adaptive {
                     initial_size: 1,
@@ -439,7 +439,7 @@ fn full_checks_wait_for_restricted_progress_or_the_iteration_limit() {
     let penalty = Slope::new(vec![0.1, 0.05]);
     let problem = PenalizedProblem::new(&x, Gaussian::new(&y), penalty.clone())
         .normalize(Normalization::None);
-    let solver = HybridCoordinateDescent::<Vec<f64>>::new()
+    let solver = HybridCoordinateDescent::new()
         .screening(false)
         .working_set_policy(WorkingSetPolicy::Adaptive {
             initial_size: 1,
@@ -456,9 +456,7 @@ fn full_checks_wait_for_restricted_progress_or_the_iteration_limit() {
         shrinkage::StoppingCriterion::proximal_gradient_mapping(1e-10),
         shrinkage::StoppingCriterion::duality_gap(1e-10),
     ] {
-        let fit = problem
-            .fit_with(&solver.clone().terminate_on(stopping))
-            .unwrap();
+        let fit = problem.fit_with(&solver.terminate_on(stopping)).unwrap();
         let work = fit.working_set_diagnostics();
         assert_eq!(fit.termination(), Termination::IterationLimit);
         assert_eq!(work.peak_active_dimension, 1);
@@ -496,7 +494,7 @@ fn safe_screening_runs_less_often_and_certifies_the_returned_fit() {
     )
     .normalize(Normalization::None)
     .fit_with(
-        &HybridCoordinateDescent::<Vec<f64>>::new()
+        &HybridCoordinateDescent::new()
             .working_sets(false)
             .step_policy(HybridStep::FixedBound)
             .check_every(1)
@@ -528,12 +526,12 @@ fn budgets_and_diagnostics_preserve_the_committed_schedule() {
     .normalize(Normalization::None);
     for sweeps in [1, 5] {
         for budget in 1..=9 {
-            let options = HybridCoordinateDescent::<Vec<f64>>::new()
+            let options = HybridCoordinateDescent::new()
                 .tolerance(1e-30)
                 .cluster_sweeps(sweeps)
                 .max_iterations(budget)
                 .step_policy(HybridStep::FixedBound);
-            let fit = problem.fit_with(&options.clone().check_every(1)).unwrap();
+            let fit = problem.fit_with(&options.check_every(1)).unwrap();
             let sparse_checks = problem.fit_with(&options.check_every(4)).unwrap();
             assert_eq!(fit.termination(), Termination::IterationLimit);
             assert_eq!(fit.pg_steps(), (budget - 1) / (sweeps + 1) + 1);
@@ -564,7 +562,7 @@ fn invalid_inputs_fail_before_preparation_and_runtime_selection_stays_unsupporte
     ] {
         assert!(matches!(
             PenalizedProblem::new(&x, Gaussian::new(&[1.0, 2.0]), Slope::new(weights))
-                .fit_with(&HybridCoordinateDescent::<Vec<f64>>::new()),
+                .fit_with(&HybridCoordinateDescent::new()),
             Err(FitError::InvalidInput { .. })
         ));
         assert_eq!(x.visits.get(), 0);
@@ -585,18 +583,17 @@ fn invalid_inputs_fail_before_preparation_and_runtime_selection_stays_unsupporte
     }
     assert!(matches!(
         problem.fit_with(
-            &HybridCoordinateDescent::<Vec<f64>>::new()
-                .terminate_on(StoppingCriterion::kkt_violation(1e-6))
+            &HybridCoordinateDescent::new().terminate_on(StoppingCriterion::kkt_violation(1e-6))
         ),
         Err(FitError::UnsupportedCombination { .. })
     ));
     let runtime = RuntimeProblem::new(
-        Box::new(MatrixDesign::<_, Vec<f64>>::new(&x)),
+        Box::new(MatrixDesign::new(&x)),
         Box::new(Gaussian::new(&[1.0, 2.0])),
         Box::new(Slope::new(vec![0.2, 0.1])),
     );
     assert!(matches!(
-        runtime.fit_with(&HybridCoordinateDescent::<Vec<f64>>::new()),
+        runtime.fit_with(&HybridCoordinateDescent::new()),
         Err(FitError::UnsupportedCombination { .. })
     ));
     assert_eq!(x.visits.get(), 0);
@@ -612,7 +609,7 @@ fn sign_accessor_preserves_existing_signed_cluster_values() {
         ClusteredLasso::new(0.1, 0.1),
     )
     .normalize(Normalization::None)
-    .fit_with(&HybridCoordinateDescent::<Vec<f64>>::new())
+    .fit_with(&HybridCoordinateDescent::new())
     .unwrap();
     let chain = PenalizedProblem::new(
         &x,
@@ -620,7 +617,7 @@ fn sign_accessor_preserves_existing_signed_cluster_values() {
         ChainFusedLasso::new(0.1, 0.1),
     )
     .normalize(Normalization::None)
-    .fit_with(&HybridCoordinateDescent::<Vec<f64>>::new())
+    .fit_with(&HybridCoordinateDescent::new())
     .unwrap();
     for fit in [clustered, chain] {
         assert_eq!(fit.coefficient_signs(), [-1.0, 1.0]);

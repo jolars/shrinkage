@@ -360,10 +360,10 @@ fn pg_splits_blocks_and_diagnostics_do_not_advance_the_sweep_schedule() {
     .normalize(Normalization::None);
     for check_every in [1, 3] {
         for budget in [6, 7] {
-            let mut design = NativeDesign::<_, Vec<f64>>::new(problem.prepare(false).unwrap());
+            let mut design = NativeDesign::new(problem.prepare(false).unwrap());
             let mut work = Workspace::<ChainFusedLasso>::new(2, 2);
             work.coefficients.copy_from_slice(&[2.0 / 3.0, -2.0 / 3.0]);
-            let options = HybridCoordinateDescent::<Vec<f64>>::new()
+            let options = HybridCoordinateDescent::new()
                 .max_iterations(budget)
                 .check_every(check_every)
                 .step_policy(HybridStep::Backtracking {

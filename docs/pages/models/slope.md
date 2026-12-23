@@ -13,7 +13,7 @@ Enable your matrix integration, such as `faer_v0_24`, and supply one finite,
 nonnegative, nonincreasing weight per feature, including the penalty strength:
 
 ```rust
-use faer::{Col, Mat};
+use faer::Mat;
 use shrinkage::{Gaussian, HybridCoordinateDescent, Problem, Slope, Termination};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -23,7 +23,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .collect();
     let penalty = Slope::new(vec![0.5, 0.4, 0.3, 0.2, 0.1]);
     let fit = Problem::new(&x, Gaussian::new(&y))
-        .with_solver(&HybridCoordinateDescent::<Col<f64>>::new())
+        .with_solver(&HybridCoordinateDescent::new())
         .fit(&penalty)?;
     assert_eq!(fit.termination(), Termination::Converged);
     println!("Coefficients: {:?}", fit.coefficients());

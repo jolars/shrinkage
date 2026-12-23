@@ -82,7 +82,7 @@ fn typed_and_runtime_fits_match_independent_decimal_fixtures() {
             "case,data,normalization,fit_intercept,l1,l2,intercept,coefficient_0,coefficient_1,coefficient_2,objective,max_training_logit,prediction_0,prediction_1,prediction_2,prediction_3"
         )
     );
-    let solver = ProximalGradient::<Vec<f64>>::new()
+    let solver = ProximalGradient::new()
         .initial_step(100.0)
         .tolerance(1e-10)
         // Extreme rows force a conservative fixed step during backtracking.
@@ -124,7 +124,7 @@ fn typed_and_runtime_fits_match_independent_decimal_fixtures() {
             .fit_with(&solver)
             .unwrap();
         let runtime = RuntimeProblem::new(
-            Box::new(MatrixDesign::<_, Vec<f64>>::new(&x)),
+            Box::new(MatrixDesign::new(&x)),
             Box::new(datafit),
             Box::new(penalty),
         )

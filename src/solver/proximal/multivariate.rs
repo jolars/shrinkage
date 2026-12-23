@@ -1,6 +1,6 @@
 //! Joint matrix coefficients through the shared proximal iteration.
 
-use lazymatrix::{ColumnStats, MatTransposeVecInto, MatVecInto, RawColumns};
+use lazymatrix::{ColumnStats, RawColumns};
 
 use super::{NativeDesign, Workspace, iterate, iterate_with_workspace};
 use crate::datafit::StackedGaussian;
@@ -9,7 +9,7 @@ use crate::path::{PathPlan, PathPoint};
 use crate::{
     AxisPenalty, BackendError, CoefficientLayout, FitError, MultivariateFit, MultivariateGaussian,
     Penalty, Preprocessing, Problem, ProximalDesign, ProximalGradient, ProximalPenalty,
-    ProximalVector, RuntimeDesign, Solver,
+    RuntimeDesign, Solver,
 };
 use crate::{
     NullModelDatafit, PathFit, PathOptions, PathPenalty, PathSolver, PenaltyMaximum,
@@ -172,11 +172,11 @@ fn validate_layout<E, P>(
     Ok(layout)
 }
 
-fn solve_joint<O, P, V>(
+fn solve_joint<O, P>(
     design: &mut O,
     datafit: &MultivariateGaussian<'_>,
     penalty: &AxisPenalty<P>,
-    options: &ProximalGradient<V>,
+    options: &ProximalGradient,
     threshold: f64,
 ) -> Result<super::Solution, FitError<O::Error>>
 where
@@ -202,11 +202,10 @@ where
     )
 }
 
-impl<M, P, V> Solver<Problem<&M, MultivariateGaussian<'_>>, AxisPenalty<P>> for ProximalGradient<V>
+impl<M, P> Solver<Problem<&M, MultivariateGaussian<'_>>, AxisPenalty<P>> for ProximalGradient
 where
-    M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<V> + MatTransposeVecInto<V> + ?Sized,
+    M: RawColumns<f64> + ColumnStats<f64> + crate::ProximalMatrix + ?Sized,
     P: ProximalPenalty,
-    V: ProximalVector,
 {
     type Fit = MultivariateFit;
     type Error = FitError<M::Error>;
@@ -221,7 +220,7 @@ where
         datafit.validate(problem.design().nrows())?;
         let layout = validate_layout(problem.design().ncols(), datafit, penalty)?;
         let prepared = problem.prepare(datafit.fits_intercept())?;
-        let mut design = NativeDesign::<_, V>::new(prepared);
+        let mut design = NativeDesign::new(prepared);
         let solution = solve_joint(&mut design, datafit, penalty, self, threshold)?;
         MultivariateFit::from_solution(
             solution,
@@ -234,7 +233,7 @@ where
 
 impl<P: ProximalPenalty>
     Solver<Problem<Box<dyn RuntimeDesign + '_>, MultivariateGaussian<'_>>, AxisPenalty<P>>
-    for ProximalGradient<Vec<f64>>
+    for ProximalGradient
 {
     type Fit = MultivariateFit;
     type Error = FitError<BackendError>;
@@ -264,11 +263,11 @@ impl<P: ProximalPenalty>
     }
 }
 
-fn joint_path<O, P, V>(
+fn joint_path<O, P>(
     design: &mut O,
     datafit: &MultivariateGaussian<'_>,
     plan: PathPlan<AxisPenalty<P>>,
-    options: &ProximalGradient<V>,
+    options: &ProximalGradient,
     threshold: f64,
     initial_intercepts: &[f64],
 ) -> Result<PathFit<super::Solution, AxisPenalty<P>>, FitError<O::Error>>
@@ -358,11 +357,11 @@ fn joint_null<O: ProximalDesign + ?Sized>(
 
 type JointPath<P> = PathFit<super::Solution, AxisPenalty<P>>;
 
-fn joint_automatic<O, P, V>(
+fn joint_automatic<O, P>(
     design: &mut O,
     datafit: &MultivariateGaussian<'_>,
     penalty: &AxisPenalty<P>,
-    solver: &ProximalGradient<V>,
+    solver: &ProximalGradient,
     options: &PathOptions,
     threshold: f64,
 ) -> Result<JointPath<P::AtStrength>, FitError<O::Error>>
@@ -399,12 +398,10 @@ fn joint_fits<P, E>(
     })
 }
 
-impl<M, Q, V> PathSolver<Problem<&M, MultivariateGaussian<'_>>, AxisPenalty<Q>>
-    for ProximalGradient<V>
+impl<M, Q> PathSolver<Problem<&M, MultivariateGaussian<'_>>, AxisPenalty<Q>> for ProximalGradient
 where
-    M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<V> + MatTransposeVecInto<V> + ?Sized,
+    M: RawColumns<f64> + ColumnStats<f64> + crate::ProximalMatrix + ?Sized,
     Q: ProximalPenalty,
-    V: ProximalVector,
 {
     type Fit = MultivariateFit;
     type Error = FitError<M::Error>;
@@ -422,7 +419,7 @@ where
             return Ok(PathFit::explicit(Vec::new(), penalties));
         }
         let prepared = problem.prepare(datafit.fits_intercept())?;
-        let mut design = NativeDesign::<_, V>::new(prepared);
+        let mut design = NativeDesign::new(prepared);
         let path = joint_path(
             &mut design,
             datafit,
@@ -440,13 +437,12 @@ where
     }
 }
 
-impl<M, P, V> RegularizationPathSolver<Problem<&M, MultivariateGaussian<'_>>, AxisPenalty<P>>
-    for ProximalGradient<V>
+impl<M, P> RegularizationPathSolver<Problem<&M, MultivariateGaussian<'_>>, AxisPenalty<P>>
+    for ProximalGradient
 where
-    M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<V> + MatTransposeVecInto<V> + ?Sized,
+    M: RawColumns<f64> + ColumnStats<f64> + crate::ProximalMatrix + ?Sized,
     P: PathPenalty,
     P::AtStrength: ProximalPenalty,
-    V: ProximalVector,
 {
     type Fit = MultivariateFit;
     type Penalty = AxisPenalty<P::AtStrength>;
@@ -461,7 +457,7 @@ where
         datafit.validate(problem.design().nrows())?;
         validate_layout(problem.design().ncols(), datafit, penalty)?;
         let prepared = problem.prepare(datafit.fits_intercept())?;
-        let mut design = NativeDesign::<_, V>::new(prepared);
+        let mut design = NativeDesign::new(prepared);
         let JointNull { gradient, .. } = joint_null(&mut design, datafit)?;
         penalty
             .maximum_penalty(&gradient)
@@ -479,7 +475,7 @@ where
         datafit.validate(problem.design().nrows())?;
         let layout = validate_layout(problem.design().ncols(), datafit, penalty)?;
         let prepared = problem.prepare(datafit.fits_intercept())?;
-        let mut design = NativeDesign::<_, V>::new(prepared);
+        let mut design = NativeDesign::new(prepared);
         let path = joint_automatic(&mut design, datafit, penalty, self, options, threshold)?;
         joint_fits(
             path,
@@ -492,7 +488,7 @@ where
 
 impl<Q: ProximalPenalty>
     PathSolver<Problem<Box<dyn RuntimeDesign + '_>, MultivariateGaussian<'_>>, AxisPenalty<Q>>
-    for ProximalGradient<Vec<f64>>
+    for ProximalGradient
 {
     type Fit = MultivariateFit;
     type Error = FitError<BackendError>;
@@ -536,7 +532,7 @@ impl<P: PathPenalty>
     RegularizationPathSolver<
         Problem<Box<dyn RuntimeDesign + '_>, MultivariateGaussian<'_>>,
         AxisPenalty<P>,
-    > for ProximalGradient<Vec<f64>>
+    > for ProximalGradient
 where
     P::AtStrength: ProximalPenalty,
 {

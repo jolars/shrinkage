@@ -159,13 +159,13 @@ fn compare_components<D, P>(
     D: SmoothDatafit + Clone,
     P: ProximalPenalty + Clone,
 {
-    let solver = ProximalGradient::<Vec<f64>>::new()
+    let solver = ProximalGradient::new()
         .tolerance(1e-9)
         .max_iterations(max_iterations);
     let mut typed =
         PenalizedProblem::new(x, datafit.clone(), penalty.clone()).normalize(normalization);
     let mut runtime = RuntimeProblem::new(
-        Box::new(MatrixDesign::<_, Vec<f64>>::new(x)),
+        Box::new(MatrixDesign::new(x)),
         Box::new(datafit),
         Box::new(penalty),
     )
@@ -257,10 +257,10 @@ fn typed_and_runtime_fits_agree_for_builtin_and_external_components() {
 fn components_are_selected_independently_before_problem_construction() {
     let x = matrix::Matrix::from_rows(&[&[-1.0, -1.0], &[-1.0, 1.0], &[1.0, -1.0], &[1.0, 1.0]]);
     let y = [-4.0, -2.0, 2.0, 4.0];
-    let solver = ProximalGradient::<Vec<f64>>::new().tolerance(1e-9);
+    let solver = ProximalGradient::new().tolerance(1e-9);
     for doubled in [false, true] {
         for penalty_id in 0..4 {
-            let design: Box<dyn RuntimeDesign> = Box::new(MatrixDesign::<_, Vec<f64>>::new(&x));
+            let design: Box<dyn RuntimeDesign> = Box::new(MatrixDesign::new(&x));
             let datafit = select_datafit(&y, doubled);
             let penalty = select_penalty(penalty_id);
             let fit = RuntimeProblem::new(design, datafit, penalty)
@@ -281,7 +281,7 @@ fn runtime_preparation_rejects_invalid_dimensions_entries_and_supplied_vectors()
     let x = matrix::Matrix::from_rows(&[&[0.0], &[1.0], &[2.0]]);
     for y in [&[1.0, 3.0][..], &[1.0, f64::NAN, 5.0][..]] {
         let error = RuntimeProblem::new(
-            Box::new(MatrixDesign::<_, Vec<f64>>::new(&x)),
+            Box::new(MatrixDesign::new(&x)),
             Box::new(Gaussian::new(y)),
             Box::new(Ridge::new(0.1)),
         )
@@ -292,7 +292,7 @@ fn runtime_preparation_rejects_invalid_dimensions_entries_and_supplied_vectors()
     for scales in [vec![], vec![0.0], vec![f64::INFINITY]] {
         assert!(matches!(
             RuntimeProblem::new(
-                Box::new(MatrixDesign::<_, Vec<f64>>::new(&x)),
+                Box::new(MatrixDesign::new(&x)),
                 Box::new(Gaussian::new(&[1.0, 3.0, 5.0])),
                 Box::new(Ridge::new(0.1)),
             )
@@ -304,7 +304,7 @@ fn runtime_preparation_rejects_invalid_dimensions_entries_and_supplied_vectors()
     let invalid = matrix::Matrix::from_rows(&[&[f64::NAN]]);
     assert!(matches!(
         RuntimeProblem::new(
-            Box::new(MatrixDesign::<_, Vec<f64>>::new(&invalid)),
+            Box::new(MatrixDesign::new(&invalid)),
             Box::new(Gaussian::new(&[1.0])),
             Box::new(Ridge::new(0.1)),
         )
@@ -322,10 +322,10 @@ fn runtime_design_supports_empty_feature_vectors() {
             Gaussian::new(&[2.0, 3.0, 4.0]).fit_intercept(intercept),
             Ridge::new(1.0),
         )
-        .fit_with(&ProximalGradient::<Vec<f64>>::new())
+        .fit_with(&ProximalGradient::new())
         .unwrap();
         let fit = RuntimeProblem::new(
-            Box::new(MatrixDesign::<_, Vec<f64>>::new(&empty)),
+            Box::new(MatrixDesign::new(&empty)),
             Box::new(Gaussian::new(&[2.0, 3.0, 4.0]).fit_intercept(intercept)),
             Box::new(Ridge::new(1.0)),
         )
@@ -346,12 +346,12 @@ fn unsupported_stopping_rules_report_compatibility_and_a_supported_alternative()
         StoppingCriterion::kkt_violation(1e-6),
         StoppingCriterion::duality_gap(1e-6),
     ] {
-        let solver = ProximalGradient::<Vec<f64>>::new().terminate_on(criterion);
+        let solver = ProximalGradient::new().terminate_on(criterion);
         let typed = PenalizedProblem::new(&x, Gaussian::new(&y), Ridge::new(0.1))
             .fit_with(&solver)
             .unwrap_err();
         let runtime = RuntimeProblem::new(
-            Box::new(MatrixDesign::<_, Vec<f64>>::new(&x)),
+            Box::new(MatrixDesign::new(&x)),
             Box::new(Gaussian::new(&y)),
             Box::new(Ridge::new(0.1)),
         )
@@ -394,7 +394,7 @@ fn runtime_coordinate_selection_reports_missing_capabilities_before_preparation(
     for doubled in [false, true] {
         for penalty_id in 0..4 {
             let problem = RuntimeProblem::new(
-                Box::new(MatrixDesign::<_, Vec<f64>>::new(&x)),
+                Box::new(MatrixDesign::new(&x)),
                 select_datafit(&y, doubled),
                 select_penalty(penalty_id),
             );
@@ -409,7 +409,7 @@ fn runtime_coordinate_selection_reports_missing_capabilities_before_preparation(
             ));
             let message = error.to_string();
             assert!(message.contains("coordinate updates"));
-            assert!(message.contains("ProximalGradient<Vec<f64>>"));
+            assert!(message.contains("ProximalGradient"));
             assert!(message.contains("typed Problem with Gaussian and L1"));
             assert_eq!(x.visits.get(), 0);
             assert_eq!(
@@ -434,12 +434,12 @@ fn runtime_coordinate_selection_reports_missing_capabilities_before_preparation(
 fn external_component_compatibility_errors_survive_runtime_dispatch() {
     let x = matrix::Matrix::from_rows(&[&[0.0], &[1.0], &[2.0]]);
     let y = [1.0, 3.0, 5.0];
-    let solver = ProximalGradient::<Vec<f64>>::new();
+    let solver = ProximalGradient::new();
     let typed = PenalizedProblem::new(&x, Gaussian::new(&y), CoupledQuadratic)
         .fit_with(&solver)
         .unwrap_err();
     let runtime = RuntimeProblem::new(
-        Box::new(MatrixDesign::<_, Vec<f64>>::new(&x)),
+        Box::new(MatrixDesign::new(&x)),
         Box::new(Gaussian::new(&y)),
         Box::new(CoupledQuadratic),
     )
@@ -476,8 +476,8 @@ fn runtime_backend_selection_does_not_select_a_datafit_or_penalty() {
         for doubled in [false, true] {
             for penalty_id in 0..4 {
                 let design: Box<dyn RuntimeDesign> = match backend {
-                    0 => Box::new(MatrixDesign::<_, faer::Col<f64>>::new(&dense)),
-                    _ => Box::new(MatrixDesign::<_, faer::Col<f64>>::new(&sparse)),
+                    0 => Box::new(MatrixDesign::new(&dense)),
+                    _ => Box::new(MatrixDesign::new(&sparse)),
                 };
                 let datafit = select_datafit(&y, doubled);
                 let penalty = select_penalty(penalty_id);

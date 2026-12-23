@@ -36,11 +36,7 @@ fn intercept_recovers_empirical_log_odds_with_backtracking() {
     let x = Matrix::from_rows(&[&[0.0], &[0.0], &[0.0], &[0.0]]);
     let fit = PenalizedProblem::new(&x, Binomial::new(&[0.0, 1.0, 1.0, 1.0]), Ridge::new(0.5))
         .normalize(Normalization::None)
-        .fit_with(
-            &ProximalGradient::<Vec<f64>>::new()
-                .initial_step(100.0)
-                .tolerance(1e-10),
-        )
+        .fit_with(&ProximalGradient::new().initial_step(100.0).tolerance(1e-10))
         .unwrap();
     assert_eq!(fit.termination(), Termination::Converged);
     assert!((fit.intercept() - 3.0_f64.ln()).abs() < 1e-8);
@@ -163,11 +159,7 @@ fn coefficient_fit_matches_scalar_optimality_equation() {
         Ridge::new(0.2),
     )
     .normalize(Normalization::None)
-    .fit_with(
-        &ProximalGradient::<Vec<f64>>::new()
-            .initial_step(100.0)
-            .tolerance(1e-10),
-    )
+    .fit_with(&ProximalGradient::new().initial_step(100.0).tolerance(1e-10))
     .unwrap();
     // Symmetry reduces the stationarity equation to 0.2*b = 1/(1+exp(b)).
     let mut lower: f64 = 0.0;
@@ -191,7 +183,7 @@ fn normalized_and_runtime_fits_preserve_logits() {
     let x = Matrix::from_rows(&[&[8.0], &[8.0], &[12.0], &[12.0]]);
     let normalized = Matrix::from_rows(&[&[-1.0], &[-1.0], &[1.0], &[1.0]]);
     let y = [0.0, 0.0, 0.0, 1.0];
-    let solver = ProximalGradient::<Vec<f64>>::new().tolerance(1e-10);
+    let solver = ProximalGradient::new().tolerance(1e-10);
     let fit = PenalizedProblem::new(&x, Binomial::new(&y), Ridge::new(0.2))
         .fit_with(&solver)
         .unwrap();
@@ -200,7 +192,7 @@ fn normalized_and_runtime_fits_preserve_logits() {
         .fit_with(&solver)
         .unwrap();
     let runtime = RuntimeProblem::new(
-        Box::new(MatrixDesign::<_, Vec<f64>>::new(&x)),
+        Box::new(MatrixDesign::new(&x)),
         Box::new(Binomial::new(&y)),
         Box::new(Ridge::new(0.2)),
     )

@@ -15,7 +15,7 @@ responses does not divide either the loss or the penalty strengths by $q$.
 ## Fit two responses
 
 ```rust
-use faer::{Col, Mat};
+use faer::Mat;
 use shrinkage::{
     AxisPenalty, CoefficientLayout, MultivariateGaussian, PenaltyAxis, Problem, ProximalGradient,
     Ridge, Termination,
@@ -29,7 +29,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let layout = CoefficientLayout::new(2, 2)?;
     let penalty = AxisPenalty::new(layout, PenaltyAxis::Features, Ridge::new(0.5));
     let fit = Problem::new(&x, MultivariateGaussian::new(&y, 4, 2))
-        .with_solver(&ProximalGradient::<Col<f64>>::new())
+        .with_solver(&ProximalGradient::new())
         .fit(&penalty)?;
     assert_eq!(fit.termination(), Termination::Converged);
     println!("First response: {:?}", fit.coefficients_for_response(0));

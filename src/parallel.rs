@@ -277,6 +277,10 @@ where
     }
 }
 
+impl<M: crate::ProximalMatrix> crate::ProximalMatrix for ParallelMatrix<'_, M> {
+    type Vector = M::Vector;
+}
+
 impl<M: MatVecInto<X, Y>, X, Y> MatVecInto<X, Y> for ParallelMatrix<'_, M> {
     fn matvec_into(&self, x: &X, out: &mut Y) -> Result<(), Self::Error> {
         self.product_matrix().matvec_into(x, out)

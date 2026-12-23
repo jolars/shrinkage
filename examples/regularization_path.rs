@@ -1,6 +1,6 @@
 //! Automatic paths across solvers and explicit independent fusion strengths.
 
-use faer::{Col, Mat};
+use faer::Mat;
 use shrinkage::{
     Automatic, Binomial, ChainFusedLasso, ClusteredLasso, ElasticNet, ErasedPathPenalty, Explicit,
     Gaussian, HybridCoordinateDescent, L1, MatrixDesign, PathDatafit, PathOptions, Problem,
@@ -20,7 +20,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             fit.coefficients()
         );
     }
-    let solver = ProximalGradient::<Col<f64>>::new();
+    let solver = ProximalGradient::new();
     let net = problem
         .with_solver(&solver)
         .fit_path(Automatic::new(ElasticNet::from_alpha(0.0, 0.5), options))?;
@@ -35,7 +35,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let binary = [0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
     let runtime = Problem::new(
-        Box::new(MatrixDesign::<_, Col<f64>>::new(&x)) as Box<dyn RuntimeDesign>,
+        Box::new(MatrixDesign::new(&x)) as Box<dyn RuntimeDesign>,
         Box::new(Binomial::new(&binary)) as Box<dyn PathDatafit>,
     );
     let logistic = runtime
@@ -51,7 +51,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             fit.intercept()
         );
     }
-    let hybrid = HybridCoordinateDescent::<Col<f64>>::new();
+    let hybrid = HybridCoordinateDescent::new();
     macro_rules! show_hybrid {
         ($family:literal, $datafit:expr, $name:literal, $penalty:expr) => {{
             let path = Problem::new(&x, $datafit)

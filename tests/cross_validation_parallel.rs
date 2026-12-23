@@ -2,7 +2,7 @@
 
 #![cfg(all(feature = "parallel", feature = "faer_v0_24"))]
 
-use faer::{Col, Mat};
+use faer::Mat;
 use rayon::ThreadPoolBuilder;
 use shrinkage::{
     CrossValidation, CrossValidationError, CrossValidationFit, FoldAssignments, Gaussian,
@@ -94,7 +94,7 @@ fn lasso_paths_match_serial_in_one_and_two_worker_pools() {
 fn parallel_paths_clone_penalties_with_fold_local_scratch() {
     let x = design();
     let cv = CrossValidation::new(FoldAssignments::kfold(Y.len(), 3, 42).unwrap());
-    let solver = HybridCoordinateDescent::<Col<f64>>::new();
+    let solver = HybridCoordinateDescent::new();
     let problem = PenalizedProblem::new(&x, Gaussian::new(&Y), Slope::new(vec![1.0, 0.7, 0.5]));
     let candidates = vec![
         Slope::new(vec![1.0, 0.7, 0.5]),
@@ -127,7 +127,7 @@ fn parallel_nonconvergence_retains_fold_and_candidate() {
     let x = design();
     let cv = CrossValidation::new(FoldAssignments::new(vec![0, 1, 0, 1, 0, 1, 0, 1]).unwrap());
     let problem = PenalizedProblem::new(&x, Gaussian::new(&Y).fit_intercept(false), L1::new(1.0));
-    let solver = ProximalGradient::<Col<f64>>::new()
+    let solver = ProximalGradient::new()
         .max_iterations(1)
         .initial_step(0.001)
         .tolerance(1e-15);

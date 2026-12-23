@@ -204,6 +204,6 @@ fn runtime_unsupported<E>() -> FitError<E> {
     crate::error::unsupported(
         "CoordinateDescent",
         "runtime proximal oracles do not expose Gaussian/L1 coordinate updates or a dual certificate",
-        "use ProximalGradient<Vec<f64>> for runtime paths, or a typed Gaussian/L1 problem",
+        "use ProximalGradient for runtime paths, or a typed Gaussian/L1 problem",
     )
 }

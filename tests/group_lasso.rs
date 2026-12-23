@@ -277,15 +277,13 @@ fn correlated_gaussian_fits_match_a_constructed_kkt_reference() {
             })
             .collect();
         let datafit = Gaussian::new(&y).fit_intercept(intercept != 0.0);
-        let solver = ProximalGradient::<Vec<f64>>::new()
-            .tolerance(1e-10)
-            .initial_step(8.0);
+        let solver = ProximalGradient::new().tolerance(1e-10).initial_step(8.0);
         let typed = PenalizedProblem::new(&x, datafit, penalty.clone())
             .normalize(Normalization::None)
             .fit_with(&solver)
             .unwrap();
         let runtime = RuntimeProblem::new(
-            Box::new(MatrixDesign::<_, Vec<f64>>::new(&x)),
+            Box::new(MatrixDesign::new(&x)),
             Box::new(datafit),
             Box::new(penalty.clone()),
         )
@@ -332,7 +330,7 @@ fn normalization_preserves_predictions_and_penalizes_optimization_coefficients()
     let groups =
         DisjointGroups::new(2, vec![vec![1, 0]], vec![1.3], UncoveredPolicy::Reject).unwrap();
     let penalty = GroupLasso::new(0.15, groups);
-    let solver = ProximalGradient::<Vec<f64>>::new().tolerance(1e-10);
+    let solver = ProximalGradient::new().tolerance(1e-10);
     for fit_intercept in [false, true] {
         let datafit = Gaussian::new(&y).fit_intercept(fit_intercept);
         let lazy = PenalizedProblem::new(&x, datafit, penalty.clone())
@@ -394,7 +392,7 @@ fn zero_design_and_empty_features_fit_the_free_intercept() {
             Gaussian::new(&[1.0, 2.0, 3.0]),
             GroupLasso::new(0.5, groups),
         )
-        .fit_with(&ProximalGradient::<Vec<f64>>::new())
+        .fit_with(&ProximalGradient::new())
         .unwrap();
         assert_eq!(fit.termination(), Termination::Converged);
         assert_eq!(fit.coefficients(), vec![0.0; p]);
@@ -403,7 +401,7 @@ fn zero_design_and_empty_features_fit_the_free_intercept() {
     let x = matrix::Matrix::empty(3, 2);
     assert!(matches!(
         PenalizedProblem::new(&x, Gaussian::new(&[1.0, 2.0, 3.0]), penalty(0.0))
-            .fit_with(&ProximalGradient::<Vec<f64>>::new()),
+            .fit_with(&ProximalGradient::new()),
         Err(FitError::InvalidInput { .. })
     ));
 }

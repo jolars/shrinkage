@@ -263,7 +263,7 @@ fn nonrepresentable_scaled_values_and_steps_report_numerical_failure() {
 fn scaled_fits_match_builtin_strengths_with_an_unpenalized_intercept() {
     let x = Matrix::from_rows(&[&[0.0, 1.0], &[2.0, 0.0], &[4.0, 3.0], &[6.0, 1.0]]);
     let y = [1.0, 2.0, -1.0, 4.0];
-    let solver = ProximalGradient::<Vec<f64>>::new().tolerance(1e-10);
+    let solver = ProximalGradient::new().tolerance(1e-10);
     for scale in [0.0, 0.25, 2.0] {
         for intercept in [false, true] {
             for normalization in [Normalization::None, Normalization::Auto] {
@@ -282,7 +282,7 @@ fn scaled_fits_match_builtin_strengths_with_an_unpenalized_intercept() {
                         .fit_with(&solver)
                         .unwrap();
                 let runtime = RuntimeProblem::new(
-                    Box::new(MatrixDesign::<_, Vec<f64>>::new(&x)),
+                    Box::new(MatrixDesign::new(&x)),
                     Box::new(datafit),
                     Box::new(Scaled::new(scale, ElasticNet::new(0.2, 0.4))),
                 )
@@ -314,7 +314,7 @@ fn scaled_fits_match_builtin_strengths_with_an_unpenalized_intercept() {
 fn scaled_fits_validate_penalties_without_features() {
     let x = Matrix::empty(3, 0);
     let y = [1.0, 2.0, 3.0];
-    let solver = ProximalGradient::<Vec<f64>>::new();
+    let solver = ProximalGradient::new();
     for scale in [0.0, 0.25] {
         let fit = PenalizedProblem::new(&x, Gaussian::new(&y), Scaled::new(scale, L1::new(1.0)))
             .fit_with(&solver)

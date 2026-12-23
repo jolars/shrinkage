@@ -92,7 +92,7 @@ fn hybrid_policies_preserve_complete_penalties_and_original_loss_checks() {
                     PenalizedProblem::new(&x, datafit, penalty.clone()).normalize(normalization);
                 let reference = problem
                     .fit_with(
-                        &HybridCoordinateDescent::<Vec<f64>>::new()
+                        &HybridCoordinateDescent::new()
                             .working_sets(false)
                             .screening(false)
                             .tolerance(1e-8)
@@ -104,7 +104,7 @@ fn hybrid_policies_preserve_complete_penalties_and_original_loss_checks() {
                     for policy in policies() {
                         let fit = problem
                             .fit_with(
-                                &HybridCoordinateDescent::<Vec<f64>>::new()
+                                &HybridCoordinateDescent::new()
                                     .working_set_policy(policy)
                                     .screening(screening)
                                     .tolerance(1e-8)
@@ -353,7 +353,7 @@ fn coupled_zero_features_must_enter_together() {
     for policy in policies() {
         let fit = problem
             .fit_with(
-                &HybridCoordinateDescent::<Vec<f64>>::new()
+                &HybridCoordinateDescent::new()
                     .screening(false)
                     .working_set_policy(policy)
                     .tolerance(1e-10),
@@ -439,7 +439,7 @@ fn restricted_pg_splits_a_warm_started_nonzero_cluster() {
     )
     .normalize(Normalization::None);
     for prune in [false, true] {
-        let solver = HybridCoordinateDescent::<Vec<f64>>::new()
+        let solver = HybridCoordinateDescent::new()
             .screening(false)
             .tolerance(1e-10)
             .working_set_policy(WorkingSetPolicy::Adaptive {

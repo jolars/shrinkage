@@ -1,6 +1,6 @@
 //! Whole paths per fold, held-out selection, and original-scale full-data refits.
 
-use faer::{Col, Mat};
+use faer::Mat;
 use shrinkage::{
     Automatic, Binomial, ChainFusedLasso, ClusteredLasso, CrossValidation, Explicit,
     FoldAssignments, Gaussian, HybridCoordinateDescent, Lasso, PathOptions, Problem, SelectionRule,
@@ -28,7 +28,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let predictions = lasso.fit().predict(&x)?;
     assert_eq!(predictions.len(), y.len());
 
-    let solver = HybridCoordinateDescent::<Col<f64>>::new();
+    let solver = HybridCoordinateDescent::new();
     macro_rules! show {
         ($family:ident, $response:expr, $penalty:expr) => {{
             let result = Problem::new(&x, $family::new($response))

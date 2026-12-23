@@ -2,7 +2,7 @@
 
 use std::{hint::black_box, time::Instant};
 
-use faer::{Col, Mat};
+use faer::Mat;
 use shrinkage::{
     Binomial, ChainFusedLasso, ClusteredLasso, Gaussian, HybridCoordinateDescent, HybridFit,
     Normalization, PathPenalty, PenalizedProblem, ProximalPenalty, Slope, SmoothDatafit,
@@ -91,7 +91,7 @@ fn main() {
     let (n, p) = (128, 16);
     let (x, binary) = fixture::dataset(n, p);
     let gaussian: Vec<_> = binary.iter().map(|&y| (y / (1.0 - y)).ln()).collect();
-    let solver = HybridCoordinateDescent::<Col<f64>>::new()
+    let solver = HybridCoordinateDescent::new()
         .tolerance(TOLERANCE)
         .max_iterations(100_000);
     macro_rules! benchmark {

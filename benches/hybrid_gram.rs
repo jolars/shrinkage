@@ -2,7 +2,7 @@
 
 use std::{hint::black_box, time::Instant};
 
-use faer::{Col, Mat};
+use faer::Mat;
 use shrinkage::{
     Gaussian, HybridCoordinateDescent, HybridFit, Normalization, PenalizedProblem, Penalty, Slope,
     Termination,
@@ -50,12 +50,12 @@ fn tall_slope(n: usize, p: usize, mixing: f64) {
             )
         })
         .collect();
-    let residual = HybridCoordinateDescent::<Col<f64>>::new()
+    let residual = HybridCoordinateDescent::new()
         .tolerance(TOLERANCE)
         .precompute_gram(false);
-    let gram = residual.clone().precompute_gram(true);
+    let gram = residual.precompute_gram(true);
     for path in [false, true] {
-        let fit = |solver: &HybridCoordinateDescent<Col<f64>>, native, check| -> Vec<f64> {
+        let fit = |solver: &HybridCoordinateDescent, native, check| -> Vec<f64> {
             let problem = if native { &native_problem } else { &problem };
             if path {
                 let result = black_box(problem)

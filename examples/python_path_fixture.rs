@@ -3,7 +3,7 @@
 #[path = "common/python.rs"]
 mod python;
 
-use faer::{Col, Mat};
+use faer::Mat;
 use python::{assert_close, hybrid_snapshot, policy, proximal_snapshot};
 use serde_json::{Value, json};
 use shrinkage::{
@@ -108,7 +108,7 @@ impl Case {
             1.0
         };
         let tolerance = if limited { 1e-15 } else { 1e-9 };
-        let hybrid = HybridCoordinateDescent::<Col<f64>>::new()
+        let hybrid = HybridCoordinateDescent::new()
             .tolerance(tolerance)
             .max_iterations(limit)
             .check_every(1)
@@ -118,7 +118,7 @@ impl Case {
                 initial_curvature: curvature,
                 max_backtracks: backtracks,
             });
-        let pg = ProximalGradient::<Col<f64>>::new()
+        let pg = ProximalGradient::new()
             .tolerance(tolerance)
             .max_iterations(limit)
             .initial_step(initial_step)

@@ -8,18 +8,15 @@ pub(crate) use path::PyModelPath;
 
 use std::{num::NonZeroUsize, sync::Arc};
 
-use faer::Col;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use shrinkage::DesignLayout;
-use shrinkage::lazymatrix::{
-    ColumnStats, MatTransposeVecInto, MatVecInto, RawColumns, WeightedGramKernel,
-};
+use shrinkage::lazymatrix::{ColumnStats, RawColumns, WeightedGramKernel};
 use shrinkage::{
     Binomial, ChainFusedLasso, ClusteredLasso, Gaussian, GraphFusedLasso, GroupLinf,
     HybridCoordinateDescent, HybridFit, HybridStep, HypergraphTotalVariation, MatrixDesign,
-    Normalization, PenalizedProblem, ProximalFit, ProximalGradient, ProximalPenalty,
-    RuntimeProblem, Slope, SmoothDatafit, StoppingCriterion, WorkingSetPolicy,
+    Normalization, PenalizedProblem, ProximalFit, ProximalGradient, RuntimeProblem, Slope,
+    WorkingSetPolicy,
 };
 
 use crate::common::{
@@ -229,58 +226,14 @@ fn step((kind, initial_curvature, max_backtracks): StepInput) -> PyResult<Hybrid
 
 #[derive(Clone)]
 enum Method {
-    Hybrid(HybridCoordinateDescent<Col<f64>>),
-    Proximal(ProximalSettings),
-}
-
-#[derive(Clone, Copy)]
-struct ProximalSettings {
-    stopping: Option<StoppingCriterion>,
-    max_iterations: usize,
-    initial_step: f64,
-    max_backtracks: usize,
-    screening: bool,
-    working_set_policy: WorkingSetPolicy,
-}
-
-impl ProximalSettings {
-    fn solver<V>(self) -> ProximalGradient<V> {
-        let solver = ProximalGradient::new()
-            .max_iterations(self.max_iterations)
-            .initial_step(self.initial_step)
-            .max_backtracks(self.max_backtracks)
-            .screening(self.screening)
-            .working_set_policy(self.working_set_policy);
-        match self.stopping {
-            Some(stopping) => solver.terminate_on(stopping),
-            None => solver,
-        }
-    }
-
-    fn solve<M: ModelMatrix>(
-        self,
-        matrix: &M,
-        datafit: Box<dyn SmoothDatafit + '_>,
-        penalty: Box<dyn ProximalPenalty>,
-        normalization: Normalization,
-    ) -> Result<NativeFit, DetachedError> {
-        RuntimeProblem::new(
-            Box::new(MatrixDesign::<_, Col<f64>>::new(matrix)),
-            datafit,
-            penalty,
-        )
-        .normalize(normalization)
-        .fit_with(&self.solver())
-        .map(|fit| NativeFit::Proximal(Box::new(fit)))
-        .map_err(DetachedError::from)
-    }
+    Hybrid(HybridCoordinateDescent),
+    Proximal(ProximalGradient),
 }
 
 trait ModelMatrix:
     RawColumns<f64>
     + ColumnStats<f64, Error = std::convert::Infallible>
-    + MatVecInto<Col<f64>>
-    + MatTransposeVecInto<Col<f64>>
+    + shrinkage::ProximalMatrix
     + WeightedGramKernel<f64>
 {
 }
@@ -288,8 +241,7 @@ trait ModelMatrix:
 impl<M> ModelMatrix for M where
     M: RawColumns<f64>
         + ColumnStats<f64, Error = std::convert::Infallible>
-        + MatVecInto<Col<f64>>
-        + MatTransposeVecInto<Col<f64>>
+        + shrinkage::ProximalMatrix
         + WeightedGramKernel<f64>
 {
 }
@@ -324,9 +276,15 @@ impl Method {
                         .fit_with(&solver)
                         .map(|fit| NativeFit::Hybrid(Box::new(fit)))
                         .map_err(DetachedError::from),
-                    Self::Proximal(settings) => {
-                        settings.solve(matrix, Box::new(datafit), Box::new(penalty), normalization)
-                    }
+                    Self::Proximal(solver) => RuntimeProblem::new(
+                        Box::new(MatrixDesign::new(matrix)),
+                        Box::new(datafit),
+                        Box::new(penalty),
+                    )
+                    .normalize(normalization)
+                    .fit_with(&solver)
+                    .map(|fit| NativeFit::Proximal(Box::new(fit)))
+                    .map_err(DetachedError::from),
                 }
             }};
         }
@@ -368,9 +326,7 @@ impl DesignLayout for PySolver {
     fn prefers_column_major(&self, nrows: usize, ncols: usize) -> bool {
         match &self.method {
             Method::Hybrid(solver) => solver.prefers_column_major(nrows, ncols),
-            Method::Proximal(settings) => settings
-                .solver::<Vec<f64>>()
-                .prefers_column_major(nrows, ncols),
+            Method::Proximal(solver) => solver.prefers_column_major(nrows, ncols),
         }
     }
 }
@@ -427,15 +383,17 @@ impl PySolver {
         working_set_policy: PolicyInput,
         n_threads: Option<isize>,
     ) -> PyResult<Self> {
+        let mut solver = ProximalGradient::new()
+            .max_iterations(positive("max_iterations", max_iterations)?)
+            .initial_step(initial_step)
+            .max_backtracks(nonnegative("max_backtracks", max_backtracks)?)
+            .screening(screening)
+            .working_set_policy(policy(working_set_policy)?);
+        if let Some(stopping) = stopping {
+            solver = solver.terminate_on(parse_stopping(stopping)?);
+        }
         Ok(Self {
-            method: Method::Proximal(ProximalSettings {
-                max_iterations: positive("max_iterations", max_iterations)?,
-                initial_step,
-                max_backtracks: nonnegative("max_backtracks", max_backtracks)?,
-                screening,
-                working_set_policy: policy(working_set_policy)?,
-                stopping: stopping.map(parse_stopping).transpose()?,
-            }),
+            method: Method::Proximal(solver),
             n_threads: crate::common::thread_budget(n_threads)?,
         })
     }

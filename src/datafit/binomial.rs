@@ -19,12 +19,12 @@ use crate::{Datafit, DiagonalHessianDatafit, DifferentiableDatafit, FitError, Sm
 ///
 /// ```
 /// # #[cfg(feature = "faer_v0_24")] {
-/// use faer::{Col, Mat};
+/// use faer::Mat;
 /// use shrinkage::{Binomial, Problem, ProximalGradient, Ridge};
 /// let x = Mat::from_fn(4, 1, |i, _| i as f64);
 /// let y = [0.0, 0.0, 1.0, 1.0];
 /// let fit = Problem::new(&x, Binomial::new(&y))
-///     .with_solver(&ProximalGradient::<Col<f64>>::new())
+///     .with_solver(&ProximalGradient::new())
 ///     .fit(&Ridge::new(0.1))?;
 /// // Predictions are logits; apply the logistic function for probabilities.
 /// let logits = fit.predict(&x)?;

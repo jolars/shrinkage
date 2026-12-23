@@ -15,4 +15,4 @@ pub trait DesignLayout {
 impl DesignLayout for CoordinateDescent {}
 impl DesignLayout for Lasso {}
 impl DesignLayout for Irls {}
-impl<V> DesignLayout for HybridCoordinateDescent<V> {}
+impl DesignLayout for HybridCoordinateDescent {}

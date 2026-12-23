@@ -345,7 +345,7 @@ fn full_and_restricted_proxes_match_independent_epigraph_references() {
 #[cfg(feature = "faer_v0_24")]
 mod dense {
     use super::*;
-    use faer::{Col, Mat};
+    use faer::Mat;
     use shrinkage::{
         Binomial, CrossValidation, FoldAssignments, Gaussian, GraphFusedLasso,
         HybridCoordinateDescent, Normalization, PenalizedProblem, ProximalGradient, Termination,
@@ -364,8 +364,8 @@ mod dense {
         let x = design(&reference);
         let gaussian = numbers(&reference["y"]);
         let binomial = numbers(&reference["labels"]);
-        let pg = ProximalGradient::<Col<f64>>::new().tolerance(1e-9);
-        let hybrid = HybridCoordinateDescent::<Col<f64>>::new().tolerance(1e-9);
+        let pg = ProximalGradient::new().tolerance(1e-9);
+        let hybrid = HybridCoordinateDescent::new().tolerance(1e-9);
         let cases = reference["cases"].as_array().unwrap();
         macro_rules! compare {
             ($data:expr, $case:expr) => {{
@@ -419,8 +419,8 @@ mod dense {
             vec![(vec![0, 1, 3], 0.5), (vec![2, 3, 4, 5], 1.0)],
         )
         .unwrap();
-        let pg = ProximalGradient::<Col<f64>>::new().tolerance(1e-9);
-        let hybrid = HybridCoordinateDescent::<Col<f64>>::new().tolerance(1e-9);
+        let pg = ProximalGradient::new().tolerance(1e-9);
+        let hybrid = HybridCoordinateDescent::new().tolerance(1e-9);
         macro_rules! compare {
             ($data:expr) => {{
                 let problem = PenalizedProblem::new(&x, $data, pairwise.clone())
@@ -478,7 +478,7 @@ mod dense {
         )
         .unwrap();
         let cv = CrossValidation::new(FoldAssignments::kfold(y.len(), 3, 42).unwrap());
-        let solver = HybridCoordinateDescent::<Col<f64>>::new().tolerance(1e-9);
+        let solver = HybridCoordinateDescent::new().tolerance(1e-9);
         let problem = PenalizedProblem::new(&x, Gaussian::new(&y), first.clone())
             .normalize(Normalization::Standardize);
         let cv_fit = problem
@@ -515,7 +515,7 @@ mod dense {
         let penalty = HypergraphTotalVariation::new(x.ncols(), 0.0, 0.35, edges).unwrap();
         let problem = PenalizedProblem::new(&x, Gaussian::new(&y), penalty)
             .normalize(Normalization::Standardize);
-        let solver = HybridCoordinateDescent::<Col<f64>>::new().tolerance(1e-8);
+        let solver = HybridCoordinateDescent::new().tolerance(1e-8);
         let fit = problem.fit_with(&solver).unwrap();
         assert_eq!(fit.termination(), Termination::Converged);
         assert!(
@@ -550,7 +550,7 @@ fn sparse_csc_matches_the_normalized_gaussian_reference() {
     let case = &reference["cases"][2];
     let fit = PenalizedProblem::new(&x, Gaussian::new(&y), fixture_penalty(&reference, case))
         .normalize(Normalization::Standardize)
-        .fit_with(&HybridCoordinateDescent::<faer::Col<f64>>::new().tolerance(1e-9))
+        .fit_with(&HybridCoordinateDescent::new().tolerance(1e-9))
         .unwrap();
     assert_eq!(fit.termination(), Termination::Converged);
     assert!((fit.objective() - case["objective"].as_f64().unwrap()).abs() <= 1e-8);
@@ -574,7 +574,7 @@ fn penalty_retains_small_repeated_edge_costs() {
 #[cfg(feature = "faer_v0_24")]
 #[test]
 fn screening_with_small_repeated_edges_accepts_an_optimal_warm_start() {
-    use faer::{Col, mat};
+    use faer::mat;
     use shrinkage::{
         Gaussian, HybridCoordinateDescent, InitialPoint, Normalization, PenalizedProblem,
         SolverStep, Termination,
@@ -589,7 +589,7 @@ fn screening_with_small_repeated_edges_accepts_an_optimal_warm_start() {
         coefficients: &[1.0, 0.0, 0.0],
         intercept: 0.0,
     };
-    let solver = HybridCoordinateDescent::<Col<f64>>::new();
+    let solver = HybridCoordinateDescent::new();
     let fit = problem
         .fit_from_with_observer(&solver, initial, &mut |_: SolverStep<'_>| {})
         .unwrap();

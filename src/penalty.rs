@@ -157,7 +157,7 @@ impl Penalty for L1 {
 ///         + MatVecInto<Vec<f64>> + MatTransposeVecInto<Vec<f64>>,
 ///     P: Penalty<Error = FitError>,
 /// {
-///     let _ = problem.with_solver(&ProximalGradient::<Vec<f64>>::new()).fit(penalty);
+///     let _ = problem.with_solver(&ProximalGradient::new()).fit(penalty);
 /// }
 /// ```
 pub trait ProximalPenalty: Penalty<Error = FitError> {

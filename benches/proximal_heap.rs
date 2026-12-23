@@ -254,7 +254,7 @@ fn main() {
             Some(0),
         );
     }
-    let solver = ProximalGradient::<Col<f64>>::new();
+    let solver = ProximalGradient::new();
     let problem = PenalizedProblem::new(&dense, Gaussian::new(&y), penalty);
     let penalties = [
         ElasticNet::new(0.1, 0.1),

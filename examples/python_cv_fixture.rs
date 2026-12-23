@@ -4,7 +4,7 @@
 #[path = "common/python.rs"]
 mod python;
 
-use faer::{Col, Mat};
+use faer::Mat;
 use serde_json::{Value, json};
 use shrinkage::cross_validation::ValidationFit;
 use shrinkage::{
@@ -50,8 +50,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let fold_ids = vec![0, 0, 1, 1, 2, 2, 0, 1];
     let cv = CrossValidation::new(FoldAssignments::new(fold_ids.clone())?);
     let options = PathOptions::new().nlambda(3).lambda_min_ratio(0.15);
-    let hybrid = HybridCoordinateDescent::<Col<f64>>::new();
-    let proximal = ProximalGradient::<Col<f64>>::new();
+    let hybrid = HybridCoordinateDescent::new();
+    let proximal = ProximalGradient::new();
     let mut cases = Vec::new();
 
     macro_rules! evaluate {

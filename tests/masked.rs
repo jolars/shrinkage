@@ -335,7 +335,7 @@ fn downstream_coupled_penalties_supply_their_own_restricted_problem() {
 fn masked_gaussian_fits_match_analytic_solutions() {
     let x = Matrix::from_rows(&[&[-1.0, -1.0], &[-1.0, 1.0], &[1.0, -1.0], &[1.0, 1.0]]);
     let y = [2.0, -4.0, 6.0, 0.0];
-    let solver = ProximalGradient::<Vec<f64>>::new().tolerance(1e-10);
+    let solver = ProximalGradient::new().tolerance(1e-10);
     for (l1, l2) in [(0.5, 0.0), (0.0, 0.75), (0.5, 0.75)] {
         for mask in [
             vec![false; 2],
@@ -351,7 +351,7 @@ fn masked_gaussian_fits_match_analytic_solutions() {
                     .fit_with(&solver)
                     .unwrap();
                 let runtime = RuntimeProblem::new(
-                    Box::new(MatrixDesign::<_, Vec<f64>>::new(&x)),
+                    Box::new(MatrixDesign::new(&x)),
                     Box::new(datafit),
                     Box::new(penalty.clone()),
                 )
@@ -394,7 +394,7 @@ fn lazy_normalization_preserves_restricted_values_and_predictions() {
     let x = Matrix::from_rows(&[&[0.0, 1.0], &[2.0, 0.0], &[4.0, 3.0], &[6.0, 1.0]]);
     let normalized = Matrix::from_rows(&[&[-1.5, -0.5], &[-0.5, -2.5], &[0.5, 3.5], &[1.5, -0.5]]);
     let y = [1.0, 2.0, -1.0, 4.0];
-    let solver = ProximalGradient::<Vec<f64>>::new().tolerance(1e-10);
+    let solver = ProximalGradient::new().tolerance(1e-10);
     for intercept in [false, true] {
         for mask in [vec![true, false], vec![false, true]] {
             let datafit = Gaussian::new(&y).fit_intercept(intercept);
@@ -445,7 +445,7 @@ fn lazy_normalization_preserves_restricted_values_and_predictions() {
 fn fits_validate_masks_and_parameters_without_features() {
     let x = Matrix::empty(3, 0);
     let y = [1.0, 2.0, 3.0];
-    let solver = ProximalGradient::<Vec<f64>>::new();
+    let solver = ProximalGradient::new();
     let fit = PenalizedProblem::new(&x, Gaussian::new(&y), Masked::new(vec![], L1::new(1.0)))
         .fit_with(&solver)
         .unwrap();

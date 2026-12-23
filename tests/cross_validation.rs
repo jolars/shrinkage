@@ -283,7 +283,7 @@ fn errors_identify_invalid_inputs_degenerate_training_and_nonconvergence() {
     let x = Matrix::from_rows(&[&[0.0], &[1.0], &[2.0], &[3.0]]);
     let folds = FoldAssignments::new(vec![0, 0, 1, 1]).unwrap();
     let cv = CrossValidation::new(folds);
-    let solver = HybridCoordinateDescent::<Vec<f64>>::new();
+    let solver = HybridCoordinateDescent::new();
     let problem = PenalizedProblem::new(
         &x,
         Binomial::new(&[0.0, 0.0, 1.0, 1.0]),
@@ -360,7 +360,7 @@ fn errors_identify_invalid_inputs_degenerate_training_and_nonconvergence() {
     assert_eq!(ties.one_standard_error_index(), 0);
     let limited = PenalizedProblem::new(&x, Gaussian::new(&y), L1::new(0.1))
         .cross_validate_path_with(
-            &shrinkage::ProximalGradient::<Vec<f64>>::new()
+            &shrinkage::ProximalGradient::new()
                 .max_iterations(1)
                 .initial_step(0.001)
                 .tolerance(1e-15),
@@ -392,7 +392,7 @@ fn every_hybrid_penalty_and_family_matches_independent_fits() {
     let y = [-1.0, 0.0, 1.0, 3.0, 2.0, 4.0, 5.0, 1.0];
     let binary = [0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0, 0.0];
     let cv = CrossValidation::new(FoldAssignments::stratified_binomial(&binary, 3, 42).unwrap());
-    let solver = HybridCoordinateDescent::<Vec<f64>>::new()
+    let solver = HybridCoordinateDescent::new()
         .tolerance(1e-8)
         .max_iterations(100_000);
     let options = PathOptions::new().nlambda(3).lambda_min_ratio(0.2);
@@ -621,8 +621,7 @@ impl<M> shrinkage::PathSolver<Problem<&M, Gaussian<'_>>, L1> for RefitFailure
 where
     M: shrinkage::lazymatrix::RawColumns<f64>
         + shrinkage::lazymatrix::ColumnStats<f64>
-        + shrinkage::lazymatrix::MatVecInto<Vec<f64>>
-        + shrinkage::lazymatrix::MatTransposeVecInto<Vec<f64>>,
+        + shrinkage::ProximalMatrix,
 {
     type Fit = shrinkage::ProximalFit;
     type Error = shrinkage::FitError<M::Error>;

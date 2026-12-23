@@ -1,6 +1,6 @@
 //! Dense Gaussian clustered lasso with native products and a free intercept.
 
-use faer::{Col, Mat};
+use faer::Mat;
 use shrinkage::{
     ClusteredLasso, Gaussian, HybridCoordinateDescent, PenalizedProblem, ProximalGradient,
     Termination,
@@ -12,8 +12,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map(|i| 2.0 + x[(i, 0)] + x[(i, 1)] - 0.5 * x[(i, 2)])
         .collect();
     let problem = PenalizedProblem::new(&x, Gaussian::new(&y), ClusteredLasso::new(0.05, 0.1));
-    let fit = problem.fit_with(&HybridCoordinateDescent::<Col<f64>>::new().tolerance(1e-9))?;
-    let baseline = problem.fit_with(&ProximalGradient::<Col<f64>>::new().tolerance(1e-9))?;
+    let fit = problem.fit_with(&HybridCoordinateDescent::new().tolerance(1e-9))?;
+    let baseline = problem.fit_with(&ProximalGradient::new().tolerance(1e-9))?;
     assert_eq!(fit.termination(), Termination::Converged);
     assert!((fit.objective() - baseline.objective()).abs() < 1e-8);
     println!("Coefficients: {:?}", fit.coefficients());

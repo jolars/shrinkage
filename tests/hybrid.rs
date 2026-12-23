@@ -113,7 +113,7 @@ fn typed_runtime_and_hybrid_fits_match_independent_qp_fixtures() {
         let objective = case["objective"].as_f64().unwrap();
         let baseline = problem
             .fit_with(
-                &ProximalGradient::<Vec<f64>>::new()
+                &ProximalGradient::new()
                     .tolerance(1e-8)
                     .max_iterations(100_000),
             )
@@ -160,7 +160,7 @@ fn typed_runtime_and_hybrid_fits_match_independent_qp_fixtures() {
         for policy in [HybridStep::default(), HybridStep::FixedBound] {
             let fit = problem
                 .fit_with(
-                    &HybridCoordinateDescent::<Vec<f64>>::new()
+                    &HybridCoordinateDescent::new()
                         .tolerance(1e-8)
                         .max_iterations(100_000)
                         .step_policy(policy),
@@ -333,11 +333,11 @@ fn budgets_cadence_and_backtracking_do_not_change_the_schedule() {
             max_backtracks: 100,
         },
     ] {
-        let options = HybridCoordinateDescent::<Vec<f64>>::new()
+        let options = HybridCoordinateDescent::new()
             .step_policy(policy)
             .tolerance(1e-30)
             .max_iterations(11);
-        let first = problem.fit_with(&options.clone().check_every(1)).unwrap();
+        let first = problem.fit_with(&options.check_every(1)).unwrap();
         let second = problem.fit_with(&options.check_every(100)).unwrap();
         assert_eq!(first.termination(), Termination::IterationLimit);
         assert_eq!(first.iterations(), 11);
@@ -349,7 +349,7 @@ fn budgets_cadence_and_backtracking_do_not_change_the_schedule() {
         assert_eq!(first.diagnostic_checks(), 12);
         assert_eq!(second.diagnostic_checks(), 2);
     }
-    let failed = problem.fit_with(&HybridCoordinateDescent::<Vec<f64>>::new().step_policy(
+    let failed = problem.fit_with(&HybridCoordinateDescent::new().step_policy(
         HybridStep::Backtracking {
             initial_curvature: Some(1e-4),
             max_backtracks: 0,
@@ -371,7 +371,7 @@ fn zero_and_nonzero_blocks_split_through_full_pg() {
     )
     .normalize(Normalization::None)
     .fit_with(
-        &HybridCoordinateDescent::<Vec<f64>>::new()
+        &HybridCoordinateDescent::new()
             .check_every(1)
             .tolerance(1e-12),
     )
@@ -407,7 +407,7 @@ fn compare_normalization(fit: &HybridFit, rows: &[Vec<f64>], y: &[f64], free_int
         ClusteredLasso::new(0.07, 0.03),
     )
     .normalize(Normalization::None)
-    .fit_with(&HybridCoordinateDescent::<Vec<f64>>::new().tolerance(1e-10))
+    .fit_with(&HybridCoordinateDescent::new().tolerance(1e-10))
     .unwrap();
     close(fit.objective(), reference.objective(), 1e-10);
     let raw = Matrix::from_rows(&rows.iter().map(Vec::as_slice).collect::<Vec<_>>());
@@ -452,7 +452,7 @@ fn lazy_normalization_and_supplied_metadata_preserve_predictions() {
                 ClusteredLasso::new(0.07, 0.03),
             )
             .normalize(normalization)
-            .fit_with(&HybridCoordinateDescent::<Vec<f64>>::new().tolerance(1e-10))
+            .fit_with(&HybridCoordinateDescent::new().tolerance(1e-10))
             .unwrap();
             compare_normalization(&fit, &rows, &y, free_intercept);
         }
@@ -464,7 +464,7 @@ fn lazy_normalization_and_supplied_metadata_preserve_predictions() {
         .normalize(Normalization::None)
         .with_centers(vec![0.5, -0.25])
         .with_scales(vec![2.0, 3.0])
-        .fit_with(&HybridCoordinateDescent::<Vec<f64>>::new().tolerance(1e-10))
+        .fit_with(&HybridCoordinateDescent::new().tolerance(1e-10))
         .unwrap();
         compare_normalization(&fit, &rows, &y, free_intercept);
         assert!(fit.preprocessing().centers_were_supplied());
@@ -482,7 +482,7 @@ fn cluster_labels_describe_optimization_scale() {
     )
     .normalize(Normalization::None)
     .with_scales(vec![1.0, 2.0])
-    .fit_with(&HybridCoordinateDescent::<Vec<f64>>::new())
+    .fit_with(&HybridCoordinateDescent::new())
     .unwrap();
     assert_eq!(fit.cluster_labels()[0], fit.cluster_labels()[1]);
     assert_ne!(fit.coefficients()[0], fit.coefficients()[1]);
@@ -499,7 +499,7 @@ fn empty_features_zero_design_and_invalid_settings() {
                 ClusteredLasso::new(0.0, 0.0),
             )
             .normalize(Normalization::None)
-            .fit_with(&HybridCoordinateDescent::<Vec<f64>>::new())
+            .fit_with(&HybridCoordinateDescent::new())
             .unwrap();
             assert_eq!(fit.termination(), Termination::Converged);
             assert_eq!(fit.iterations(), 0);
@@ -517,7 +517,7 @@ fn empty_features_zero_design_and_invalid_settings() {
         ClusteredLasso::new(0.1, 0.2),
     );
     for options in [
-        HybridCoordinateDescent::<Vec<f64>>::new().max_iterations(0),
+        HybridCoordinateDescent::new().max_iterations(0),
         HybridCoordinateDescent::new().cluster_sweeps(0),
         HybridCoordinateDescent::new().check_every(0),
         HybridCoordinateDescent::new().tolerance(0.0),
@@ -534,8 +534,7 @@ fn empty_features_zero_design_and_invalid_settings() {
     }
     assert!(matches!(
         problem.fit_with(
-            &HybridCoordinateDescent::<Vec<f64>>::new()
-                .terminate_on(StoppingCriterion::kkt_violation(1e-6))
+            &HybridCoordinateDescent::new().terminate_on(StoppingCriterion::kkt_violation(1e-6))
         ),
         Err(FitError::UnsupportedCombination { .. })
     ));
@@ -545,7 +544,7 @@ fn empty_features_zero_design_and_invalid_settings() {
         Box::new(ClusteredLasso::new(0.1, 0.2)),
     );
     assert!(matches!(
-        runtime.fit_with(&HybridCoordinateDescent::<Vec<f64>>::new()),
+        runtime.fit_with(&HybridCoordinateDescent::new()),
         Err(FitError::UnsupportedCombination { .. })
     ));
 }

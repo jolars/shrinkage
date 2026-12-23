@@ -2,7 +2,6 @@
 
 use std::hint::black_box;
 
-use faer::Col;
 use shrinkage::{
     Gaussian, HybridCoordinateDescent, Normalization, PenalizedProblem, Penalty, ProximalPenalty,
     Slope, Termination,
@@ -49,7 +48,7 @@ fn main() {
             let profiler = dhat::Profiler::builder().testing().build();
             let fit = problem
                 .fit_with(
-                    &HybridCoordinateDescent::<Col<f64>>::new()
+                    &HybridCoordinateDescent::new()
                         .tolerance(1e-8)
                         .max_iterations(100_000),
                 )

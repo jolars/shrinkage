@@ -10,7 +10,6 @@ use super::point::{self, Check, CheckContext, Kernel, Limits};
 use super::strong::StrongSet;
 use super::working_set::{WorkingSetPolicy, Workspace as WorkingSet};
 use super::{ObservedSolver, SolverObserver, StepKind, WorkingSetDiagnostics, gap_unavailable};
-use std::marker::PhantomData;
 
 use lazymatrix::{
     ColumnStats, DotSlice, ElemDivAssign, MatTransposeVecInto, MatVecInto, RawColumns,
@@ -88,10 +87,62 @@ where
     }
 }
 
+/// Matrix products used by proximal gradient and hybrid coordinate descent.
+///
+/// Implement this trait once for a custom matrix to select the owned buffer
+/// used for forward and transposed products. For example, a matrix that
+/// implements both products on `Vec<f64>` can use `type Vector = Vec<f64>;`.
+pub trait ProximalMatrix: MatVecInto<Self::Vector> + MatTransposeVecInto<Self::Vector> {
+    /// Owned work vector for this matrix's products.
+    type Vector: ProximalVector;
+}
+
+impl<M: ProximalMatrix + ?Sized> ProximalMatrix for &M {
+    type Vector = M::Vector;
+}
+
+impl<M: ProximalMatrix + ?Sized> ProximalMatrix for &mut M {
+    type Vector = M::Vector;
+}
+
+impl<M: ProximalMatrix> ProximalMatrix for lazymatrix::WithExecution<M> {
+    type Vector = M::Vector;
+}
+
+impl<M: lazymatrix::IndexedRowSource<f64>> ProximalMatrix for lazymatrix::IndexedRows<'_, M> {
+    type Vector = Vec<f64>;
+}
+
+#[cfg(feature = "faer_v0_24")]
+mod faer_matrices {
+    use super::ProximalMatrix;
+    use faer::{
+        Col, Mat, MatMut, MatRef,
+        sparse::{
+            SparseColMat, SparseColMatMut, SparseColMatRef, SparseRowMat, SparseRowMatMut,
+            SparseRowMatRef,
+        },
+    };
+
+    macro_rules! native_columns {
+        ($($matrix:ty),+ $(,)?) => {
+            $(impl ProximalMatrix for $matrix {
+                type Vector = Col<f64>;
+            })+
+        };
+    }
+
+    native_columns!(
+        Mat<f64>, MatRef<'_, f64>, MatMut<'_, f64>,
+        SparseColMat<usize, f64>, SparseColMatRef<'_, usize, f64>, SparseColMatMut<'_, usize, f64>,
+        SparseRowMat<usize, f64>, SparseRowMatRef<'_, usize, f64>, SparseRowMatMut<'_, usize, f64>,
+    );
+}
+
 /// Proximal gradient with backtracking for convex smooth predictor losses and
 /// complete convex proximal penalties.
 ///
-/// Use `faer::Col<f64>` for `V` with dense and sparse faer matrices.
+/// The matrix selects its work vector through [`ProximalMatrix`].
 /// No normalized design or Gram matrix is formed. LazyMatrix centers dense
 /// products before accumulation. Its generic scaled forward product still
 /// clones the input when the backend does not specialize normalization.
@@ -101,29 +152,28 @@ where
 ///
 /// ```
 /// # #[cfg(feature = "faer_v0_24")] {
-/// use faer::{Col, Mat};
+/// use faer::Mat;
 /// use shrinkage::{Gaussian, Problem, ProximalGradient, Ridge};
 /// let x = Mat::from_fn(3, 1, |i, _| i as f64);
 /// let y = [1.0, 3.0, 5.0];
 /// let fit = Problem::new(&x, Gaussian::new(&y))
-///     .with_solver(&ProximalGradient::<Col<f64>>::new())
+///     .with_solver(&ProximalGradient::new())
 ///     .fit(&Ridge::new(0.1))?;
 /// let predictions = fit.predict(&x)?;
 /// # }
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Copy, Debug)]
-pub struct ProximalGradient<V = Vec<f64>> {
+pub struct ProximalGradient {
     criterion: StoppingCriterion,
     max_iterations: usize,
     initial_step: f64,
     max_backtracks: usize,
     screening: bool,
     working_set_policy: WorkingSetPolicy,
-    vector: PhantomData<V>,
 }
 
-impl<V> ProximalGradient<V> {
+impl ProximalGradient {
     /// Use an absolute mapping tolerance of `1e-6`, 10,000 iterations, initial
     /// step one, and at most 100 step halvings per iteration.
     pub fn new() -> Self {
@@ -134,7 +184,6 @@ impl<V> ProximalGradient<V> {
             max_backtracks: 100,
             screening: true,
             working_set_policy: WorkingSetPolicy::Auto,
-            vector: PhantomData,
         }
     }
 
@@ -208,10 +257,9 @@ impl<V> ProximalGradient<V> {
         penalties: &[Q],
     ) -> Result<Vec<ProximalFit>, FitError<M::Error>>
     where
-        M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<V> + MatTransposeVecInto<V> + ?Sized,
+        M: RawColumns<f64> + ColumnStats<f64> + ProximalMatrix + ?Sized,
         D: SmoothDatafit,
         Q: ProximalPenalty,
-        V: ProximalVector,
     {
         let threshold = self.stopping_threshold(problem.datafit())?;
         if problem.datafit().n_obs() != problem.design().nrows() {
@@ -223,7 +271,7 @@ impl<V> ProximalGradient<V> {
             return Ok(Vec::new());
         }
         let prepared = problem.prepare(problem.datafit().fits_intercept())?;
-        let mut design = NativeDesign::<_, V>::new_screenable(prepared);
+        let mut design = NativeDesign::new_screenable(prepared);
         let solutions = iterate_path(&mut design, problem.datafit(), penalties, self, threshold)?;
         let preprocessing = design.into_preprocessing();
         solutions
@@ -283,7 +331,7 @@ impl<V> ProximalGradient<V> {
     }
 }
 
-impl<V> super::DesignLayout for ProximalGradient<V> {
+impl super::DesignLayout for ProximalGradient {
     fn prefers_column_major(&self, nrows: usize, ncols: usize) -> bool {
         // Selected products visit individual features. Full products can
         // benefit from keeping contiguous rows on tall designs.
@@ -291,7 +339,7 @@ impl<V> super::DesignLayout for ProximalGradient<V> {
     }
 }
 
-impl<V> Default for ProximalGradient<V> {
+impl Default for ProximalGradient {
     fn default() -> Self {
         Self::new()
     }
@@ -313,12 +361,11 @@ pub(crate) struct Solution {
     pub working_set: WorkingSetDiagnostics,
 }
 
-impl<M, D, P, V> Solver<Problem<&M, D>, P> for ProximalGradient<V>
+impl<M, D, P> Solver<Problem<&M, D>, P> for ProximalGradient
 where
-    M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<V> + MatTransposeVecInto<V> + ?Sized,
+    M: RawColumns<f64> + ColumnStats<f64> + ProximalMatrix + ?Sized,
     D: SmoothDatafit,
     P: ProximalPenalty,
-    V: ProximalVector,
 {
     type Fit = ProximalFit;
     type Error = FitError<M::Error>;
@@ -332,18 +379,17 @@ where
             ));
         }
         let prepared = problem.prepare(problem.datafit().fits_intercept())?;
-        let mut design = NativeDesign::<_, V>::new_screenable(prepared);
+        let mut design = NativeDesign::new_screenable(prepared);
         let solution = iterate(&mut design, problem.datafit(), penalty, self, threshold)?;
         ProximalFit::from_solution(solution, design.into_preprocessing())
     }
 }
 
-impl<M, D, P, V> ObservedSolver<Problem<&M, D>, P> for ProximalGradient<V>
+impl<M, D, P> ObservedSolver<Problem<&M, D>, P> for ProximalGradient
 where
-    M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<V> + MatTransposeVecInto<V> + ?Sized,
+    M: RawColumns<f64> + ColumnStats<f64> + ProximalMatrix + ?Sized,
     D: SmoothDatafit,
     P: ProximalPenalty,
-    V: ProximalVector,
 {
     fn solve_from_with_observer<O: SolverObserver + ?Sized>(
         &self,
@@ -360,7 +406,7 @@ where
             ));
         }
         let prepared = problem.prepare(problem.datafit().fits_intercept())?;
-        let mut design = NativeDesign::<_, V>::new_screenable(prepared);
+        let mut design = NativeDesign::new_screenable(prepared);
         let mut work = Workspace::new(design.nrows(), design.ncols());
         if let Some(initial) = initial {
             initial.apply(
@@ -416,11 +462,11 @@ impl Workspace {
     }
 }
 
-pub(crate) fn iterate<O, D, P, V>(
+pub(crate) fn iterate<O, D, P>(
     design: &mut O,
     datafit: &D,
     penalty: &P,
-    options: &ProximalGradient<V>,
+    options: &ProximalGradient,
     threshold: f64,
 ) -> Result<Solution, FitError<O::Error>>
 where
@@ -438,11 +484,11 @@ where
     )
 }
 
-pub(crate) fn iterate_observed<O, D, P, V, T>(
+pub(crate) fn iterate_observed<O, D, P, T>(
     design: &mut O,
     datafit: &D,
     penalty: &P,
-    options: &ProximalGradient<V>,
+    options: &ProximalGradient,
     threshold: f64,
     observer: &mut T,
 ) -> Result<Solution, FitError<O::Error>>
@@ -464,11 +510,11 @@ where
     )
 }
 
-pub(crate) fn iterate_path<O, D, P, V>(
+pub(crate) fn iterate_path<O, D, P>(
     design: &mut O,
     datafit: &D,
     penalties: &[P],
-    options: &ProximalGradient<V>,
+    options: &ProximalGradient,
     threshold: f64,
 ) -> Result<Vec<Solution>, FitError<O::Error>>
 where
@@ -485,11 +531,11 @@ where
     })
 }
 
-pub(crate) fn iterate_with_workspace<O, D, P, V>(
+pub(crate) fn iterate_with_workspace<O, D, P>(
     design: &mut O,
     datafit: &D,
     path_point: PathPoint<'_, P>,
-    options: &ProximalGradient<V>,
+    options: &ProximalGradient,
     threshold: f64,
     work: &mut Workspace,
 ) -> Result<Solution, FitError<O::Error>>
@@ -509,11 +555,11 @@ where
     )
 }
 
-pub(crate) fn iterate_with_workspace_observed<O, D, P, V, T>(
+pub(crate) fn iterate_with_workspace_observed<O, D, P, T>(
     design: &mut O,
     datafit: &D,
     path_point: PathPoint<'_, P>,
-    options: &ProximalGradient<V>,
+    options: &ProximalGradient,
     threshold: f64,
     work: &mut Workspace,
     observer: &mut T,
@@ -635,11 +681,11 @@ struct Trial {
     restricted: bool,
 }
 
-struct ProximalKernel<'a, O: ?Sized, D: ?Sized, P: ?Sized, V, T: ?Sized> {
+struct ProximalKernel<'a, O: ?Sized, D: ?Sized, P: ?Sized, T: ?Sized> {
     design: &'a mut O,
     datafit: &'a D,
     penalty: &'a P,
-    options: &'a ProximalGradient<V>,
+    options: &'a ProximalGradient,
     work: &'a mut Workspace,
     observer: &'a mut T,
     coefficients: Vec<f64>,
@@ -683,7 +729,7 @@ fn predict<O: ProximalDesign + ?Sized>(
     Ok(())
 }
 
-impl<O, D, P, V, T> ProximalKernel<'_, O, D, P, V, T>
+impl<O, D, P, T> ProximalKernel<'_, O, D, P, T>
 where
     O: ProximalDesign + ?Sized,
     D: SmoothDatafit + ?Sized,
@@ -995,7 +1041,7 @@ where
     }
 }
 
-impl<O, D, P, V, T> Kernel for ProximalKernel<'_, O, D, P, V, T>
+impl<O, D, P, T> Kernel for ProximalKernel<'_, O, D, P, T>
 where
     O: ProximalDesign + ?Sized,
     D: SmoothDatafit + ?Sized,
@@ -1236,7 +1282,7 @@ mod tests {
         let mut rotating = [work.coefficients.as_ptr(), work.candidate.as_ptr()];
         rotating.sort();
         let datafit = Gaussian::new(&[1.0, 3.0]).fit_intercept(false);
-        let options = ProximalGradient::<Vec<f64>>::new().tolerance(1e-10);
+        let options = ProximalGradient::new().tolerance(1e-10);
         let first = iterate_with_workspace(
             &mut design,
             &datafit,

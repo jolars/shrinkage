@@ -1,6 +1,6 @@
 //! Gaussian Group LASSO with explicit group weights and a free intercept.
 
-use faer::{Col, Mat};
+use faer::Mat;
 use shrinkage::{
     DisjointGroups, Gaussian, GroupLasso, Normalization, Problem, ProximalGradient, Termination,
     UncoveredPolicy,
@@ -25,7 +25,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     let fit = Problem::new(&x, Gaussian::new(&y))
         .normalize(Normalization::None)
-        .with_solver(&ProximalGradient::<Col<f64>>::new().tolerance(1e-10))
+        .with_solver(&ProximalGradient::new().tolerance(1e-10))
         .fit(&GroupLasso::new(0.5, groups))?;
     assert_eq!(fit.termination(), Termination::Converged);
     for (&actual, expected) in fit.coefficients().iter().zip([2.4, -3.2, 0.0]) {

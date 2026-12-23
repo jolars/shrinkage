@@ -6,10 +6,7 @@ use std::io::BufReader;
 use std::path::Path;
 use std::time::Instant;
 
-use faer::{
-    Col,
-    sparse::{SparseColMat, Triplet},
-};
+use faer::sparse::{SparseColMat, Triplet};
 use serde_json::Value;
 use shrinkage::{
     FitError, Gaussian, GraphFusedLasso, HybridCoordinateDescent, HybridFit,
@@ -107,17 +104,17 @@ impl Case {
 fn benchmark<P>(name: &str, case: &Case, penalties: [P; 2], repetitions: usize)
 where
     P: Clone + ProximalPenalty,
-    for<'a> HybridCoordinateDescent<Col<f64>>:
+    for<'a> HybridCoordinateDescent:
         Solver<Problem<&'a Design, Gaussian<'a>>, P, Fit = HybridFit, Error = FitError>,
 {
     let (design, y) = case.design();
     let n = y.len() as f64;
     let datafit = Gaussian::new(&y).fit_intercept(false);
-    let pg = ProximalGradient::<Col<f64>>::new()
+    let pg = ProximalGradient::new()
         .initial_step(n)
         .tolerance(TOLERANCE / n)
         .screening(false);
-    let hybrid = HybridCoordinateDescent::<Col<f64>>::new()
+    let hybrid = HybridCoordinateDescent::new()
         .tolerance(TOLERANCE / n)
         .screening(false);
     eprintln!(

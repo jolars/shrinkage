@@ -3,7 +3,6 @@
 use std::{hint::black_box, time::Duration};
 
 use criterion::{Criterion, criterion_group, criterion_main};
-use faer::Col;
 use shrinkage::{
     Gaussian, HybridCoordinateDescent, HybridStep, Normalization, PenalizedProblem,
     ProximalGradient, Termination,
@@ -19,7 +18,7 @@ fn solves(c: &mut Criterion) {
             let problem =
                 PenalizedProblem::new(&x, Gaussian::new(&y).fit_intercept(false), penalty.clone())
                     .normalize(Normalization::None);
-            let pg = ProximalGradient::<Col<f64>>::new()
+            let pg = ProximalGradient::new()
                 .tolerance(1e-8)
                 .max_iterations(100_000);
             let reference = problem.fit_with(&pg).unwrap();
@@ -36,7 +35,7 @@ fn solves(c: &mut Criterion) {
                 ("hybrid_backtracking", HybridStep::default()),
                 ("hybrid_fixed", HybridStep::FixedBound),
             ] {
-                let solver = HybridCoordinateDescent::<Col<f64>>::new()
+                let solver = HybridCoordinateDescent::new()
                     .tolerance(1e-8)
                     .max_iterations(100_000)
                     .step_policy(policy);
@@ -61,7 +60,7 @@ fn solves(c: &mut Criterion) {
                 });
             }
             for (label, budget) in [("setup_and_first_pg", 1), ("setup_sweeps_and_second_pg", 7)] {
-                let solver = HybridCoordinateDescent::<Col<f64>>::new()
+                let solver = HybridCoordinateDescent::new()
                     .tolerance(1e-14)
                     .max_iterations(budget);
                 group.bench_function(label, |b| {

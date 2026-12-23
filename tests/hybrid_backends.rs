@@ -19,13 +19,11 @@ mod dense {
     ];
     pub const Y: [f64; 5] = [1.0, -2.0, 3.0, 0.7, 2.0];
 
-    pub fn verify_paths<M, V>(x: &M)
+    pub fn verify_paths<M>(x: &M)
     where
         M: shrinkage::lazymatrix::RawColumns<f64>
             + shrinkage::lazymatrix::ColumnStats<f64>
-            + shrinkage::lazymatrix::MatVecInto<V>
-            + shrinkage::lazymatrix::MatTransposeVecInto<V>,
-        V: shrinkage::ProximalVector,
+            + shrinkage::ProximalMatrix,
     {
         use shrinkage::{
             Binomial, ChainFusedLasso, GraphFusedLasso, GroupLinf, HypergraphTotalVariation,
@@ -35,10 +33,10 @@ mod dense {
             .nlambda(3)
             .lambda_min_ratio(0.1)
             .early_stopping(false);
-        let solver = HybridCoordinateDescent::<V>::new()
+        let solver = HybridCoordinateDescent::new()
             .tolerance(1e-9)
             .max_iterations(100_000);
-        let cached = solver.clone().precompute_gram(true);
+        let cached = solver.precompute_gram(true);
         macro_rules! check {
             ($datafit:expr, $penalty:expr) => {{
                 let datafit = $datafit;
@@ -93,7 +91,7 @@ mod dense {
         );
         let reference =
             PenalizedProblem::new(&x, Gaussian::new(&Y), ClusteredLasso::new(0.03, 0.02))
-                .fit_with(&HybridCoordinateDescent::<Vec<f64>>::new().tolerance(1e-10))
+                .fit_with(&HybridCoordinateDescent::new().tolerance(1e-10))
                 .unwrap();
         assert_eq!(fit.termination(), Termination::Converged);
         assert!((fit.objective() - reference.objective()).abs() < 1e-10);
@@ -108,13 +106,11 @@ mod dense {
         );
     }
 
-    pub fn verify_chain<M, V>(x: &M)
+    pub fn verify_chain<M>(x: &M)
     where
         M: shrinkage::lazymatrix::RawColumns<f64>
             + shrinkage::lazymatrix::ColumnStats<f64>
-            + shrinkage::lazymatrix::MatVecInto<V>
-            + shrinkage::lazymatrix::MatTransposeVecInto<V>,
-        V: shrinkage::ProximalVector,
+            + shrinkage::ProximalMatrix,
     {
         use shrinkage::{ChainFusedLasso, Normalization, ProximalGradient};
         for free_intercept in [false, true] {
@@ -136,10 +132,10 @@ mod dense {
                     )
                     .normalize(normalization);
                     let hybrid = problem
-                        .fit_with(&HybridCoordinateDescent::<V>::new().tolerance(1e-9))
+                        .fit_with(&HybridCoordinateDescent::new().tolerance(1e-9))
                         .unwrap();
                     let pg = problem
-                        .fit_with(&ProximalGradient::<V>::new().tolerance(1e-9))
+                        .fit_with(&ProximalGradient::new().tolerance(1e-9))
                         .unwrap();
                     assert_eq!(hybrid.termination(), Termination::Converged);
                     assert_eq!(pg.termination(), Termination::Converged);
@@ -157,13 +153,11 @@ mod dense {
         }
     }
 
-    pub fn verify_slope<M, V>(x: &M)
+    pub fn verify_slope<M>(x: &M)
     where
         M: shrinkage::lazymatrix::RawColumns<f64>
             + shrinkage::lazymatrix::ColumnStats<f64>
-            + shrinkage::lazymatrix::MatVecInto<V>
-            + shrinkage::lazymatrix::MatTransposeVecInto<V>,
-        V: shrinkage::ProximalVector,
+            + shrinkage::ProximalMatrix,
     {
         use shrinkage::{Centering, Normalization, ProximalGradient, Scaling, Slope};
         for free_intercept in [false, true] {
@@ -189,10 +183,10 @@ mod dense {
                     )
                     .normalize(normalization);
                     let hybrid = problem
-                        .fit_with(&HybridCoordinateDescent::<V>::new().tolerance(1e-9))
+                        .fit_with(&HybridCoordinateDescent::new().tolerance(1e-9))
                         .unwrap();
                     let pg = problem
-                        .fit_with(&ProximalGradient::<V>::new().tolerance(1e-9))
+                        .fit_with(&ProximalGradient::new().tolerance(1e-9))
                         .unwrap();
                     assert_eq!(hybrid.termination(), Termination::Converged);
                     assert_eq!(pg.termination(), Termination::Converged);
@@ -222,13 +216,11 @@ mod dense {
         }
     }
 
-    pub fn verify_logistic<M, V>(x: &M)
+    pub fn verify_logistic<M>(x: &M)
     where
         M: shrinkage::lazymatrix::RawColumns<f64>
             + shrinkage::lazymatrix::ColumnStats<f64>
-            + shrinkage::lazymatrix::MatVecInto<V>
-            + shrinkage::lazymatrix::MatTransposeVecInto<V>,
-        V: shrinkage::ProximalVector,
+            + shrinkage::ProximalMatrix,
     {
         use shrinkage::{Binomial, ChainFusedLasso, Normalization, ProximalGradient, Slope};
         let y = [0.0, 0.8, 1.0, 0.2, 0.9];
@@ -247,11 +239,11 @@ mod dense {
                         )
                         .normalize(normalization);
                         let fit = problem
-                            .fit_with(&HybridCoordinateDescent::<V>::new().tolerance(1e-9))
+                            .fit_with(&HybridCoordinateDescent::new().tolerance(1e-9))
                             .unwrap();
                         let reference = problem
                             .fit_with(
-                                &ProximalGradient::<V>::new()
+                                &ProximalGradient::new()
                                     .tolerance(1e-10)
                                     .max_iterations(100_000),
                             )
@@ -287,13 +279,13 @@ fn faer_dense() {
             Gaussian::new(&dense::Y),
             ClusteredLasso::new(0.03, 0.02),
         )
-        .fit_with(&HybridCoordinateDescent::<faer::Col<f64>>::new().tolerance(1e-10))
+        .fit_with(&HybridCoordinateDescent::new().tolerance(1e-10))
         .unwrap(),
     );
-    dense::verify_chain::<_, faer::Col<f64>>(&x);
-    dense::verify_slope::<_, faer::Col<f64>>(&x);
-    dense::verify_logistic::<_, faer::Col<f64>>(&x);
-    dense::verify_paths::<_, faer::Col<f64>>(&x);
+    dense::verify_chain(&x);
+    dense::verify_slope(&x);
+    dense::verify_logistic(&x);
+    dense::verify_paths(&x);
 }
 
 #[test]
@@ -317,19 +309,19 @@ fn faer_borrowed_csc() {
             Gaussian::new(&dense::Y),
             ClusteredLasso::new(0.03, 0.02),
         )
-        .fit_with(&HybridCoordinateDescent::<faer::Col<f64>>::new().tolerance(1e-10))
+        .fit_with(&HybridCoordinateDescent::new().tolerance(1e-10))
         .unwrap(),
     );
-    dense::verify_chain::<_, faer::Col<f64>>(&x);
-    dense::verify_slope::<_, faer::Col<f64>>(&x);
-    dense::verify_logistic::<_, faer::Col<f64>>(&x);
-    dense::verify_paths::<_, faer::Col<f64>>(&x);
+    dense::verify_chain(&x);
+    dense::verify_slope(&x);
+    dense::verify_logistic(&x);
+    dense::verify_paths(&x);
 }
 
 #[test]
 fn hybrid_csc_matches_dense_and_materialized_normalization() {
+    use faer::Mat;
     use faer::sparse::{SparseColMat, Triplet};
-    use faer::{Col, Mat};
     use shrinkage::{
         Binomial, ChainFusedLasso, ClusteredLasso, Gaussian, HybridCoordinateDescent,
         Normalization, PenalizedProblem, Slope, Termination,
@@ -357,7 +349,7 @@ fn hybrid_csc_matches_dense_and_materialized_normalization() {
     let clustered = || ClusteredLasso::new(0.003, 0.003);
     let chain = || ChainFusedLasso::new(0.003, 0.003).with_weights(vec![1.0, 0.0, 2.0]);
     let slope = || Slope::new(vec![0.01, 0.006, 0.003, 0.001]);
-    let solver = HybridCoordinateDescent::<Col<f64>>::new().tolerance(1e-10);
+    let solver = HybridCoordinateDescent::new().tolerance(1e-10);
     for fit_intercept in [false, true] {
         for normalization in [
             Normalization::None,
@@ -438,13 +430,13 @@ fn faer_strided_view() {
             Gaussian::new(&dense::Y),
             ClusteredLasso::new(0.03, 0.02),
         )
-        .fit_with(&HybridCoordinateDescent::<faer::Col<f64>>::new().tolerance(1e-10))
+        .fit_with(&HybridCoordinateDescent::new().tolerance(1e-10))
         .unwrap(),
     );
-    dense::verify_chain::<_, faer::Col<f64>>(&x);
-    dense::verify_slope::<_, faer::Col<f64>>(&x);
-    dense::verify_logistic::<_, faer::Col<f64>>(&x);
-    dense::verify_paths::<_, faer::Col<f64>>(&x);
+    dense::verify_chain(&x);
+    dense::verify_slope(&x);
+    dense::verify_logistic(&x);
+    dense::verify_paths(&x);
 }
 
 #[test]
@@ -472,10 +464,10 @@ fn every_normalization_preset_agrees_with_proximal_gradient() {
             )
             .normalize(normalization);
             let hybrid = problem
-                .fit_with(&HybridCoordinateDescent::<faer::Col<f64>>::new().tolerance(1e-9))
+                .fit_with(&HybridCoordinateDescent::new().tolerance(1e-9))
                 .unwrap();
             let pg = problem
-                .fit_with(&ProximalGradient::<faer::Col<f64>>::new().tolerance(1e-9))
+                .fit_with(&ProximalGradient::new().tolerance(1e-9))
                 .unwrap();
             assert_eq!(hybrid.termination(), Termination::Converged);
             assert_eq!(pg.termination(), Termination::Converged);

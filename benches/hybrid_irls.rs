@@ -1,7 +1,6 @@
 //! Complete logistic fits, including preparation, reweighting, and diagnostics.
 
 use criterion::{Criterion, criterion_group, criterion_main};
-use faer::Col;
 use shrinkage::{
     Binomial, ChainFusedLasso, ClusteredLasso, HybridCoordinateDescent, Normalization,
     PenalizedProblem, ProximalGradient, Slope, Termination,
@@ -19,8 +18,8 @@ fn solves(c: &mut Criterion) {
                 ($name:literal, $penalty:expr) => {{
                     let penalty = $penalty;
                     let problem = PenalizedProblem::new(&x, Binomial::new(&y), penalty.clone()).normalize(Normalization::None);
-                    let solver = HybridCoordinateDescent::<Col<f64>>::new().tolerance(1e-7).max_iterations(100_000);
-                    let pg = ProximalGradient::<Col<f64>>::new().tolerance(1e-7).max_iterations(100_000);
+                    let solver = HybridCoordinateDescent::new().tolerance(1e-7).max_iterations(100_000);
+                    let pg = ProximalGradient::new().tolerance(1e-7).max_iterations(100_000);
                     let reference = problem.fit_with(&pg).unwrap();
                     let fit = problem.fit_with(&solver).unwrap();
                     assert_eq!(reference.termination(), Termination::Converged);

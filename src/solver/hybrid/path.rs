@@ -13,7 +13,7 @@ trait HybridPathDatafit: SmoothDatafit + NullModelDatafit + Copy {
     fn initial_intercept(&self) -> Result<f64, FitError> {
         Ok(0.0)
     }
-    fn validate_solver<V>(&self, solver: &HybridCoordinateDescent<V>) -> Result<f64, FitError> {
+    fn validate_solver(&self, solver: &HybridCoordinateDescent) -> Result<f64, FitError> {
         solver.validate(self)
     }
     fn path_deviance<P: ReducedCoordinatePenalty>(
@@ -21,17 +21,16 @@ trait HybridPathDatafit: SmoothDatafit + NullModelDatafit + Copy {
         work: &Workspace<P>,
         outer: &Self::Outer,
     ) -> Result<Option<f64>, FitError>;
-    fn fit<M, V, P>(
+    fn fit<M, P>(
         &self,
-        design: &mut NativeDesign<M, V>,
+        design: &mut NativeDesign<M>,
         point: PathPoint<'_, P>,
-        solver: &HybridCoordinateDescent<V>,
+        solver: &HybridCoordinateDescent,
         threshold: f64,
         work: (&mut Workspace<P>, &mut Self::Outer),
     ) -> Result<Solution, FitError<M::Error>>
     where
-        M: RawColumns<f64> + MatVecInto<V> + MatTransposeVecInto<V>,
-        V: ProximalVector,
+        M: RawColumns<f64> + crate::ProximalMatrix,
         P: ReducedCoordinatePenalty;
 }
 
@@ -48,17 +47,16 @@ impl HybridPathDatafit for Gaussian<'_> {
     ) -> Result<Option<f64>, FitError> {
         self.deviance(&work.product)
     }
-    fn fit<M, V, P>(
+    fn fit<M, P>(
         &self,
-        design: &mut NativeDesign<M, V>,
+        design: &mut NativeDesign<M>,
         point: PathPoint<'_, P>,
-        solver: &HybridCoordinateDescent<V>,
+        solver: &HybridCoordinateDescent,
         threshold: f64,
         work: (&mut Workspace<P>, &mut ()),
     ) -> Result<Solution, FitError<M::Error>>
     where
-        M: RawColumns<f64> + MatVecInto<V> + MatTransposeVecInto<V>,
-        V: ProximalVector,
+        M: RawColumns<f64> + crate::ProximalMatrix,
         P: ReducedCoordinatePenalty,
     {
         iterate_observed(
@@ -85,7 +83,7 @@ impl HybridPathDatafit for Binomial<'_> {
     ) -> Result<Option<f64>, FitError> {
         self.deviance(&outer.eta)
     }
-    fn validate_solver<V>(&self, solver: &HybridCoordinateDescent<V>) -> Result<f64, FitError> {
+    fn validate_solver(&self, solver: &HybridCoordinateDescent) -> Result<f64, FitError> {
         let threshold = solver.validate(self)?;
         if solver.max_outer_iterations == 0 || solver.max_inner_iterations == 0 {
             return Err(invalid(
@@ -94,17 +92,16 @@ impl HybridPathDatafit for Binomial<'_> {
         }
         Ok(threshold)
     }
-    fn fit<M, V, P>(
+    fn fit<M, P>(
         &self,
-        design: &mut NativeDesign<M, V>,
+        design: &mut NativeDesign<M>,
         point: PathPoint<'_, P>,
-        solver: &HybridCoordinateDescent<V>,
+        solver: &HybridCoordinateDescent,
         threshold: f64,
         work: (&mut Workspace<P>, &mut Self::Outer),
     ) -> Result<Solution, FitError<M::Error>>
     where
-        M: RawColumns<f64> + MatVecInto<V> + MatTransposeVecInto<V>,
-        V: ProximalVector,
+        M: RawColumns<f64> + crate::ProximalMatrix,
         P: ReducedCoordinatePenalty,
     {
         let (inner, outer) = work;
@@ -132,12 +129,11 @@ fn validate<D: SmoothDatafit, E>(n: usize, datafit: &D) -> Result<(), FitError<E
     Ok(())
 }
 
-impl<M, D, Q, V> PathSolver<Problem<&M, D>, Q> for HybridCoordinateDescent<V>
+impl<M, D, Q> PathSolver<Problem<&M, D>, Q> for HybridCoordinateDescent
 where
-    M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<V> + MatTransposeVecInto<V> + ?Sized,
+    M: RawColumns<f64> + ColumnStats<f64> + crate::ProximalMatrix + ?Sized,
     D: HybridPathDatafit,
     Q: ReducedCoordinatePenalty,
-    V: ProximalVector,
 {
     type Fit = HybridFit;
     type Error = FitError<M::Error>;
@@ -162,7 +158,7 @@ where
             return Ok(PathFit::explicit(Vec::new(), penalties));
         }
         let prepared = problem.prepare(datafit.fits_intercept())?;
-        let design = NativeDesign::<_, V>::new_screenable(prepared);
+        let design = NativeDesign::new_screenable(prepared);
         let intercept = datafit
             .initial_intercept()
             .map_err(|e| FitError::from_component(e, 0))?;
@@ -177,13 +173,12 @@ where
     }
 }
 
-impl<M, D, P, V> RegularizationPathSolver<Problem<&M, D>, P> for HybridCoordinateDescent<V>
+impl<M, D, P> RegularizationPathSolver<Problem<&M, D>, P> for HybridCoordinateDescent
 where
-    M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<V> + MatTransposeVecInto<V> + ?Sized,
+    M: RawColumns<f64> + ColumnStats<f64> + crate::ProximalMatrix + ?Sized,
     D: HybridPathDatafit,
     P: PathPenalty,
     P::AtStrength: ReducedCoordinatePenalty,
-    V: ProximalVector,
 {
     type Fit = HybridFit;
     type Penalty = P::AtStrength;
@@ -199,7 +194,7 @@ where
             .map_err(|e| FitError::from_component(e, 0))?;
         validate(problem.design().nrows(), problem.datafit())?;
         let prepared = problem.prepare(problem.datafit().fits_intercept())?;
-        let mut design = NativeDesign::<_, V>::new_screenable(prepared);
+        let mut design = NativeDesign::new_screenable(prepared);
         let (_, gradient) = crate::path::null_state(&mut design, problem.datafit())?;
         template
             .maximum_penalty(&gradient)
@@ -219,7 +214,7 @@ where
         let (n, p) = (problem.design().nrows(), problem.design().ncols());
         validate(n, datafit)?;
         let prepared = problem.prepare(datafit.fits_intercept())?;
-        let mut design = NativeDesign::<_, V>::new_screenable(prepared);
+        let mut design = NativeDesign::new_screenable(prepared);
         let (intercept, gradient) = crate::path::null_state(&mut design, datafit)?;
         let sequence = options
             .sequence(template, &gradient, n, p)
@@ -234,19 +229,18 @@ where
     }
 }
 
-fn fit_prepared<M, D, P, V>(
-    solver: &HybridCoordinateDescent<V>,
-    mut design: NativeDesign<&M, V>,
+fn fit_prepared<M, D, P>(
+    solver: &HybridCoordinateDescent,
+    mut design: NativeDesign<&M>,
     datafit: &D,
     threshold: f64,
     intercept: f64,
     plan: PathPlan<P>,
 ) -> Result<PathFit<HybridFit, P>, FitError<M::Error>>
 where
-    M: RawColumns<f64> + MatVecInto<V> + MatTransposeVecInto<V> + ?Sized,
+    M: RawColumns<f64> + crate::ProximalMatrix + ?Sized,
     D: HybridPathDatafit,
     P: ReducedCoordinatePenalty,
-    V: ProximalVector,
 {
     let (n, p) = (design.nrows(), design.ncols());
     let mut inner = Workspace::<P>::new(n, p);
@@ -274,8 +268,8 @@ where
     path.try_map_fits(|solution| HybridFit::from_solution(solution, preprocessing.clone()))
 }
 
-impl<D: SmoothDatafit, Q: crate::ProximalPenalty, V>
-    PathSolver<Problem<Box<dyn RuntimeDesign + '_>, D>, Q> for HybridCoordinateDescent<V>
+impl<D: SmoothDatafit, Q: crate::ProximalPenalty>
+    PathSolver<Problem<Box<dyn RuntimeDesign + '_>, D>, Q> for HybridCoordinateDescent
 {
     type Fit = HybridFit;
     type Error = FitError<BackendError>;
@@ -288,9 +282,9 @@ impl<D: SmoothDatafit, Q: crate::ProximalPenalty, V>
     }
 }
 
-impl<D: crate::PathDatafit, P: PathPenalty, V>
+impl<D: crate::PathDatafit, P: PathPenalty>
     RegularizationPathSolver<Problem<Box<dyn RuntimeDesign + '_>, D>, P>
-    for HybridCoordinateDescent<V>
+    for HybridCoordinateDescent
 {
     type Fit = HybridFit;
     type Penalty = P::AtStrength;

@@ -203,8 +203,8 @@ where
                                 PointFit::model(NativeFit::Hybrid(Box::new(fit)), family)
                             })
                         }
-                        Method::Proximal(settings) => {
-                            validate!(datafit, settings.solver::<Col<f64>>(), |fit| {
+                        Method::Proximal(solver) => {
+                            validate!(datafit, solver, |fit| {
                                 PointFit::model(NativeFit::Proximal(Box::new(fit)), family)
                             })
                         }

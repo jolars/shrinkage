@@ -14,14 +14,14 @@ transitions can split blocks and reactivate selected zero coefficients.
 ## Fit clustered lasso
 
 ```rust
-use faer::{Col, Mat};
+use faer::Mat;
 use shrinkage::{ClusteredLasso, Gaussian, HybridCoordinateDescent, Problem, Termination};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let x = Mat::from_fn(8, 3, |i, j| ((i * 7 + j * 3) % 11) as f64 - 5.0);
     let y: Vec<_> = (0..8).map(|i| 2.0 + x[(i, 0)] + x[(i, 1)]).collect();
     let fit = Problem::new(&x, Gaussian::new(&y))
-        .with_solver(&HybridCoordinateDescent::<Col<f64>>::new())
+        .with_solver(&HybridCoordinateDescent::new())
         .fit(&ClusteredLasso::new(0.05, 0.1))?;
     assert_eq!(fit.termination(), Termination::Converged);
     println!("Cluster labels: {:?}", fit.cluster_labels());

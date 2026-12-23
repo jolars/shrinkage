@@ -7,7 +7,7 @@
 use std::{hint::black_box, time::Instant};
 
 use faer::{
-    Col, Mat,
+    Mat,
     sparse::{SparseColMat, Triplet},
 };
 use shrinkage::{
@@ -242,7 +242,7 @@ fn main() {
                 let problem =
                     PenalizedProblem::new(&csc, datafit, penalty.clone()).normalize(Normalization::None);
                 $(
-                    let solver = $solver::<Col<f64>>::new()
+                    let solver = $solver::new()
                         .tolerance(TOLERANCE)
                         .max_iterations(100_000);
                     let label = format!("{},{regime},{},{},{n},{p}", $loss_name, $name, $solver_name);

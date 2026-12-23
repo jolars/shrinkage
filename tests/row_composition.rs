@@ -151,7 +151,7 @@ fn row_compositions_match_analytic_fits_and_keep_intercepts_unpenalized() {
     let coefficients = [2.0_f64, -3.0, 0.1, -1.0, 0.0, 4.0];
     let y = [6.1, -0.1, 9.9, 4.1, 3.0, -5.0, -7.0, 1.0];
     let layout = CoefficientLayout::new(3, 2).unwrap();
-    let solver = ProximalGradient::<Vec<f64>>::new().tolerance(1e-10);
+    let solver = ProximalGradient::new().tolerance(1e-10);
     for (axis, mask) in [
         (PenaltyAxis::Responses, vec![true, false]),
         (PenaltyAxis::Features, vec![true, false, true]),
@@ -169,7 +169,7 @@ fn row_compositions_match_analytic_fits_and_keep_intercepts_unpenalized() {
                     .fit_with(&solver)
                     .unwrap();
                 let runtime = RuntimeMultivariateProblem::new(
-                    Box::new(MatrixDesign::<_, Vec<f64>>::new(&x)),
+                    Box::new(MatrixDesign::new(&x)),
                     datafit,
                     AxisPenalty::new(
                         layout,
@@ -226,7 +226,7 @@ fn feature_row_masks_match_independent_normalized_response_fits() {
     let x = Matrix::from_rows(&[&[0.0, 1.0], &[2.0, 0.0], &[4.0, 3.0], &[6.0, 1.0]]);
     let y = [1.0, 2.0, -1.0, 4.0, -3.0, 2.0, 0.0, 1.0, 7.0, 7.0, 7.0, 7.0];
     let layout = CoefficientLayout::new(2, 3).unwrap();
-    let solver = ProximalGradient::<Vec<f64>>::new().tolerance(1e-10);
+    let solver = ProximalGradient::new().tolerance(1e-10);
     for normalization in [
         Normalization::None,
         Normalization::Auto,
@@ -296,7 +296,7 @@ fn empty_rows_and_zero_scales_still_validate_masks_and_parameters() {
             ),
         ),
     )
-    .fit_with(&ProximalGradient::<Vec<f64>>::new().tolerance(1e-10))
+    .fit_with(&ProximalGradient::new().tolerance(1e-10))
     .unwrap();
     assert_eq!(fit.termination(), Termination::Converged);
     assert!(fit.coefficients().is_empty());

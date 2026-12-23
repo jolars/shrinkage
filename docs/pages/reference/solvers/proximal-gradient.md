@@ -15,13 +15,13 @@ penalties, compatible wrappers, and explicit multivariate layouts.
 ## Fit Gaussian ridge
 
 ```rust
-use faer::{Col, Mat};
+use faer::Mat;
 use shrinkage::{Gaussian, Problem, ProximalGradient, Ridge, Termination};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let x = Mat::from_fn(3, 1, |i, _| i as f64);
     let fit = Problem::new(&x, Gaussian::new(&[1.0, 3.0, 5.0]))
-        .with_solver(&ProximalGradient::<Col<f64>>::new())
+        .with_solver(&ProximalGradient::new())
         .fit(&Ridge::new(0.1))?;
     assert_eq!(fit.termination(), Termination::Converged);
     println!("Coefficients: {:?}", fit.coefficients());
@@ -42,9 +42,10 @@ intercept optimized when enabled. Add an absolute tolerance with
 `StoppingCriterion::DualityGap { absolute, relative }`. When the null loss is
 zero, the threshold equals the absolute tolerance.
 
-Use `ProximalGradient::<faer::Col<f64>>::new()` for dense and sparse faer
-matrices. Designs need forward and transposed products plus preprocessing
-capabilities. The iteration reuses its product and proximal workspaces.
+The same solver can fit dense and sparse faer matrices. For a custom matrix,
+implement `ProximalMatrix` and set `type Vector` to the owned vector used by its
+forward and transposed products. Both proximal gradient and hybrid coordinate
+descent use this type for their work buffers.
 
 Typed and runtime problems share the solver. Explicit paths accept compatible
 penalty sequences; automatic paths additionally need `PathPenalty`.

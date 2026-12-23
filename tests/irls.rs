@@ -397,7 +397,7 @@ fn ridge_and_elastic_net_match_proximal_gradient() {
         let problem = PenalizedProblem::new(&x, Binomial::new(&y), ElasticNet::new(l1, l2));
         let fit = problem.fit_with(&Irls::new().tolerance(1e-10)).unwrap();
         let other = problem
-            .fit_with(&ProximalGradient::<Vec<f64>>::new().tolerance(1e-10))
+            .fit_with(&ProximalGradient::new().tolerance(1e-10))
             .unwrap();
         close(fit.objective(), other.objective());
         for (a, b) in fit.coefficients().iter().zip(other.coefficients()) {

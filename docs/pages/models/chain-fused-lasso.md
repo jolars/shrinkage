@@ -13,7 +13,7 @@ Enable your matrix integration, such as `faer_v0_24`, and compose the design,
 loss, and penalty:
 
 ```rust
-use faer::{Col, Mat};
+use faer::Mat;
 use shrinkage::{ChainFusedLasso, Gaussian, HybridCoordinateDescent, Problem, Termination};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -23,7 +23,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .collect();
     let penalty = ChainFusedLasso::new(0.05, 0.2).with_weights(vec![1.0, 0.5, 0.0, 2.0]);
     let fit = Problem::new(&x, Gaussian::new(&y))
-        .with_solver(&HybridCoordinateDescent::<Col<f64>>::new())
+        .with_solver(&HybridCoordinateDescent::new())
         .fit(&penalty)?;
     assert_eq!(fit.termination(), Termination::Converged);
     println!("Coefficients: {:?}", fit.coefficients());
@@ -76,8 +76,8 @@ fit reports the objective, mapping, termination reason, PG steps, sweeps,
 diagnostic checks, and backtracks. An iteration limit does not certify
 convergence. No chain-specific duality gap is implemented.
 
-Use `ProximalGradient::<Col<f64>>::new()` on the same problem for the reference
-solver. The complete prox applies weighted taut strings followed by uniform L1
+Use `ProximalGradient::new()` on the same problem for the reference solver. The
+complete prox applies weighted taut strings followed by uniform L1
 soft-thresholding in `O(p)` time with reusable `O(p)` scratch. Runtime problems
 support PG. Hybrid fits use typed Gaussian or binomial problems with dense or
 CSC input. A dense aggregate set costs approximately `8 * n * K` bytes for `K`

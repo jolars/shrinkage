@@ -1,4 +1,4 @@
-use lazymatrix::{ColumnStats, MatTransposeVecInto, MatVecInto, RawColumns};
+use lazymatrix::{ColumnStats, RawColumns};
 
 use super::PathPlan;
 use crate::error::{finite, invalid};
@@ -6,15 +6,14 @@ use crate::solver::proximal::{NativeDesign, Solution, Workspace, iterate_with_wo
 use crate::{
     BackendError, FitError, NullModelDatafit, PathFit, PathOptions, PathPenalty, PathSolver,
     PenaltyMaximum, Problem, ProximalDesign, ProximalFit, ProximalGradient, ProximalPenalty,
-    ProximalVector, RegularizationPathSolver, RuntimeDesign, SmoothDatafit,
+    RegularizationPathSolver, RuntimeDesign, SmoothDatafit,
 };
 
-impl<M, D, Q, V> PathSolver<Problem<&M, D>, Q> for ProximalGradient<V>
+impl<M, D, Q> PathSolver<Problem<&M, D>, Q> for ProximalGradient
 where
-    M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<V> + MatTransposeVecInto<V> + ?Sized,
+    M: RawColumns<f64> + ColumnStats<f64> + crate::ProximalMatrix + ?Sized,
     D: SmoothDatafit,
     Q: ProximalPenalty,
-    V: ProximalVector,
 {
     type Fit = ProximalFit;
     type Error = FitError<M::Error>;
@@ -29,7 +28,7 @@ where
             return Ok(PathFit::explicit(Vec::new(), penalties));
         }
         let prepared = problem.prepare(problem.datafit().fits_intercept())?;
-        let mut design = NativeDesign::<_, V>::new_screenable(prepared);
+        let mut design = NativeDesign::new_screenable(prepared);
         let path = fit_prepared(
             &mut design,
             problem.datafit(),
@@ -44,13 +43,12 @@ where
     }
 }
 
-impl<M, D, P, V> RegularizationPathSolver<Problem<&M, D>, P> for ProximalGradient<V>
+impl<M, D, P> RegularizationPathSolver<Problem<&M, D>, P> for ProximalGradient
 where
-    M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<V> + MatTransposeVecInto<V> + ?Sized,
+    M: RawColumns<f64> + ColumnStats<f64> + crate::ProximalMatrix + ?Sized,
     D: SmoothDatafit + NullModelDatafit,
     P: PathPenalty,
     P::AtStrength: ProximalPenalty,
-    V: ProximalVector,
 {
     type Fit = ProximalFit;
     type Penalty = P::AtStrength;
@@ -63,7 +61,7 @@ where
         self.stopping_threshold(problem.datafit())?;
         validate_rows(problem.design().nrows(), problem.datafit())?;
         let prepared = problem.prepare(problem.datafit().fits_intercept())?;
-        let mut design = NativeDesign::<_, V>::new_screenable(prepared);
+        let mut design = NativeDesign::new_screenable(prepared);
         let (_, gradient) = null_state(&mut design, problem.datafit())?;
         template
             .maximum_penalty(&gradient)
@@ -79,7 +77,7 @@ where
         let threshold = self.stopping_threshold(problem.datafit())?;
         validate_rows(problem.design().nrows(), problem.datafit())?;
         let prepared = problem.prepare(problem.datafit().fits_intercept())?;
-        let mut design = NativeDesign::<_, V>::new_screenable(prepared);
+        let mut design = NativeDesign::new_screenable(prepared);
         let path = automatic(
             &mut design,
             problem.datafit(),
@@ -93,7 +91,7 @@ where
     }
 }
 
-impl<D, Q> PathSolver<Problem<Box<dyn RuntimeDesign + '_>, D>, Q> for ProximalGradient<Vec<f64>>
+impl<D, Q> PathSolver<Problem<Box<dyn RuntimeDesign + '_>, D>, Q> for ProximalGradient
 where
     D: SmoothDatafit,
     Q: ProximalPenalty,
@@ -130,8 +128,7 @@ where
     }
 }
 
-impl<D, P> RegularizationPathSolver<Problem<Box<dyn RuntimeDesign + '_>, D>, P>
-    for ProximalGradient<Vec<f64>>
+impl<D, P> RegularizationPathSolver<Problem<Box<dyn RuntimeDesign + '_>, D>, P> for ProximalGradient
 where
     D: SmoothDatafit + NullModelDatafit,
     P: PathPenalty,
@@ -227,11 +224,11 @@ where
     Ok((intercepts[0], gradient))
 }
 
-fn automatic<O, D, P, V>(
+fn automatic<O, D, P>(
     design: &mut O,
     datafit: &D,
     template: &P,
-    solver: &ProximalGradient<V>,
+    solver: &ProximalGradient,
     options: &PathOptions,
     threshold: f64,
 ) -> Result<PathFit<Solution, P::AtStrength>, FitError<O::Error>>
@@ -240,7 +237,6 @@ where
     D: SmoothDatafit + NullModelDatafit,
     P: PathPenalty,
     P::AtStrength: ProximalPenalty,
-    V: ProximalVector,
 {
     let (intercept, gradient) = null_state(design, datafit)?;
     let sequence = options
@@ -257,10 +253,10 @@ where
     })
 }
 
-fn fit_prepared<O, D, P, V>(
+fn fit_prepared<O, D, P>(
     design: &mut O,
     datafit: &D,
-    solver: &ProximalGradient<V>,
+    solver: &ProximalGradient,
     threshold: f64,
     intercept: f64,
     plan: PathPlan<P>,
@@ -270,7 +266,6 @@ where
     O: ProximalDesign + ?Sized,
     D: SmoothDatafit,
     P: ProximalPenalty,
-    V: ProximalVector,
 {
     let mut work = Workspace::new(design.nrows(), design.ncols());
     work.intercept = intercept;

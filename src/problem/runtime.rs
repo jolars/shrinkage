@@ -1,8 +1,8 @@
 //! Runtime composition without instantiating every combination of components.
 
-use std::{error::Error, marker::PhantomData};
+use std::error::Error;
 
-use lazymatrix::{ColumnStats, MatTransposeVecInto, MatVecInto, RawColumns};
+use lazymatrix::{ColumnStats, RawColumns};
 
 use crate::error::{invalid, unsupported};
 use crate::problem::{prepare_normalization, validate_matrix};
@@ -11,7 +11,7 @@ use crate::solver::proximal::{NativeDesign, SelectedColumns, iterate, iterate_pa
 use crate::{
     BackendError, CoordinateDescent, FitError, LassoFit, Normalization, PenalizedProblem,
     Preprocessing, Problem, ProximalDesign, ProximalFit, ProximalGradient, ProximalPenalty,
-    ProximalVector, SmoothDatafit, Solver,
+    SmoothDatafit, Solver,
 };
 
 /// A problem whose design, smooth datafit, and complete proximal term are
@@ -22,7 +22,7 @@ use crate::{
 /// already composed typed problem. Use [`MatrixDesign`] to adapt each concrete
 /// backend once, independently of the chosen datafit and penalty.
 ///
-/// [`ProximalGradient<Vec<f64>>`] fits this problem, while adapters retain each
+/// [`ProximalGradient`] fits this problem, while adapters retain each
 /// backend's native vector type. Normalization and supplied vectors use the
 /// same builders and semantics as the typed [`Problem`].
 /// Selecting [`CoordinateDescent`] returns [`FitError::UnsupportedCombination`]
@@ -51,12 +51,12 @@ use crate::{
 ///
 /// ```
 /// # #[cfg(feature = "faer_v0_24")] {
-/// use faer::{Col, Mat};
+/// use faer::Mat;
 /// use shrinkage::{Gaussian, MatrixDesign, ProximalGradient, Ridge, RuntimeProblem};
 /// let x = Mat::from_fn(3, 1, |i, _| i as f64);
 /// let y = [1.0, 3.0, 5.0];
 /// let problem = RuntimeProblem::new(
-///     Box::new(MatrixDesign::<_, Col<f64>>::new(&x)),
+///     Box::new(MatrixDesign::new(&x)),
 ///     Box::new(Gaussian::new(&y)),
 ///     Box::new(Ridge::new(0.1)),
 /// );
@@ -131,28 +131,23 @@ pub trait RuntimeDesign {
 
 /// A borrowed concrete LazyMatrix backend for runtime proximal composition.
 ///
-/// `V` is the native vector accepted by the backend's products. This adapter
+/// The matrix selects its work vector through [`crate::ProximalMatrix`]. This adapter
 /// retains static column access and never depends on a datafit or penalty type.
-pub struct MatrixDesign<'a, M: ?Sized, V = Vec<f64>> {
+pub struct MatrixDesign<'a, M: ?Sized> {
     matrix: &'a M,
-    vector: PhantomData<V>,
 }
 
-impl<'a, M: ?Sized, V> MatrixDesign<'a, M, V> {
+impl<'a, M: ?Sized> MatrixDesign<'a, M> {
     /// Borrow a backend; validation and normalization occur during fitting.
     pub fn new(matrix: &'a M) -> Self {
-        Self {
-            matrix,
-            vector: PhantomData,
-        }
+        Self { matrix }
     }
 }
 
-impl<M, V> RuntimeDesign for MatrixDesign<'_, M, V>
+impl<M> RuntimeDesign for MatrixDesign<'_, M>
 where
-    M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<V> + MatTransposeVecInto<V> + ?Sized,
+    M: RawColumns<f64> + ColumnStats<f64> + crate::ProximalMatrix + ?Sized,
     M::Error: Error + 'static,
-    V: ProximalVector + 'static,
 {
     fn nrows(&self) -> usize {
         self.matrix.nrows()
@@ -176,19 +171,18 @@ where
         let prepared =
             prepare_normalization(self.matrix, normalization, centers, scales, fit_intercept)
                 .map_err(FitError::erase_backend)?;
-        Ok(Box::new(ErasedDesign(
-            NativeDesign::<_, V>::new_screenable(prepared),
-        )))
+        Ok(Box::new(ErasedDesign(NativeDesign::new_screenable(
+            prepared,
+        ))))
     }
 }
 
-struct ErasedDesign<M: lazymatrix::MatrixErrorType, V>(NativeDesign<M, V>);
+struct ErasedDesign<M: crate::ProximalMatrix>(NativeDesign<M>);
 
-impl<M, V> ProximalDesign for ErasedDesign<M, V>
+impl<M> ProximalDesign for ErasedDesign<M>
 where
-    M: MatVecInto<V> + MatTransposeVecInto<V>,
+    M: crate::ProximalMatrix,
     M::Error: Error + 'static,
-    V: ProximalVector,
 {
     type Error = BackendError;
 
@@ -231,11 +225,10 @@ where
     }
 }
 
-impl<M, V> ScreeningDesign for ErasedDesign<M, V>
+impl<M> ScreeningDesign for ErasedDesign<M>
 where
-    M: MatVecInto<V> + MatTransposeVecInto<V>,
+    M: crate::ProximalMatrix,
     M::Error: Error + 'static,
-    V: ProximalVector,
 {
     type Error = BackendError;
 
@@ -260,11 +253,10 @@ where
     }
 }
 
-impl<M, V> SelectedColumns for ErasedDesign<M, V>
+impl<M> SelectedColumns for ErasedDesign<M>
 where
-    M: MatVecInto<V> + MatTransposeVecInto<V>,
+    M: crate::ProximalMatrix,
     M::Error: Error + 'static,
-    V: ProximalVector,
 {
     type Error = BackendError;
 
@@ -291,7 +283,7 @@ where
     }
 }
 
-impl ProximalGradient<Vec<f64>> {
+impl ProximalGradient {
     /// Fit runtime-selected penalties in order with one prepared design.
     ///
     /// Reuses native products and iteration storage and warms each point from
@@ -337,7 +329,7 @@ impl ProximalGradient<Vec<f64>> {
 }
 
 impl<D: SmoothDatafit, P: ProximalPenalty> Solver<Problem<Box<dyn RuntimeDesign + '_>, D>, P>
-    for ProximalGradient<Vec<f64>>
+    for ProximalGradient
 {
     type Fit = ProximalFit;
     type Error = FitError<BackendError>;
@@ -379,7 +371,7 @@ impl<D: SmoothDatafit, P: ProximalPenalty> Solver<Problem<Box<dyn RuntimeDesign 
         Err(unsupported(
             "CoordinateDescent",
             "runtime proximal oracles do not expose Gaussian/L1 coordinate updates or a dual certificate",
-            "use ProximalGradient<Vec<f64>> for RuntimeProblem, or a typed Problem with Gaussian and L1 for CoordinateDescent",
+            "use ProximalGradient for RuntimeProblem, or a typed Problem with Gaussian and L1 for CoordinateDescent",
         ))
     }
 }

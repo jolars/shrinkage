@@ -48,6 +48,9 @@
 //! cross-validation instead copies selected entries into owned fold matrices
 //! once, keeping repeated solver sweeps on that storage.
 
+#[cfg(test)]
+extern crate self as shrinkage;
+
 pub mod cross_validation;
 pub mod datafit;
 pub mod error;
@@ -109,8 +112,9 @@ pub use screening::{
 pub use solver::DesignLayout;
 pub use solver::{
     CoordinateDescent, HybridCoordinateDescent, HybridStep, InitialPoint, Irls, ObservedSolver,
-    ProximalDesign, ProximalGradient, ProximalVector, SelectedColumns, Solver, SolverObserver,
-    SolverStep, StepKind, StoppingCriterion, WorkingSetDiagnostics, WorkingSetPolicy,
+    ProximalDesign, ProximalGradient, ProximalMatrix, ProximalVector, SelectedColumns, Solver,
+    SolverObserver, SolverStep, StepKind, StoppingCriterion, WorkingSetDiagnostics,
+    WorkingSetPolicy,
 };
 
 /// Matrix capabilities, borrowed columns, and lazy normalization.

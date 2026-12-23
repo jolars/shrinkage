@@ -132,7 +132,7 @@ fn response_axis_penalty_fits_coupled_coefficients_jointly() {
     let layout = CoefficientLayout::new(2, 2).unwrap();
     let datafit = MultivariateGaussian::new(&y, 4, 2).fit_intercept(false);
     let term = AxisPenalty::new(layout, PenaltyAxis::Responses, EuclideanNorm(0.5));
-    let solver = ProximalGradient::<Vec<f64>>::new().tolerance(1e-10);
+    let solver = ProximalGradient::new().tolerance(1e-10);
     let fit = PenalizedProblem::new(&x, datafit, term.clone())
         .normalize(Normalization::None)
         .fit_with(&solver)
@@ -146,7 +146,7 @@ fn response_axis_penalty_fits_coupled_coefficients_jointly() {
         datafit.value(&fit.predict(&x).unwrap()).unwrap() + term.value(fit.coefficients()).unwrap(),
     );
     let runtime = RuntimeMultivariateProblem::new(
-        Box::new(MatrixDesign::<_, Vec<f64>>::new(&x)),
+        Box::new(MatrixDesign::new(&x)),
         datafit,
         AxisPenalty::new(layout, PenaltyAxis::Responses, Box::new(EuclideanNorm(0.5))),
     )
@@ -172,7 +172,7 @@ fn separable_fits_match_independent_responses_including_normalization() {
         1.0, 2.0, -1.0, 4.0, 2.0, -4.0, 3.0, 0.5, 1.0, 2.0, 7.0, 7.0, 7.0, 7.0, 7.0,
     ];
     let layout = CoefficientLayout::new(2, 3).unwrap();
-    let solver = ProximalGradient::<Vec<f64>>::new()
+    let solver = ProximalGradient::new()
         .tolerance(1e-10)
         .max_iterations(100_000);
     for intercept in [false, true] {
@@ -237,7 +237,7 @@ fn supplied_normalization_preserves_joint_predictions_and_penalty_scale() {
     let normalized = Matrix::from_rows(&[&[-1.5, -0.5], &[-0.5, -2.5], &[0.5, 3.5], &[1.5, -0.5]]);
     let y = [1.0, 2.0, -1.0, 4.0, -3.0, 2.0, 0.0, 1.0];
     let layout = CoefficientLayout::new(2, 2).unwrap();
-    let solver = ProximalGradient::<Vec<f64>>::new()
+    let solver = ProximalGradient::new()
         .tolerance(1e-10)
         .max_iterations(100_000);
     for intercept in [false, true] {
@@ -299,7 +299,7 @@ fn zero_features_and_single_response_keep_intercepts_and_shapes_explicit() {
     let y = [1.0, 2.0, 3.0, -3.0, 1.0, -1.0];
     let layout = CoefficientLayout::new(0, 2).unwrap();
     assert!(layout.is_empty());
-    let solver = ProximalGradient::<Vec<f64>>::new().tolerance(1e-10);
+    let solver = ProximalGradient::new().tolerance(1e-10);
     for axis in [
         PenaltyAxis::All,
         PenaltyAxis::Features,
@@ -345,11 +345,7 @@ fn iteration_limits_report_the_joint_mapping_at_returned_parameters() {
         AxisPenalty::new(layout, PenaltyAxis::Features, Ridge::new(0.5)),
     )
     .normalize(Normalization::None)
-    .fit_with(
-        &ProximalGradient::<Vec<f64>>::new()
-            .initial_step(0.25)
-            .max_iterations(1),
-    )
+    .fit_with(&ProximalGradient::new().initial_step(0.25).max_iterations(1))
     .unwrap();
     assert_eq!(fit.termination(), Termination::IterationLimit);
     assert_eq!(fit.iterations(), 1);
@@ -384,7 +380,7 @@ fn dimensions_nonfinite_values_and_unsupported_criteria_are_rejected() {
     assert_eq!(layout.index(2, 0), None);
     assert_eq!(layout.index(0, 3), None);
     let x = Matrix::empty(2, 2);
-    let solver = ProximalGradient::<Vec<f64>>::new();
+    let solver = ProximalGradient::new();
     for datafit in [
         MultivariateGaussian::new(&[], 0, 2),
         MultivariateGaussian::new(&[], 2, 0),
@@ -435,9 +431,7 @@ fn dimensions_nonfinite_values_and_unsupported_criteria_are_rejected() {
         problem.fit_with(&solver.terminate_on(StoppingCriterion::duality_gap(1e-6))),
         Err(FitError::UnsupportedCombination { .. })
     ));
-    let fit = problem
-        .fit_with(&ProximalGradient::<Vec<f64>>::new())
-        .unwrap();
+    let fit = problem.fit_with(&ProximalGradient::new()).unwrap();
     assert!(fit.predict(&Matrix::empty(1, 1)).is_err());
     assert!(
         fit.predict(&Matrix::from_rows(&[&[f64::INFINITY, 0.0]]))
@@ -474,7 +468,7 @@ fn joint_ridge_has_one_unpenalized_intercept_per_response() {
         AxisPenalty::new(layout, PenaltyAxis::Features, Ridge::new(0.5)),
     )
     .normalize(Normalization::None)
-    .fit_with(&ProximalGradient::<Vec<f64>>::new().tolerance(1e-10))
+    .fit_with(&ProximalGradient::new().tolerance(1e-10))
     .unwrap();
     assert_eq!(fit.termination(), Termination::Converged);
     assert_eq!(fit.layout(), layout);

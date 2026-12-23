@@ -2,8 +2,7 @@ use std::num::NonZeroUsize;
 
 use extendr_api::Result;
 use extendr_api::prelude::*;
-use faer::Col;
-use shrinkage_core::lazymatrix::{MatTransposeVecInto, MatVecInto, WeightedGramKernel};
+use shrinkage_core::lazymatrix::WeightedGramKernel;
 use shrinkage_core::parallel::Execution;
 use shrinkage_core::{
     Binomial, CoefficientLayout, CoordinateDescent, CrossValidation, CrossValidationDatafit,
@@ -183,12 +182,8 @@ impl Request {
 
     pub(crate) fn fit<M>(&self, x: &M, y: &[f64], stored_values: usize) -> Result<List>
     where
-        M: RowSubset
-            + MatVecInto<Col<f64>>
-            + MatTransposeVecInto<Col<f64>>
-            + WeightedGramKernel<f64>
-            + Sync,
-        M::Subset: MatVecInto<Col<f64>> + MatTransposeVecInto<Col<f64>> + Sync,
+        M: RowSubset + shrinkage_core::ProximalMatrix + WeightedGramKernel<f64> + Sync,
+        M::Subset: shrinkage_core::ProximalMatrix + Sync,
         M::Error: std::fmt::Display + Send,
     {
         let name = string(&self.penalties[0], "name")?;
@@ -252,12 +247,8 @@ impl Request {
         solver: &str,
     ) -> Result<List>
     where
-        M: RowSubset
-            + MatVecInto<Col<f64>>
-            + MatTransposeVecInto<Col<f64>>
-            + WeightedGramKernel<f64>
-            + Sync,
-        M::Subset: MatVecInto<Col<f64>> + MatTransposeVecInto<Col<f64>> + Sync,
+        M: RowSubset + shrinkage_core::ProximalMatrix + WeightedGramKernel<f64> + Sync,
+        M::Subset: shrinkage_core::ProximalMatrix + Sync,
         M::Error: std::fmt::Display + Send,
     {
         let mismatch = || {
@@ -273,7 +264,7 @@ impl Request {
             let datafit = MultivariateGaussian::new(y, x.nrows(), self.nresponses)
                 .fit_intercept(self.intercept);
             let points = self.points(|spec| penalty::axis(spec, layout))?;
-            let solver = configure_solver!(self, ProximalGradient::<Col<f64>>::new());
+            let solver = configure_solver!(self, ProximalGradient::new());
             return self.solve_without_cv(x, datafit, points, &solver, execution);
         }
         if mixed && solver != "proximal_gradient" {
@@ -285,8 +276,8 @@ impl Request {
         let binomial = Binomial::new(y).fit_intercept(self.intercept);
         let coordinate = || configure_solver!(self, CoordinateDescent::new());
         let irls = || configure_solver!(self, Irls::new());
-        let proximal = || configure_solver!(self, ProximalGradient::<Col<f64>>::new());
-        let hybrid = || configure_solver!(self, HybridCoordinateDescent::<Col<f64>>::new());
+        let proximal = || configure_solver!(self, ProximalGradient::new());
+        let hybrid = || configure_solver!(self, HybridCoordinateDescent::new());
 
         macro_rules! canonical {
             ($solver:expr, $points:expr) => {

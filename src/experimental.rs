@@ -122,6 +122,10 @@ impl<M: MatrixErrorType + ?Sized> MatrixErrorType for BufferedDesign<'_, M> {
     type Error = M::Error;
 }
 
+impl<M: ReadBlock<f64> + ?Sized> crate::ProximalMatrix for BufferedDesign<'_, M> {
+    type Vector = Vec<f64>;
+}
+
 impl<M: ReadBlock<f64> + ?Sized> MatVecInto<Vec<f64>> for BufferedDesign<'_, M> {
     fn matvec_into(&self, input: &Vec<f64>, output: &mut Vec<f64>) -> Result<(), Self::Error> {
         assert_eq!(input.len(), self.ncols(), "matvec_into: dimension mismatch");
@@ -228,7 +232,7 @@ impl<M: ColumnStats<f64> + ?Sized> ColumnStats<f64> for BufferedDesign<'_, M> {
 /// [`BufferedDesign::new`].
 pub fn fit_buffered<M, D, P>(
     problem: &PenalizedProblem<&M, D, P>,
-    options: &ProximalGradient<Vec<f64>>,
+    options: &ProximalGradient,
     block_shape: [usize; 2],
     buffer: &mut [f64],
 ) -> Result<ProximalFit, FitError<M::Error>>
@@ -251,7 +255,7 @@ where
     let prepared = problem
         .prepare_normalization(problem.datafit().fits_intercept())?
         .map_data(|_| design);
-    let mut design = NativeDesign::<_, Vec<f64>>::new(prepared);
+    let mut design = NativeDesign::new(prepared);
     let solution = iterate(
         &mut design,
         problem.datafit(),

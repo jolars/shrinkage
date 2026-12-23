@@ -19,7 +19,7 @@ fn compare_gaussian<P: ReducedCoordinatePenalty + Clone>(penalty: P) {
     let y = [-3.0, 3.0, -3.0, 3.0, -3.0, 3.0];
     let problem =
         PenalizedProblem::new(&x, Gaussian::new(&y), penalty).normalize(Normalization::None);
-    let options = HybridCoordinateDescent::<Vec<f64>>::new()
+    let options = HybridCoordinateDescent::new()
         .tolerance(1e-10)
         .check_every(1);
     let initial = crate::InitialPoint {
@@ -88,7 +88,7 @@ fn rounding_margin_preserves_a_tight_gaussian_dual_at_a_clustered_optimum() {
     let penalty = ClusteredLasso::new(0.546875, 4.0);
     let problem =
         PenalizedProblem::new(&x, Gaussian::new(&y), penalty).normalize(Normalization::None);
-    let solver = HybridCoordinateDescent::<Vec<f64>>::new()
+    let solver = HybridCoordinateDescent::new()
         .max_iterations(1)
         .terminate_on(StoppingCriterion::duality_gap(1e-8));
     let fit = solve_observed(
@@ -120,16 +120,14 @@ fn gaussian_gap_checks_skip_intermediate_iterates_and_certify_the_iteration_limi
     let datafit = Gaussian::new(&[3.0, -1.0, 4.0, 0.0, 2.0]);
     let problem = PenalizedProblem::new(&x, datafit, Slope::new(vec![0.3, 0.1, 0.05]))
         .normalize(Normalization::None);
-    let solver = HybridCoordinateDescent::<Vec<f64>>::new()
+    let solver = HybridCoordinateDescent::new()
         .working_sets(false)
         .step_policy(HybridStep::FixedBound)
         .check_every(1)
         .max_iterations(5)
         .terminate_on(StoppingCriterion::duality_gap(1e-20));
     for screening in [false, true] {
-        let fit = problem
-            .fit_with(&solver.clone().screening(screening))
-            .unwrap();
+        let fit = problem.fit_with(&solver.screening(screening)).unwrap();
         assert_eq!(fit.termination(), Termination::IterationLimit);
         assert_eq!(fit.diagnostic_checks(), 6);
         assert!(fit.screening_diagnostics().certificate_passes < fit.diagnostic_checks());
@@ -147,7 +145,7 @@ fn clustered_screening_skips_passes_when_the_zero_test_cannot_succeed() {
     let penalty = ClusteredLasso::new(0.375, 0.125);
     let problem =
         PenalizedProblem::new(&x, Gaussian::new(&y), penalty).normalize(Normalization::None);
-    let solver = HybridCoordinateDescent::<Vec<f64>>::new()
+    let solver = HybridCoordinateDescent::new()
         .check_every(1)
         .max_iterations(5)
         .step_policy(HybridStep::FixedBound)
@@ -170,7 +168,7 @@ fn stationary_gaussian_fit_still_requires_a_certificate_within_tolerance() {
         ClusteredLasso::new(0.5, 0.0),
     )
     .normalize(Normalization::None);
-    let solver = HybridCoordinateDescent::<Vec<f64>>::new()
+    let solver = HybridCoordinateDescent::new()
         .screening(false)
         .check_every(1)
         .max_iterations(7);
@@ -179,11 +177,7 @@ fn stationary_gaussian_fit_still_requires_a_certificate_within_tolerance() {
         (1e-30, Termination::IterationLimit),
     ] {
         let fit = problem
-            .fit_with(
-                &solver
-                    .clone()
-                    .terminate_on(StoppingCriterion::duality_gap(relative)),
-            )
+            .fit_with(&solver.terminate_on(StoppingCriterion::duality_gap(relative)))
             .unwrap();
         assert_eq!(fit.coefficients(), &[1.5]);
         assert_eq!(fit.termination(), termination);
@@ -202,7 +196,7 @@ fn compare_binomial<P: ReducedCoordinatePenalty + Clone>(penalty: P) {
     let y = [0.1, 0.9, 0.1, 0.9, 0.1, 0.9];
     let problem =
         PenalizedProblem::new(&x, Binomial::new(&y), penalty).normalize(Normalization::None);
-    let options = HybridCoordinateDescent::<Vec<f64>>::new()
+    let options = HybridCoordinateDescent::new()
         .tolerance(1e-9)
         .check_every(1);
     let fit = problem.fit_with(&options).unwrap();
@@ -239,7 +233,7 @@ fn binomial_gap_stopping_checks_the_full_accepted_outer_iterate() {
     let null_loss = -mean * mean.ln() - (1.0 - mean) * (1.0 - mean).ln();
     let relative = 1e-7;
     for screening in [false, true] {
-        let solver = HybridCoordinateDescent::<Vec<f64>>::new()
+        let solver = HybridCoordinateDescent::new()
             .screening(screening)
             .check_every(1)
             .terminate_on(StoppingCriterion::duality_gap(relative));
@@ -248,7 +242,7 @@ fn binomial_gap_stopping_checks_the_full_accepted_outer_iterate() {
             (100, Termination::Converged),
         ] {
             let fit = problem
-                .fit_with(&solver.clone().max_outer_iterations(limit))
+                .fit_with(&solver.max_outer_iterations(limit))
                 .unwrap();
             assert_eq!(fit.termination(), termination);
             assert_eq!(fit.stopping_value(), fit.duality_gap().unwrap());
@@ -281,7 +275,7 @@ fn binomial_gap_stopping_retains_stationary_fits_with_loose_certificates() {
         Binomial::new(&[0.0, 1.0]),
         ClusteredLasso::new(0.0, 0.1),
     );
-    let solver = HybridCoordinateDescent::<Vec<f64>>::new().max_outer_iterations(2);
+    let solver = HybridCoordinateDescent::new().max_outer_iterations(2);
     assert_eq!(problem.fit_with(&solver).unwrap().stopping_value(), 0.0);
 
     let fit = problem
@@ -297,13 +291,13 @@ fn binomial_gap_stopping_retains_stationary_fits_with_loose_certificates() {
 fn binomial_boundary_responses_have_zero_null_loss_with_an_intercept() {
     let x = Matrix::from_rows(&[&[0.0], &[0.0], &[0.0]]);
     let problem = PenalizedProblem::new(&x, Binomial::new(&[1.0; 3]), Slope::new(vec![0.1]));
-    let solver = HybridCoordinateDescent::<Vec<f64>>::new().max_outer_iterations(3);
+    let solver = HybridCoordinateDescent::new().max_outer_iterations(3);
     for (absolute, termination) in [
         (0.0, Termination::IterationLimit),
         (0.2, Termination::Converged),
     ] {
         let fit = problem
-            .fit_with(&solver.clone().terminate_on(StoppingCriterion::DualityGap {
+            .fit_with(&solver.terminate_on(StoppingCriterion::DualityGap {
                 absolute,
                 relative: 1e-6,
             }))
@@ -324,7 +318,7 @@ fn full_hybrid_check_uses_narrow_working_set_for_predictor_and_scores_every_feat
     let datafit = Gaussian::new(&y);
     let problem =
         PenalizedProblem::new(&x, datafit, Slope::new(vec![0.1; 8])).normalize(Normalization::None);
-    let mut design = NativeDesign::<_, Vec<f64>>::new_screenable(problem.prepare(true).unwrap());
+    let mut design = NativeDesign::new_screenable(problem.prepare(true).unwrap());
     let mut work = Workspace::<Slope>::new(y.len(), 8);
     work.coefficients[0] = 2.0;
     work.intercept = 0.5;
@@ -375,7 +369,7 @@ fn screened_hybrid_products_and_aggregates_skip_matrix_entries() {
     let penalty = ClusteredLasso::new(0.3, 0.01);
     let datafit = Gaussian::new(&y).fit_intercept(false);
     let problem = PenalizedProblem::new(&x, datafit, penalty).normalize(Normalization::None);
-    let mut design = NativeDesign::<_, Vec<f64>>::new_screenable(problem.prepare(false).unwrap());
+    let mut design = NativeDesign::new_screenable(problem.prepare(false).unwrap());
     let mut work = Workspace::<ClusteredLasso>::new(y.len(), 4);
     let (objective, _) = work
         .diagnostics(&mut design, datafit, problem.penalty(), 1.0, 0)

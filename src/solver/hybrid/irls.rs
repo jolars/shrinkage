@@ -3,10 +3,9 @@
 use super::*;
 use crate::{Binomial, Datafit, DiagonalHessianDatafit, DifferentiableDatafit};
 
-impl<M, V, P> Solver<Problem<&M, Binomial<'_>>, P> for HybridCoordinateDescent<V>
+impl<M, P> Solver<Problem<&M, Binomial<'_>>, P> for HybridCoordinateDescent
 where
-    M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<V> + MatTransposeVecInto<V> + ?Sized,
-    V: ProximalVector,
+    M: RawColumns<f64> + ColumnStats<f64> + crate::ProximalMatrix + ?Sized,
     P: ReducedCoordinatePenalty,
 {
     type Fit = HybridFit;
@@ -39,16 +38,15 @@ where
             .validate_input(&inner.coefficients)
             .map_err(|e| FitError::from_component(e, 0))?;
         let prepared = problem.prepare(datafit.fits_intercept())?;
-        let mut design = NativeDesign::<_, V>::new_screenable(prepared);
+        let mut design = NativeDesign::new_screenable(prepared);
         let solution = iterate(&mut design, datafit, penalty, self, threshold, &mut inner)?;
         HybridFit::from_solution(solution, design.into_preprocessing())
     }
 }
 
-impl<M, V, P> ObservedSolver<Problem<&M, Binomial<'_>>, P> for HybridCoordinateDescent<V>
+impl<M, P> ObservedSolver<Problem<&M, Binomial<'_>>, P> for HybridCoordinateDescent
 where
-    M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<V> + MatTransposeVecInto<V> + ?Sized,
-    V: ProximalVector,
+    M: RawColumns<f64> + ColumnStats<f64> + crate::ProximalMatrix + ?Sized,
     P: ReducedCoordinatePenalty,
 {
     fn solve_from_with_observer<O: SolverObserver + ?Sized>(
@@ -80,7 +78,7 @@ where
             .validate_input(&inner.coefficients)
             .map_err(|e| FitError::from_component(e, 0))?;
         let prepared = problem.prepare(datafit.fits_intercept())?;
-        let mut design = NativeDesign::<_, V>::new_screenable(prepared);
+        let mut design = NativeDesign::new_screenable(prepared);
         if let Some(initial) = initial {
             initial.apply(
                 &mut inner.coefficients,
@@ -127,17 +125,16 @@ impl Outer {
     }
 }
 
-fn iterate<M, V, W, P>(
-    design: &mut NativeDesign<M, V>,
+fn iterate<M, P>(
+    design: &mut NativeDesign<M>,
     datafit: Binomial<'_>,
     penalty: &P,
-    options: &HybridCoordinateDescent<W>,
+    options: &HybridCoordinateDescent,
     threshold: f64,
     inner: &mut Workspace<P>,
 ) -> Result<Solution, FitError<M::Error>>
 where
-    M: RawColumns<f64> + MatVecInto<V> + MatTransposeVecInto<V>,
-    V: ProximalVector,
+    M: RawColumns<f64> + crate::ProximalMatrix,
     P: ReducedCoordinatePenalty,
 {
     iterate_observed(
@@ -151,19 +148,18 @@ where
     )
 }
 
-fn iterate_observed<M, V, W, P, T>(
-    design: &mut NativeDesign<M, V>,
+fn iterate_observed<M, P, T>(
+    design: &mut NativeDesign<M>,
     datafit: Binomial<'_>,
     penalty: &P,
-    options: &HybridCoordinateDescent<W>,
+    options: &HybridCoordinateDescent,
     threshold: f64,
     inner: &mut Workspace<P>,
     observer: &mut T,
 ) -> Result<Solution, FitError<M::Error>>
 where
     T: SolverObserver + ?Sized,
-    M: RawColumns<f64> + MatVecInto<V> + MatTransposeVecInto<V>,
-    V: ProximalVector,
+    M: RawColumns<f64> + crate::ProximalMatrix,
     P: ReducedCoordinatePenalty,
 {
     let mut outer = Outer::new(design.nrows(), design.ncols());
@@ -178,19 +174,18 @@ where
     )
 }
 
-pub(super) fn iterate_with_workspace_observed<M, V, W, P, T>(
-    design: &mut NativeDesign<M, V>,
+pub(super) fn iterate_with_workspace_observed<M, P, T>(
+    design: &mut NativeDesign<M>,
     datafit: Binomial<'_>,
     path_point: PathPoint<'_, P>,
-    options: &HybridCoordinateDescent<W>,
+    options: &HybridCoordinateDescent,
     threshold: f64,
     work: (&mut Workspace<P>, &mut Outer),
     observer: &mut T,
 ) -> Result<Solution, FitError<M::Error>>
 where
     T: SolverObserver + ?Sized,
-    M: RawColumns<f64> + MatVecInto<V> + MatTransposeVecInto<V>,
-    V: ProximalVector,
+    M: RawColumns<f64> + crate::ProximalMatrix,
     P: ReducedCoordinatePenalty,
 {
     let (inner, outer) = work;
@@ -206,8 +201,7 @@ where
     inner.pending.set_screened(&inner.screening.zeroed);
     outer.coefficients.copy_from_slice(&inner.coefficients);
     outer.intercept = inner.intercept;
-    let mut inner_options =
-        HybridCoordinateDescent::<()>::new().step_policy(HybridStep::FixedBound);
+    let mut inner_options = HybridCoordinateDescent::new().step_policy(HybridStep::FixedBound);
     let curvature = finite(
         0.25 * initial_curvature(
             design,
@@ -285,20 +279,12 @@ where
     Ok(solution)
 }
 
-struct LogisticKernel<
-    's,
-    'a,
-    M: lazymatrix::MatrixErrorType,
-    V,
-    W,
-    P: ReducedCoordinatePenalty,
-    T: ?Sized,
-> {
-    design: &'s mut NativeDesign<M, V>,
+struct LogisticKernel<'s, 'a, M: crate::ProximalMatrix, P: ReducedCoordinatePenalty, T: ?Sized> {
+    design: &'s mut NativeDesign<M>,
     datafit: Binomial<'a>,
     penalty: &'s P,
-    options: &'s HybridCoordinateDescent<W>,
-    inner_options: HybridCoordinateDescent<()>,
+    options: &'s HybridCoordinateDescent,
+    inner_options: HybridCoordinateDescent,
     stationarity_tolerance: f64,
     inner: &'s mut Workspace<P>,
     outer: &'s mut Outer,
@@ -312,11 +298,10 @@ struct LogisticKernel<
     screening_interval: usize,
 }
 
-impl<M, V, W, P, T> LogisticKernel<'_, '_, M, V, W, P, T>
+impl<M, P, T> LogisticKernel<'_, '_, M, P, T>
 where
     T: SolverObserver + ?Sized,
-    M: RawColumns<f64> + MatVecInto<V> + MatTransposeVecInto<V>,
-    V: ProximalVector,
+    M: RawColumns<f64> + crate::ProximalMatrix,
     P: ReducedCoordinatePenalty,
 {
     fn prepare(&mut self, iteration: usize) -> Result<(f64, f64, f64), FitError<M::Error>> {
@@ -436,11 +421,10 @@ where
     }
 }
 
-impl<M, V, W, P, T> Kernel for LogisticKernel<'_, '_, M, V, W, P, T>
+impl<M, P, T> Kernel for LogisticKernel<'_, '_, M, P, T>
 where
     T: SolverObserver + ?Sized,
-    M: RawColumns<f64> + MatVecInto<V> + MatTransposeVecInto<V>,
-    V: ProximalVector,
+    M: RawColumns<f64> + crate::ProximalMatrix,
     P: ReducedCoordinatePenalty,
 {
     type Error = FitError<M::Error>;

@@ -212,7 +212,7 @@ fn proximal_maps_match_independent_epigraph_references() {
 #[cfg(feature = "faer_v0_24")]
 mod dense {
     use super::*;
-    use faer::{Col, Mat};
+    use faer::Mat;
     use shrinkage::{
         Binomial, CrossValidation, FoldAssignments, Gaussian, HybridCoordinateDescent,
         Normalization, PenalizedProblem, ProximalGradient, Termination,
@@ -231,8 +231,8 @@ mod dense {
         let x = design(&reference);
         let y = numbers(&reference["y"]);
         let labels = numbers(&reference["labels"]);
-        let pg = ProximalGradient::<Col<f64>>::new().tolerance(1e-9);
-        let hybrid = HybridCoordinateDescent::<Col<f64>>::new().tolerance(1e-9);
+        let pg = ProximalGradient::new().tolerance(1e-9);
+        let hybrid = HybridCoordinateDescent::new().tolerance(1e-9);
         macro_rules! compare {
             ($datafit:expr, $kind:literal) => {{
                 let problem =
@@ -286,7 +286,7 @@ mod dense {
         let fit =
             PenalizedProblem::new(&x, Gaussian::new(&y).fit_intercept(false), penalty.clone())
                 .normalize(Normalization::None)
-                .fit_with(&HybridCoordinateDescent::<Col<f64>>::new().tolerance(1e-10))
+                .fit_with(&HybridCoordinateDescent::new().tolerance(1e-10))
                 .unwrap();
         assert_eq!(fit.termination(), Termination::Converged);
         close(fit.coefficients(), &beta, 1e-8);
@@ -315,8 +315,8 @@ mod dense {
         .unwrap();
         let penalties = vec![first.clone(), second];
         let cv = CrossValidation::new(FoldAssignments::kfold(y.len(), 3, 42).unwrap());
-        let pg = ProximalGradient::<Col<f64>>::new().tolerance(1e-9);
-        let hybrid = HybridCoordinateDescent::<Col<f64>>::new().tolerance(1e-9);
+        let pg = ProximalGradient::new().tolerance(1e-9);
+        let hybrid = HybridCoordinateDescent::new().tolerance(1e-9);
         macro_rules! compare {
             ($solver:expr, $datafit:ident, $response:expr) => {{
                 let problem = PenalizedProblem::new(&x, $datafit::new($response), first.clone())
@@ -394,8 +394,8 @@ fn csc_fits_match_independent_epigraph_programs() {
     .unwrap();
     let y = numbers(&reference["y"]);
     let labels = numbers(&reference["labels"]);
-    let pg = ProximalGradient::<faer::Col<f64>>::new().tolerance(1e-9);
-    let hybrid = HybridCoordinateDescent::<faer::Col<f64>>::new().tolerance(1e-9);
+    let pg = ProximalGradient::new().tolerance(1e-9);
+    let hybrid = HybridCoordinateDescent::new().tolerance(1e-9);
     macro_rules! compare {
         ($datafit:expr, $kind:literal) => {{
             let problem = PenalizedProblem::new(&x, $datafit, fixture_penalty(&reference, $kind))

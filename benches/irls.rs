@@ -1,7 +1,6 @@
 //! Binomial fits and paths with dense and sparse designs.
 
 use criterion::{Criterion, criterion_group, criterion_main};
-use faer::Col;
 use shrinkage::{
     Binomial, ElasticNet, Irls, PathOptions, PenalizedProblem, ProximalGradient, Termination,
 };
@@ -19,7 +18,7 @@ fn benchmark(c: &mut Criterion) {
     let dense_problem = PenalizedProblem::new(&dense, Binomial::new(&y), penalty);
     let sparse_problem = PenalizedProblem::new(&sparse, Binomial::new(&y), penalty);
     let irls = Irls::new();
-    let proximal = ProximalGradient::<Col<f64>>::new().max_iterations(100_000);
+    let proximal = ProximalGradient::new().max_iterations(100_000);
     let expected = dense_problem.fit_with(&proximal).unwrap();
     let actual = dense_problem.fit_with(&irls).unwrap();
     assert_eq!(expected.termination(), Termination::Converged);

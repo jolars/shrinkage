@@ -1,6 +1,6 @@
 //! Numerical calculations shared by the browser explorer and native checks.
 
-use faer::{Col, Mat};
+use faer::Mat;
 use serde::{Deserialize, Serialize};
 use shrinkage::{
     Binomial, ClusteredLasso, CoordinateDescent, Datafit, ElasticNet, FitError, Gaussian,
@@ -334,7 +334,7 @@ pub fn trace_from(config: &Config, method: Method, start: [f64; 2]) -> Result<Tr
             true,
         ),
         Method::Proximal => {
-            with_penalty!(config, p, fit!(p, ProximalGradient::<Col<f64>>::new()))
+            with_penalty!(config, p, fit!(p, ProximalGradient::new()))
         }
         Method::Irls => match config.penalty {
             Regularizer::L1 => fit!(L1::new(config.strength), Irls::new()),
@@ -351,14 +351,14 @@ pub fn trace_from(config: &Config, method: Method, start: [f64; 2]) -> Result<Tr
         Method::Hybrid => match config.penalty {
             Regularizer::Slope => fit!(
                 Slope::new(vec![config.strength, config.strength * config.rank_ratio]),
-                HybridCoordinateDescent::<Col<f64>>::new()
+                HybridCoordinateDescent::new()
             ),
             Regularizer::ClusteredLasso => fit!(
                 ClusteredLasso::new(
                     config.strength * config.mixing,
                     config.strength * (1. - config.mixing)
                 ),
-                HybridCoordinateDescent::<Col<f64>>::new()
+                HybridCoordinateDescent::new()
             ),
             _ => unreachable!("compatibility checked"),
         },
@@ -407,7 +407,7 @@ fn scene_with<D: SmoothDatafit, P: ProximalPenalty>(
     let problem = PenalizedProblem::new(x, datafit, penalty).normalize(Normalization::None);
     let reference = problem
         .fit_with(
-            &ProximalGradient::<Col<f64>>::new()
+            &ProximalGradient::new()
                 .tolerance(1e-9)
                 .max_iterations(50_000),
         )

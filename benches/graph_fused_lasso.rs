@@ -65,8 +65,8 @@ fn grid(c: &mut Criterion) {
 
     let problem = PenalizedProblem::new(&x, Gaussian::new(&y).fit_intercept(false), penalty)
         .normalize(Normalization::None);
-    let pg = ProximalGradient::<Col<f64>>::new().tolerance(1e-8);
-    let hybrid = HybridCoordinateDescent::<Col<f64>>::new().tolerance(1e-8);
+    let pg = ProximalGradient::new().tolerance(1e-8);
+    let hybrid = HybridCoordinateDescent::new().tolerance(1e-8);
     let pg_fit = problem.fit_with(&pg).unwrap();
     let hybrid_fit = problem.fit_with(&hybrid).unwrap();
     assert_eq!(pg_fit.termination(), Termination::Converged);

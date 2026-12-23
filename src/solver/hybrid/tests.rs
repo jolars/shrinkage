@@ -16,7 +16,7 @@ fn close(actual: f64, expected: f64) {
 
 #[test]
 fn slope_gram_precomputation_has_no_default_feature_limit() {
-    let solver = HybridCoordinateDescent::<()>::default();
+    let solver = HybridCoordinateDescent::default();
     assert_eq!(solver.gram_limit::<Slope>(false), usize::MAX);
     assert_eq!(solver.gram_limit::<Slope>(true), usize::MAX);
     assert_eq!(solver.precompute_gram(false).gram_limit::<Slope>(true), 0);
@@ -25,9 +25,9 @@ fn slope_gram_precomputation_has_no_default_feature_limit() {
 #[cfg(feature = "faer_v0_24")]
 mod gram_fits {
     use super::*;
-    use faer::{Col, Mat};
+    use faer::Mat;
 
-    fn two_steps(curvature: f64) -> HybridCoordinateDescent<Col<f64>> {
+    fn two_steps(curvature: f64) -> HybridCoordinateDescent {
         HybridCoordinateDescent::new()
             .working_sets(false)
             .screening(false)
@@ -55,7 +55,7 @@ mod gram_fits {
             let y = vec![1.0; n];
             let datafit = Gaussian::new(&y).fit_intercept(false);
             let problem = Problem::new(&x, datafit).normalize(crate::Normalization::None);
-            let mut design = NativeDesign::<_, Col<f64>>::new(problem.prepare(false).unwrap());
+            let mut design = NativeDesign::new(problem.prepare(false).unwrap());
             let mut work = Workspace::new(n, p);
             let penalty = ClusteredLasso::new(0.01, 0.01);
             let mut solver = two_steps(2.0);
@@ -116,7 +116,7 @@ mod gram_fits {
         let x = Mat::ones(4, 1);
         let datafit = Gaussian::new(&[1.3; 4]).fit_intercept(false);
         let problem = Problem::new(&x, datafit).normalize(crate::Normalization::None);
-        let mut design = NativeDesign::<_, Col<f64>>::new(problem.prepare(false).unwrap());
+        let mut design = NativeDesign::new(problem.prepare(false).unwrap());
         let mut work = Workspace::new(4, 1);
         let penalty = ClusteredLasso::new(0.1, 0.0);
         let solution = iterate_observed(
@@ -152,7 +152,7 @@ mod gram_fits {
         let problem = Problem::new(&x, datafit).normalize(crate::Normalization::None);
         let prepared = problem.prepare(true).unwrap();
         assert!(CompactGaussian::new(&prepared.matrix, None, true, None).is_none());
-        let mut design = NativeDesign::<_, Col<f64>>::new_screenable(prepared);
+        let mut design = NativeDesign::new_screenable(prepared);
         let mut work = Workspace::new(n, x.ncols());
         let penalty = ClusteredLasso::new(0.01, 0.002);
         let solver = HybridCoordinateDescent::new()
@@ -187,7 +187,7 @@ mod gram_fits {
         let x = Mat::ones(4, 1);
         let datafit = Gaussian::new(&[1.3; 4]).fit_intercept(false);
         let problem = Problem::new(&x, datafit).normalize(crate::Normalization::None);
-        let mut design = NativeDesign::<_, Col<f64>>::new(problem.prepare(false).unwrap());
+        let mut design = NativeDesign::new(problem.prepare(false).unwrap());
         let mut work = Workspace::new(4, 1);
         let penalty = ClusteredLasso::new(0.1, 0.0);
         let fit = |design: &mut _, work: &mut _, curvature| {
@@ -229,7 +229,7 @@ mod gram_fits {
         });
         let datafit = Gaussian::new(&y).fit_intercept(false);
         let problem = Problem::new(&x, datafit).normalize(crate::Normalization::None);
-        let mut design = NativeDesign::<_, Col<f64>>::new(problem.prepare(false).unwrap());
+        let mut design = NativeDesign::new(problem.prepare(false).unwrap());
         assert!(CompactGaussian::new(design.matrix(), None, false, None).is_some());
         let penalty = ClusteredLasso::new(0.0, 0.0);
         let mut fit = |gram| {
@@ -264,7 +264,7 @@ fn gaussian_path_reuses_the_full_gradient_at_the_next_penalty() {
     )
     .normalize(crate::Normalization::None);
     // Isolate primal products by using mapping stopping without screening.
-    let solver = HybridCoordinateDescent::<Vec<f64>>::new()
+    let solver = HybridCoordinateDescent::new()
         .screening(false)
         .step_policy(HybridStep::FixedBound)
         .max_iterations(1);
@@ -541,10 +541,10 @@ fn pg_splits_nonzero_blocks_and_stages_cache_rebuilds() {
         ClusteredLasso::new(0.05, 0.1),
     )
     .normalize(crate::Normalization::None);
-    let mut design = NativeDesign::<_, Vec<f64>>::new(problem.prepare(false).unwrap());
+    let mut design = NativeDesign::new(problem.prepare(false).unwrap());
     let mut work = Workspace::new(2, 2);
     work.coefficients.fill(1.0);
-    let options = HybridCoordinateDescent::<Vec<f64>>::new()
+    let options = HybridCoordinateDescent::new()
         .max_iterations(1)
         .check_every(1)
         .step_policy(HybridStep::FixedBound);
@@ -589,10 +589,10 @@ fn unchanged_cluster_sweeps_wait_for_the_scheduled_pg_split() {
     .normalize(crate::Normalization::None);
     let mut before = None;
     for budget in [6, 7] {
-        let mut design = NativeDesign::<_, Vec<f64>>::new(problem.prepare(false).unwrap());
+        let mut design = NativeDesign::new(problem.prepare(false).unwrap());
         let mut work = Workspace::new(2, 2);
         work.coefficients.copy_from_slice(&[2.0 / 3.0, -2.0 / 3.0]);
-        let options = HybridCoordinateDescent::<Vec<f64>>::new()
+        let options = HybridCoordinateDescent::new()
             .max_iterations(budget)
             .check_every(1)
             .tolerance(1e-14)

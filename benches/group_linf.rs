@@ -76,11 +76,11 @@ fn main() {
     let oracle = penalty.clone();
     let curvature = (1.0 + CORRELATION).powi(2) / n;
     let step = 1.0 / curvature;
-    let pg = ProximalGradient::<Col<f64>>::new()
+    let pg = ProximalGradient::new()
         .initial_step(step)
         .tolerance(TOLERANCE)
         .screening(false);
-    let hybrid = HybridCoordinateDescent::<Col<f64>>::new()
+    let hybrid = HybridCoordinateDescent::new()
         .step_policy(HybridStep::Backtracking {
             initial_curvature: Some(curvature),
             max_backtracks: 100,

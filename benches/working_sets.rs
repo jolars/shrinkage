@@ -6,7 +6,7 @@
 use std::{hint::black_box, time::Instant};
 
 use faer::{
-    Col, Mat,
+    Mat,
     sparse::{SparseColMat, Triplet},
 };
 use shrinkage::{
@@ -333,7 +333,7 @@ fn main() {
                             let problem = PenalizedProblem::new(x, datafit, penalty.clone()).normalize(Normalization::None);
                             let label = format!("{},{regime},{},{},single,{n},{p}", $storage, $loss_name, $name);
                             measure(&label, &dense, &datafit, &[penalty], repeats, true, |policy, screening| {
-                                vec![problem.fit_with(&HybridCoordinateDescent::<Col<f64>>::new().tolerance(TOLERANCE)
+                                vec![problem.fit_with(&HybridCoordinateDescent::new().tolerance(TOLERANCE)
                                     .working_set_policy(policy).screening(screening).max_iterations(100_000)).unwrap()]
                             });
                         }};

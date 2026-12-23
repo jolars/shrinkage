@@ -3,7 +3,6 @@
 
 use std::{hint::black_box, time::Instant};
 
-use faer::Col;
 use lazymatrix::{Execution, MatrixShape, Simd};
 use shrinkage::{
     Gaussian, HybridCoordinateDescent, Lasso, Normalization, PenalizedProblem, Penalty, Termination,
@@ -51,7 +50,7 @@ fn main() {
             |policy| model.fit(&design(policy), &y).unwrap(),
             |fit| accuracy::verify(&x, &y, 0.03, fit),
         );
-        let solver = HybridCoordinateDescent::<Col<f64>>::new()
+        let solver = HybridCoordinateDescent::new()
             .tolerance(accuracy::TOLERANCE)
             .max_iterations(100_000);
         let designs = [Simd::Auto, Simd::Portable].map(design);

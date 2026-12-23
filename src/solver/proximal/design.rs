@@ -1,8 +1,7 @@
 //! Coarse design operations for the shared proximal iteration.
 
 use lazymatrix::{
-    LazyColumn, LazyMatrix, MatTransposeVecInto, MatVecInto, MatrixErrorType, MatrixShape,
-    RawColumn, RawColumns,
+    LazyColumn, LazyMatrix, MatTransposeVecInto, MatVecInto, MatrixErrorType, RawColumn, RawColumns,
 };
 
 use crate::error::{finite, invalid};
@@ -89,12 +88,12 @@ pub trait SelectedColumns {
     ) -> Result<(), FitError<Self::Error>>;
 }
 
-pub(crate) struct NativeDesign<M: MatrixErrorType, V> {
+pub(crate) struct NativeDesign<M: crate::ProximalMatrix> {
     prepared: Prepared<M>,
-    parameters: V,
-    predictor: V,
-    derivative: V,
-    gradient: V,
+    parameters: M::Vector,
+    predictor: M::Vector,
+    derivative: M::Vector,
+    gradient: M::Vector,
     columns: Option<ColumnOperations<M>>,
 }
 
@@ -115,7 +114,7 @@ struct ColumnOperations<M: MatrixErrorType> {
     transpose: SelectedTranspose<M>,
 }
 
-impl<M: MatrixShape + MatrixErrorType, V: ProximalVector> NativeDesign<M, V> {
+impl<M: crate::ProximalMatrix> NativeDesign<M> {
     pub(crate) fn matrix(&self) -> &lazymatrix::LazyMatrix<M> {
         &self.prepared.matrix
     }
@@ -129,10 +128,10 @@ impl<M: MatrixShape + MatrixErrorType, V: ProximalVector> NativeDesign<M, V> {
         let p = prepared.matrix.ncols();
         Self {
             prepared,
-            parameters: V::zeros(p),
-            predictor: V::zeros(n),
-            derivative: V::zeros(n),
-            gradient: V::zeros(p),
+            parameters: M::Vector::zeros(p),
+            predictor: M::Vector::zeros(n),
+            derivative: M::Vector::zeros(n),
+            gradient: M::Vector::zeros(p),
             columns: None,
         }
     }
@@ -142,7 +141,7 @@ impl<M: MatrixShape + MatrixErrorType, V: ProximalVector> NativeDesign<M, V> {
     }
 }
 
-impl<M: RawColumns<f64> + MatrixErrorType, V: ProximalVector> NativeDesign<M, V> {
+impl<M: RawColumns<f64> + crate::ProximalMatrix> NativeDesign<M> {
     pub(crate) fn new_screenable(prepared: Prepared<M>) -> Self {
         let mut design = Self::new(prepared);
         design.columns = Some(ColumnOperations {
@@ -156,10 +155,9 @@ impl<M: RawColumns<f64> + MatrixErrorType, V: ProximalVector> NativeDesign<M, V>
     }
 }
 
-impl<M, V> ProximalDesign for NativeDesign<M, V>
+impl<M> ProximalDesign for NativeDesign<M>
 where
-    M: MatVecInto<V> + MatTransposeVecInto<V>,
-    V: ProximalVector,
+    M: crate::ProximalMatrix,
 {
     type Error = M::Error;
 
@@ -234,10 +232,9 @@ where
     }
 }
 
-impl<M, V> ScreeningDesign for NativeDesign<M, V>
+impl<M> ScreeningDesign for NativeDesign<M>
 where
-    M: MatVecInto<V> + MatTransposeVecInto<V>,
-    V: ProximalVector,
+    M: crate::ProximalMatrix,
 {
     type Error = M::Error;
 
@@ -273,10 +270,9 @@ where
     }
 }
 
-impl<M, V> SelectedColumns for NativeDesign<M, V>
+impl<M> SelectedColumns for NativeDesign<M>
 where
-    M: MatVecInto<V> + MatTransposeVecInto<V>,
-    V: ProximalVector,
+    M: crate::ProximalMatrix,
 {
     type Error = M::Error;
 
@@ -549,8 +545,7 @@ mod tests {
     fn combined_column_bounds_match_separate_dense_scans() {
         let matrix = faer::Mat::from_fn(ROWS.len(), ROWS[0].len(), |i, j| ROWS[i][j]);
         let problem = problem(&matrix);
-        let mut design =
-            NativeDesign::<_, faer::Col<f64>>::new_screenable(problem.prepare(false).unwrap());
+        let mut design = NativeDesign::new_screenable(problem.prepare(false).unwrap());
         assert_combined_column_bounds(&mut design);
     }
 
@@ -558,8 +553,7 @@ mod tests {
     fn selected_products_preserve_normalization_and_skip_excluded_columns() {
         let matrix = fixture();
         let problem = problem(&matrix);
-        let mut design =
-            NativeDesign::<_, Vec<f64>>::new_screenable(problem.prepare(false).unwrap());
+        let mut design = NativeDesign::new_screenable(problem.prepare(false).unwrap());
         let mut norms = [0.0; 3];
         design.column_norms(&mut norms).unwrap();
         for (actual, expected) in norms.into_iter().zip([3.0, 20.0_f64.sqrt(), 0.0]) {
@@ -629,8 +623,7 @@ mod tests {
     fn empty_selection_does_no_column_work_and_validates_indices() {
         let matrix = fixture();
         let problem = problem(&matrix);
-        let mut design =
-            NativeDesign::<_, Vec<f64>>::new_screenable(problem.prepare(false).unwrap());
+        let mut design = NativeDesign::new_screenable(problem.prepare(false).unwrap());
         matrix.visits.set(0);
         let mut output = [f64::NAN; 4];
         design.forward_active(&[1.0; 3], &[], &mut output).unwrap();
@@ -671,8 +664,7 @@ mod tests {
         let empty = matrix::Matrix::empty(4, 0);
         let problem = PenalizedProblem::new(&empty, Gaussian::new(&[0.0; 4]), L1::new(0.1))
             .normalize(Normalization::None);
-        let mut design =
-            NativeDesign::<_, Vec<f64>>::new_screenable(problem.prepare(false).unwrap());
+        let mut design = NativeDesign::new_screenable(problem.prepare(false).unwrap());
         design.column_norms(&mut []).unwrap();
         design.column_error_scales(&mut []).unwrap();
         design
@@ -686,17 +678,16 @@ mod tests {
     fn native_screening_is_optional_and_runtime_adapter_preserves_it() {
         let matrix = fixture();
         let problem = problem(&matrix);
-        let mut product_only = NativeDesign::<_, Vec<f64>>::new(problem.prepare(false).unwrap());
+        let mut product_only = NativeDesign::new(problem.prepare(false).unwrap());
         assert!(product_only.screening_design().is_none());
-        let mut native =
-            NativeDesign::<_, Vec<f64>>::new_screenable(problem.prepare(false).unwrap());
+        let mut native = NativeDesign::new_screenable(problem.prepare(false).unwrap());
         let stored_entries = 10;
         matrix.visits.set(0);
         assert_combined_column_bounds(native.screening_design().unwrap());
         // The two separate calls and the combined call each traverse the stored entries once.
         assert_eq!(matrix.visits.get(), 3 * stored_entries);
 
-        let runtime = MatrixDesign::<_, Vec<f64>>::new(&matrix);
+        let runtime = MatrixDesign::new(&matrix);
         let mut erased = runtime
             .prepare(
                 Normalization::None,
@@ -776,7 +767,7 @@ mod tests {
     #[test]
     fn noncanonical_columns_receive_conservative_norm_bounds() {
         struct Matrix(Vec<(usize, f64)>);
-        impl MatrixShape for Matrix {
+        impl lazymatrix::MatrixShape for Matrix {
             fn nrows(&self) -> usize {
                 4
             }

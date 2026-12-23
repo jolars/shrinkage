@@ -5,12 +5,12 @@
 #[path = "common/matrix.rs"]
 mod matrix;
 
-use shrinkage::lazymatrix::{ColumnStats, MatTransposeVecInto, MatVecInto, RawColumns};
+use shrinkage::lazymatrix::{ColumnStats, RawColumns};
 use shrinkage::{
     AxisPenalty, Centering, CoefficientLayout, DisjointGroups, ElasticNet, Gaussian, GroupLasso,
     MatrixDesign, MultivariateGaussian, Normalization, PenalizedProblem, PenaltyAxis,
-    ProximalGradient, ProximalVector, RuntimeMultivariateProblem, RuntimeProblem, Scaling,
-    Termination, UncoveredPolicy,
+    ProximalGradient, RuntimeMultivariateProblem, RuntimeProblem, Scaling, Termination,
+    UncoveredPolicy,
 };
 use shrinkage::{ErasedPathPenalty, PathOptions, RuntimePathProblem};
 
@@ -34,13 +34,12 @@ fn centered_products_preserve_small_variation_around_large_offsets() {
     const CENTERED: [[f64; 2]; 4] = [[-4.0, 2.0], [-2.0, -4.0], [2.0, 4.0], [4.0, -2.0]];
     const CENTERS: [f64; 2] = [1e16, -1e16];
 
-    fn verify<M, V>(matrix: &M)
+    fn verify<M>(matrix: &M)
     where
-        M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<V> + MatTransposeVecInto<V>,
+        M: RawColumns<f64> + ColumnStats<f64> + shrinkage::ProximalMatrix,
         M::Error: std::error::Error + 'static,
-        V: ProximalVector + 'static,
     {
-        let design = MatrixDesign::<_, V>::new(matrix);
+        let design = MatrixDesign::new(matrix);
         for scales in [None, Some([2.0, 4.0].as_slice())] {
             let mut prepared = design
                 .prepare(Normalization::None, Some(&CENTERS), scales, false)
@@ -68,21 +67,20 @@ fn centered_products_preserve_small_variation_around_large_offsets() {
         }
     }
 
-    verify::<_, faer::Col<f64>>(&faer::Mat::from_fn(4, 2, |i, j| {
+    verify(&faer::Mat::from_fn(4, 2, |i, j| {
         CENTERS[j] + CENTERED[i][j]
     }));
 }
 
-fn verify<M, V>(design: &M)
+fn verify<M>(design: &M)
 where
-    M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<V> + MatTransposeVecInto<V>,
+    M: RawColumns<f64> + ColumnStats<f64> + shrinkage::ProximalMatrix,
     M::Error: std::error::Error + 'static,
-    V: ProximalVector + 'static,
 {
-    verify_groups::<M, V>(design);
-    verify_multivariate::<M, V>(design);
-    verify_paths::<M, V>(design);
-    verify_chain::<M, V>(design);
+    verify_groups(design);
+    verify_multivariate(design);
+    verify_paths(design);
+    verify_chain(design);
     let rows: Vec<_> = ROWS.iter().map(|row| row.as_slice()).collect();
     let reference = matrix::Matrix::from_rows(&rows);
     for intercept in [false, true] {
@@ -106,12 +104,12 @@ where
                 let actual = PenalizedProblem::new(design, datafit, penalty)
                     .normalize(normalization)
                     .fit_with(
-                        &ProximalGradient::<V>::new()
+                        &ProximalGradient::new()
                             .tolerance(1e-9)
                             .max_iterations(200_000),
                     )
                     .unwrap();
-                let path = ProximalGradient::<V>::new()
+                let path = ProximalGradient::new()
                     .tolerance(1e-9)
                     .max_iterations(200_000)
                     .solve_path(
@@ -127,7 +125,7 @@ where
                 close(last.intercept(), actual.intercept());
                 close(last.objective(), actual.objective());
                 let runtime = RuntimeProblem::new(
-                    Box::new(MatrixDesign::<_, V>::new(design)),
+                    Box::new(MatrixDesign::new(design)),
                     Box::new(datafit),
                     Box::new(penalty),
                 )
@@ -198,7 +196,7 @@ where
                     let expected = PenalizedProblem::new(&reference, datafit, penalty)
                         .normalize(normalization)
                         .fit_with(
-                            &ProximalGradient::<Vec<f64>>::new()
+                            &ProximalGradient::new()
                                 .tolerance(1e-9)
                                 .max_iterations(200_000),
                         )
@@ -223,11 +221,10 @@ where
     }
 }
 
-fn verify_chain<M, V>(design: &M)
+fn verify_chain<M>(design: &M)
 where
-    M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<V> + MatTransposeVecInto<V>,
+    M: RawColumns<f64> + ColumnStats<f64> + shrinkage::ProximalMatrix,
     M::Error: std::error::Error + 'static,
-    V: ProximalVector + 'static,
 {
     use shrinkage::ChainFusedLasso;
     let reference =
@@ -238,7 +235,7 @@ where
         let fit = PenalizedProblem::new(design, datafit, penalty.clone())
             .normalize(Normalization::None)
             .fit_with(
-                &ProximalGradient::<V>::new()
+                &ProximalGradient::new()
                     .tolerance(1e-9)
                     .max_iterations(200_000),
             )
@@ -246,13 +243,13 @@ where
         let expected = PenalizedProblem::new(&reference, datafit, penalty.clone())
             .normalize(Normalization::None)
             .fit_with(
-                &ProximalGradient::<Vec<f64>>::new()
+                &ProximalGradient::new()
                     .tolerance(1e-9)
                     .max_iterations(200_000),
             )
             .unwrap();
         let runtime = RuntimeProblem::new(
-            Box::new(MatrixDesign::<_, V>::new(design)),
+            Box::new(MatrixDesign::new(design)),
             Box::new(datafit),
             Box::new(penalty.clone()),
         )
@@ -274,11 +271,10 @@ where
     }
 }
 
-fn verify_groups<M, V>(design: &M)
+fn verify_groups<M>(design: &M)
 where
-    M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<V> + MatTransposeVecInto<V>,
+    M: RawColumns<f64> + ColumnStats<f64> + shrinkage::ProximalMatrix,
     M::Error: std::error::Error + 'static,
-    V: ProximalVector + 'static,
 {
     let rows: Vec<_> = ROWS.iter().map(|row| row.as_slice()).collect();
     let reference = matrix::Matrix::from_rows(&rows);
@@ -300,10 +296,10 @@ where
                 let datafit = Gaussian::new(&Y).fit_intercept(intercept);
                 let actual = PenalizedProblem::new(design, datafit, penalty.clone())
                     .normalize(normalization)
-                    .fit_with(&ProximalGradient::<V>::new().tolerance(1e-9))
+                    .fit_with(&ProximalGradient::new().tolerance(1e-9))
                     .unwrap();
                 let runtime = RuntimeProblem::new(
-                    Box::new(MatrixDesign::<_, V>::new(design)),
+                    Box::new(MatrixDesign::new(design)),
                     Box::new(datafit),
                     Box::new(penalty.clone()),
                 )
@@ -312,7 +308,7 @@ where
                 .unwrap();
                 let expected = PenalizedProblem::new(&reference, datafit, penalty)
                     .normalize(normalization)
-                    .fit_with(&ProximalGradient::<Vec<f64>>::new().tolerance(1e-9))
+                    .fit_with(&ProximalGradient::new().tolerance(1e-9))
                     .unwrap();
                 for fit in [&actual, &runtime, &expected] {
                     assert_eq!(fit.termination(), Termination::Converged);
@@ -334,11 +330,10 @@ where
     }
 }
 
-fn verify_paths<M, V>(design: &M)
+fn verify_paths<M>(design: &M)
 where
-    M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<V> + MatTransposeVecInto<V>,
+    M: RawColumns<f64> + ColumnStats<f64> + shrinkage::ProximalMatrix,
     M::Error: std::error::Error + 'static,
-    V: ProximalVector + 'static,
 {
     let rows = ROWS.iter().map(|row| row.as_slice()).collect::<Vec<_>>();
     let reference = matrix::Matrix::from_rows(&rows);
@@ -349,13 +344,10 @@ where
             let datafit = Gaussian::new(&Y).fit_intercept(intercept);
             let typed = PenalizedProblem::new(design, datafit, penalty)
                 .normalize(normalization)
-                .fit_regularization_path_with(
-                    &ProximalGradient::<V>::new().tolerance(1e-9),
-                    &options,
-                )
+                .fit_regularization_path_with(&ProximalGradient::new().tolerance(1e-9), &options)
                 .unwrap();
             let runtime = RuntimePathProblem::new(
-                Box::new(MatrixDesign::<_, V>::new(design)),
+                Box::new(MatrixDesign::new(design)),
                 Box::new(datafit),
                 Box::new(ErasedPathPenalty::new(penalty)),
             )
@@ -387,11 +379,10 @@ where
     }
 }
 
-fn verify_multivariate<M, V>(design: &M)
+fn verify_multivariate<M>(design: &M)
 where
-    M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<V> + MatTransposeVecInto<V>,
+    M: RawColumns<f64> + ColumnStats<f64> + shrinkage::ProximalMatrix,
     M::Error: std::error::Error + 'static,
-    V: ProximalVector + 'static,
 {
     let rows: Vec<_> = ROWS.iter().map(|row| row.as_slice()).collect();
     let reference = matrix::Matrix::from_rows(&rows);
@@ -410,7 +401,7 @@ where
                     PenalizedProblem::new(design, datafit, AxisPenalty::new(layout, axis, penalty))
                         .normalize(normalization)
                         .fit_with(
-                            &ProximalGradient::<V>::new()
+                            &ProximalGradient::new()
                                 .tolerance(1e-9)
                                 .max_iterations(200_000),
                         )
@@ -422,13 +413,13 @@ where
                 )
                 .normalize(normalization)
                 .fit_with(
-                    &ProximalGradient::<Vec<f64>>::new()
+                    &ProximalGradient::new()
                         .tolerance(1e-9)
                         .max_iterations(200_000),
                 )
                 .unwrap();
                 let runtime = RuntimeMultivariateProblem::new(
-                    Box::new(MatrixDesign::<_, V>::new(design)),
+                    Box::new(MatrixDesign::new(design)),
                     datafit,
                     AxisPenalty::new(layout, axis, Box::new(penalty)),
                 )
@@ -480,18 +471,18 @@ where
 #[test]
 fn faer_dense_view_and_csc_use_native_columns() {
     use faer::{
-        Col, Mat,
+        Mat,
         sparse::{SparseColMat, Triplet},
     };
     let dense = Mat::from_fn(5, 3, |i, j| ROWS[i][j]);
-    verify::<_, Col<f64>>(&dense);
-    verify::<_, Col<f64>>(&dense.as_ref());
+    verify(&dense);
+    verify(&dense.as_ref());
     let padded = faer::Mat::from_fn(5, 5, |j, i| match j {
         1..=3 => ROWS[i][j - 1],
         _ => f64::NAN,
     });
     let strided = padded.as_ref().submatrix(1, 0, 3, 5).transpose();
-    verify::<_, faer::Col<f64>>(&strided);
+    verify(&strided);
     let triplets: Vec<_> = (0..3)
         .flat_map(|j| {
             (0..5)
@@ -499,6 +490,6 @@ fn faer_dense_view_and_csc_use_native_columns() {
         })
         .collect();
     let sparse = SparseColMat::<usize, f64>::try_new_from_triplets(5, 3, &triplets).unwrap();
-    verify::<_, Col<f64>>(&sparse);
-    verify::<_, Col<f64>>(&sparse.as_ref());
+    verify(&sparse);
+    verify(&sparse.as_ref());
 }

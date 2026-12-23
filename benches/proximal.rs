@@ -3,7 +3,6 @@
 use std::{hint::black_box, time::Duration};
 
 use criterion::{Criterion, criterion_group, criterion_main};
-use faer::Col;
 use shrinkage::{
     AxisPenalty, CoefficientLayout, DisjointGroups, ElasticNet, Gaussian, GroupLasso, L1,
     MatrixDesign, MultivariateGaussian, PenalizedProblem, PenaltyAxis, ProximalGradient,
@@ -19,17 +18,17 @@ fn benchmark_penalty<P: ProximalPenalty + Clone + 'static>(
     penalty: P,
 ) {
     let (dense, sparse, y) = fixture::dataset(1_024, 64);
-    let solver = ProximalGradient::<Col<f64>>::new();
+    let solver = ProximalGradient::new();
     let dense_problem = PenalizedProblem::new(&dense, Gaussian::new(&y), penalty.clone());
     let sparse_problem = PenalizedProblem::new(&sparse, Gaussian::new(&y), penalty.clone());
     let runtime_solver = ProximalGradient::new();
     let runtime_dense = RuntimeProblem::new(
-        Box::new(MatrixDesign::<_, Col<f64>>::new(&dense)),
+        Box::new(MatrixDesign::new(&dense)),
         Box::new(Gaussian::new(&y)),
         Box::new(penalty.clone()),
     );
     let runtime_sparse = RuntimeProblem::new(
-        Box::new(MatrixDesign::<_, Col<f64>>::new(&sparse)),
+        Box::new(MatrixDesign::new(&sparse)),
         Box::new(Gaussian::new(&y)),
         Box::new(penalty),
     );
@@ -106,7 +105,7 @@ fn benchmark_multivariate(c: &mut Criterion) {
         .collect();
     let layout = CoefficientLayout::new(64, 4).unwrap();
     let datafit = MultivariateGaussian::new(&responses, 1_024, 4);
-    let solver = ProximalGradient::<Col<f64>>::new();
+    let solver = ProximalGradient::new();
     for (axis, name) in [
         (PenaltyAxis::Features, "features"),
         (PenaltyAxis::Responses, "responses"),

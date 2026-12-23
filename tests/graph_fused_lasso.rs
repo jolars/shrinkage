@@ -123,7 +123,7 @@ fn validates_inputs_and_keeps_fixed_zero_edge_costs() {
 #[cfg(feature = "faer_v0_24")]
 #[test]
 fn gaussian_and_binomial_hybrids_match_reference_paths() {
-    use faer::{Col, Mat};
+    use faer::Mat;
     use shrinkage::{
         Binomial, Gaussian, HybridCoordinateDescent, Normalization, PenalizedProblem,
         ProximalGradient, Termination,
@@ -137,8 +137,8 @@ fn gaussian_and_binomial_hybrids_match_reference_paths() {
     let triangle =
         GraphFusedLasso::new(4, 0.02, 0.06, vec![(0, 1, 1.0), (1, 2, 0.4), (0, 2, 0.75)]).unwrap();
     let chain = ChainFusedLasso::new(0.03, 0.05).with_weights(weights);
-    let pg = ProximalGradient::<Col<f64>>::new().tolerance(1e-9);
-    let hybrid = HybridCoordinateDescent::<Col<f64>>::new().tolerance(1e-9);
+    let pg = ProximalGradient::new().tolerance(1e-9);
+    let hybrid = HybridCoordinateDescent::new().tolerance(1e-9);
     macro_rules! compare {
         ($data:expr) => {{
             let p = PenalizedProblem::new(&x, $data, graph.clone())
@@ -221,7 +221,7 @@ fn cycle() -> GraphFusedLasso {
 #[cfg(feature = "faer_v0_24")]
 #[test]
 fn gaussian_and_binomial_fits_match_independent_stationarity_certificates() {
-    use faer::{Col, Mat};
+    use faer::Mat;
     use shrinkage::{
         Binomial, Gaussian, HybridCoordinateDescent, Normalization, PenalizedProblem, Termination,
     };
@@ -229,7 +229,7 @@ fn gaussian_and_binomial_fits_match_independent_stationarity_certificates() {
     let gaussian = std::array::from_fn::<_, 4, _>(|j| POINT[j] + 4.0 * SUBGRADIENT[j]);
     let binomial =
         std::array::from_fn::<_, 4, _>(|j| 1.0 / (1.0 + (-POINT[j]).exp()) + 4.0 * SUBGRADIENT[j]);
-    let solver = HybridCoordinateDescent::<Col<f64>>::new().tolerance(1e-10);
+    let solver = HybridCoordinateDescent::new().tolerance(1e-10);
     let fit = PenalizedProblem::new(
         &design,
         Gaussian::new(&gaussian).fit_intercept(false),
@@ -255,13 +255,13 @@ fn gaussian_and_binomial_fits_match_independent_stationarity_certificates() {
 #[cfg(feature = "faer_v0_24")]
 #[test]
 fn explicit_cross_validation_matches_cold_fold_fits() {
-    use faer::{Col, Mat};
+    use faer::Mat;
     use shrinkage::{
         CrossValidation, FoldAssignments, Gaussian, HybridCoordinateDescent, PenalizedProblem,
     };
     let x = Mat::from_fn(24, 4, |i, j| ((i * (j + 5)) % 23) as f64 / 7.0);
     let y: Vec<_> = (0..24).map(|i| (i * 13 % 19) as f64 / 4.0).collect();
-    let solver = HybridCoordinateDescent::<Col<f64>>::new().tolerance(1e-9);
+    let solver = HybridCoordinateDescent::new().tolerance(1e-9);
     let cv = CrossValidation::new(FoldAssignments::kfold(24, 3, 42).unwrap());
     let problem = PenalizedProblem::new(&x, Gaussian::new(&y), cycle());
     let result = problem
@@ -295,7 +295,7 @@ fn csc_gaussian_matches_the_cyclic_stationarity_certificate() {
     )
     .unwrap();
     let y = std::array::from_fn::<_, 4, _>(|j| POINT[j] + 4.0 * SUBGRADIENT[j]);
-    let solver = HybridCoordinateDescent::<faer::Col<f64>>::new().tolerance(1e-10);
+    let solver = HybridCoordinateDescent::new().tolerance(1e-10);
     let fit = PenalizedProblem::new(&x, Gaussian::new(&y).fit_intercept(false), cycle())
         .normalize(Normalization::None)
         .fit_with(&solver)
@@ -355,7 +355,7 @@ fn fits_match_independent_epigraph_objectives() {
     let reference = epigraph_fixture();
     let rows = reference["x"].as_array().unwrap();
     let x = Mat::from_fn(5, 5, |i, j| rows[i][j].as_f64().unwrap());
-    let solver = HybridCoordinateDescent::<Col<f64>>::new().tolerance(1e-9);
+    let solver = HybridCoordinateDescent::new().tolerance(1e-9);
     for case in &reference["cases"].as_array().unwrap()[2..] {
         let penalty = fixture_penalty(&reference, case);
         let fit = if case["kind"] == "gaussian" {
@@ -481,7 +481,7 @@ fn graph_dual_checks_use_the_evaluated_edge_capacities() {
 #[cfg(feature = "faer_v0_24")]
 #[test]
 fn gaussian_solvers_recover_the_mixed_scale_solution() {
-    use faer::{Col, Mat};
+    use faer::Mat;
     use shrinkage::{
         Gaussian, HybridCoordinateDescent, Normalization, PenalizedProblem, ProximalGradient,
         Termination,
@@ -498,12 +498,12 @@ fn gaussian_solvers_recover_the_mixed_scale_solution() {
     )
     .normalize(Normalization::None);
     let pg = problem
-        .fit_with(&ProximalGradient::<Col<f64>>::new().initial_step(4.0))
+        .fit_with(&ProximalGradient::new().initial_step(4.0))
         .unwrap();
     assert_eq!(pg.termination(), Termination::Converged);
     assert_eq!(pg.coefficients(), &[0.125, 0.125, 0.75, 0.0]);
     let hybrid = problem
-        .fit_with(&HybridCoordinateDescent::<Col<f64>>::new().working_sets(false))
+        .fit_with(&HybridCoordinateDescent::new().working_sets(false))
         .unwrap();
     assert_eq!(hybrid.termination(), Termination::Converged);
     assert_eq!(hybrid.coefficients(), pg.coefficients());

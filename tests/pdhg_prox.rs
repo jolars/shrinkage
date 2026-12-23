@@ -46,7 +46,7 @@ fn pdhg_trials_keep_fixed_zeros_and_agree_with_the_exact_prox() {
 #[cfg(feature = "faer_v0_24")]
 #[test]
 fn boxed_graph_pdhg_fit_reports_the_exact_mapping_at_the_iteration_limit() {
-    use faer::{Col, Mat};
+    use faer::Mat;
     use shrinkage::{Gaussian, Normalization, PenalizedProblem, ProximalGradient, Termination};
 
     let x = Mat::identity(4, 4);
@@ -62,7 +62,7 @@ fn boxed_graph_pdhg_fit_reports_the_exact_mapping_at_the_iteration_limit() {
     .normalize(Normalization::None);
     let fit = problem
         .fit_with(
-            &ProximalGradient::<Col<f64>>::new()
+            &ProximalGradient::new()
                 .screening(false)
                 .tolerance(1e-8)
                 .max_iterations(1),
@@ -91,7 +91,7 @@ fn boxed_graph_pdhg_fit_reports_the_exact_mapping_at_the_iteration_limit() {
 #[cfg(feature = "faer_v0_24")]
 #[test]
 fn approximate_mapping_alone_cannot_end_a_fit() {
-    use faer::{Col, Mat};
+    use faer::Mat;
     use shrinkage::{
         Gaussian, InitialPoint, Normalization, PenalizedProblem, ProximalGradient, SolverStep,
         Termination,
@@ -115,7 +115,7 @@ fn approximate_mapping_alone_cannot_end_a_fit() {
     let fit = PenalizedProblem::new(&x, Gaussian::new(&y).fit_intercept(false), penalty)
         .normalize(Normalization::None)
         .fit_from_with_observer(
-            &ProximalGradient::<Col<f64>>::new()
+            &ProximalGradient::new()
                 .initial_step(2.0)
                 .tolerance(tolerance),
             InitialPoint {
@@ -134,7 +134,7 @@ fn approximate_mapping_alone_cannot_end_a_fit() {
 #[cfg(feature = "faer_v0_24")]
 #[test]
 fn hypergraph_pdhg_hybrid_binomial_fit_matches_stationarity_reference() {
-    use faer::{Col, Mat};
+    use faer::Mat;
     use shrinkage::{
         Binomial, HybridCoordinateDescent, Normalization, PenalizedProblem, Termination,
     };
@@ -155,7 +155,7 @@ fn hypergraph_pdhg_hybrid_binomial_fit_matches_stationarity_reference() {
     .with_pdhg_prox(50);
     let fit = PenalizedProblem::new(&x, Binomial::new(&y).fit_intercept(false), penalty)
         .normalize(Normalization::None)
-        .fit_with(&HybridCoordinateDescent::<Col<f64>>::new().tolerance(1e-9))
+        .fit_with(&HybridCoordinateDescent::new().tolerance(1e-9))
         .unwrap();
     assert_eq!(fit.termination(), Termination::Converged);
     assert!(fit.approximate_prox_steps() > 0);

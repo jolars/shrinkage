@@ -1,7 +1,7 @@
 use std::fmt::Debug;
 
+use faer::Mat;
 use faer::sparse::{SparseColMat, Triplet};
-use faer::{Col, Mat};
 use shrinkage::lazymatrix::MatrixErrorType;
 use shrinkage::{
     FitError, Gaussian, HybridCoordinateDescent, HybridFit, Normalization, PenalizedProblem,
@@ -53,13 +53,13 @@ impl Design {
     where
         M: MatrixErrorType,
         M::Error: Debug,
-        HybridCoordinateDescent<Col<f64>>:
+        HybridCoordinateDescent:
             Solver<Problem<&'a M, Gaussian<'a>>, P, Fit = HybridFit, Error = FitError<M::Error>>,
     {
         PenalizedProblem::new(x, Gaussian::new(&self.y), penalty)
             .normalize(Normalization::Standardize)
             .fit_with(
-                &HybridCoordinateDescent::<Col<f64>>::new()
+                &HybridCoordinateDescent::new()
                     .tolerance(TOLERANCE)
                     .screening(false)
                     .working_sets(false),

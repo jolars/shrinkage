@@ -13,7 +13,7 @@ Enable the matrix integration you use, such as `faer_v0_24`, then compose the
 design, loss, and penalty:
 
 ```rust
-use faer::{Col, Mat};
+use faer::Mat;
 use shrinkage::{ClusteredLasso, Gaussian, HybridCoordinateDescent, Problem, Termination};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -23,7 +23,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .collect();
     let problem = Problem::new(&x, Gaussian::new(&y));
     let fit = problem
-        .with_solver(&HybridCoordinateDescent::<Col<f64>>::new())
+        .with_solver(&HybridCoordinateDescent::new())
         .fit(&ClusteredLasso::new(0.05, 0.1))?;
     assert_eq!(fit.termination(), Termination::Converged);
     println!("Coefficients: {:?}", fit.coefficients());
@@ -73,7 +73,7 @@ Backtracking is the default. To use a computed conservative curvature bound:
 ```rust
 use shrinkage::{HybridCoordinateDescent, HybridStep};
 
-let solver = HybridCoordinateDescent::<Vec<f64>>::new()
+let solver = HybridCoordinateDescent::new()
     .step_policy(HybridStep::FixedBound)
     .tolerance(1e-8);
 ```
@@ -82,10 +82,10 @@ For explicit backtracking controls, select
 `HybridStep::Backtracking { initial_curvature: Some(1.0), max_backtracks: 100 }`.
 The supplied curvature is a positive seed, and accepted curvature can increase.
 
-Use `ProximalGradient::<Col<f64>>::new()` with the same problem for the proximal
-baseline. The penalty also composes with runtime PG through `RuntimeProblem`.
-The hybrid uses typed Gaussian or binomial problems with dense or CSC input. Its
-result reports `pg_steps()`, `coordinate_sweeps()`, `diagnostic_checks()`,
+Use `ProximalGradient::new()` with the same problem for the proximal baseline.
+The penalty also composes with runtime PG through `RuntimeProblem`. The hybrid
+uses typed Gaussian or binomial problems with dense or CSC input. Its result
+reports `pg_steps()`, `coordinate_sweeps()`, `diagnostic_checks()`,
 `backtracks()`, and the final objective, step, and mapping. Inspect termination:
 an iteration limit returns finite parameters without certifying convergence.
 
@@ -136,19 +136,19 @@ devenv shell -- task bench:clustered:heap
 
 ## Logistic regression {#logistic-regression}
 
-Use `Binomial::new(&y)` with the same `HybridCoordinateDescent<V>` solver to fit
+Use `Binomial::new(&y)` with the same `HybridCoordinateDescent` solver to fit
 logistic regression. Clustered lasso, chain fused lasso, and SLOPE all use
 weighted hybrid subproblems inside IRLS. For example:
 
 ```rust
-use faer::{Col, Mat};
+use faer::Mat;
 use shrinkage::{Binomial, ClusteredLasso, HybridCoordinateDescent, Problem, Termination};
 
 # fn main() -> Result<(), Box<dyn std::error::Error>> {
 let x = Mat::from_fn(8, 2, |i, j| ((i + j) % 3) as f64);
 let y = [0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 1.0];
 let fit = Problem::new(&x, Binomial::new(&y))
-    .with_solver(&HybridCoordinateDescent::<Col<f64>>::new())
+    .with_solver(&HybridCoordinateDescent::new())
     .fit(&ClusteredLasso::new(0.02, 0.03))?;
 assert_eq!(fit.termination(), Termination::Converged);
 let logits = fit.predict(&x)?;

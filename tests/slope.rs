@@ -265,13 +265,13 @@ fn gaussian_typed_and_runtime_fits_match_an_orthogonal_solution() {
     let y = [3.0, 3.0, -7.0, 9.0];
     let datafit = Gaussian::new(&y);
     let weights = vec![3.0, 0.5, 0.0];
-    let solver = ProximalGradient::<Vec<f64>>::new().tolerance(1e-10);
+    let solver = ProximalGradient::new().tolerance(1e-10);
     let typed = PenalizedProblem::new(&x, datafit, Slope::new(weights.clone()))
         .normalize(Normalization::None)
         .fit_with(&solver)
         .unwrap();
     let runtime = RuntimeProblem::new(
-        Box::new(MatrixDesign::<_, Vec<f64>>::new(&x)),
+        Box::new(MatrixDesign::new(&x)),
         Box::new(datafit),
         Box::new(Slope::new(weights.clone())),
     )
@@ -298,7 +298,7 @@ fn gaussian_typed_and_runtime_fits_match_an_orthogonal_solution() {
 #[test]
 fn empty_feature_fits_and_weight_dimension_errors_are_explicit() {
     let x = matrix::Matrix::empty(3, 0);
-    let solver = ProximalGradient::<Vec<f64>>::new();
+    let solver = ProximalGradient::new();
     let fit = PenalizedProblem::new(&x, Gaussian::new(&[1.0, 2.0, 3.0]), Slope::new(vec![]))
         .fit_with(&solver)
         .unwrap();
@@ -338,7 +338,7 @@ fn normalization_orders_optimization_coefficients_and_preserves_predictions() {
         matrix::Matrix::from_rows(&[&[-1.5, -0.5], &[-0.5, -2.5], &[0.5, 3.5], &[1.5, -0.5]]);
     let y = [1.0, 2.0, -1.0, 4.0];
     let datafit = Gaussian::new(&y);
-    let solver = ProximalGradient::<Vec<f64>>::new().tolerance(1e-10);
+    let solver = ProximalGradient::new().tolerance(1e-10);
     let penalty = Slope::new(vec![0.15, 0.05]);
     let lazy = PenalizedProblem::new(&x, datafit, penalty.clone())
         .with_centers(vec![3.0, 1.25])

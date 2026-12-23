@@ -1,6 +1,6 @@
 //! Weighted adjacent fusion with a free intercept and normalized columns.
 
-use faer::{Col, Mat};
+use faer::Mat;
 use shrinkage::{
     ChainFusedLasso, Gaussian, HybridCoordinateDescent, PenalizedProblem, ProximalGradient,
     Termination,
@@ -16,8 +16,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Gaussian::new(&y),
         ChainFusedLasso::new(0.05, 0.2).with_weights(vec![1.0, 0.5, 0.0, 2.0]),
     );
-    let fit = problem.fit_with(&HybridCoordinateDescent::<Col<f64>>::new().tolerance(1e-8))?;
-    let reference = problem.fit_with(&ProximalGradient::<Col<f64>>::new().tolerance(1e-8))?;
+    let fit = problem.fit_with(&HybridCoordinateDescent::new().tolerance(1e-8))?;
+    let reference = problem.fit_with(&ProximalGradient::new().tolerance(1e-8))?;
     assert_eq!(fit.termination(), Termination::Converged);
     assert_eq!(reference.termination(), Termination::Converged);
     assert!((fit.objective() - reference.objective()).abs() < 1e-8);

@@ -54,7 +54,7 @@ fn binomial_ridge_defaults_to_irls_and_can_override_the_solver() {
 
     let fit: IrlsFit = problem.fit(&penalty).unwrap();
     let proximal = problem
-        .with_solver(&shrinkage::ProximalGradient::<Vec<f64>>::new().tolerance(1e-8))
+        .with_solver(&shrinkage::ProximalGradient::new().tolerance(1e-8))
         .fit(&penalty)
         .unwrap();
     assert!((fit.coefficients()[0] - proximal.coefficients()[0]).abs() < 1e-5);

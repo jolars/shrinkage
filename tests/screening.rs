@@ -218,7 +218,7 @@ fn proximal_screening_matches_unscreened_gaussian_and_binomial() {
         for normalize in [Normalization::None, Normalization::Auto] {
             for penalty in &penalties {
                 let on = ProximalGradient::new().tolerance(1e-8);
-                let off = on.clone().screening(false);
+                let off = on.screening(false);
                 let problem = PenalizedProblem::new(
                     &matrix,
                     Gaussian::new(&y).fit_intercept(intercept),
@@ -268,7 +268,7 @@ fn paths_reset_certified_zeros_and_allow_features_to_reactivate() {
     for (penalty, fit) in path.iter() {
         let cold = PenalizedProblem::new(&x, Gaussian::new(&y), penalty.clone())
             .normalize(Normalization::None)
-            .fit_with(&solver.clone().screening(false))
+            .fit_with(&solver.screening(false))
             .unwrap();
         close(fit.objective(), cold.objective(), 1e-9);
         assert!(fit.duality_gap().unwrap() < 1e-7);
@@ -281,7 +281,7 @@ fn boxed_runtime_retains_capabilities_and_unsupported_penalties_keep_fitting() {
     let x = Matrix::from_rows(&[&[-1.0, 0.0], &[1.0, 0.0]]);
     let y = [-2.0, 2.0];
     let runtime = RuntimeProblem::new(
-        Box::new(MatrixDesign::<_, Vec<f64>>::new(&x)),
+        Box::new(MatrixDesign::new(&x)),
         Box::new(Gaussian::new(&y)),
         Box::new(ClusteredLasso::new(0.2, 0.01)),
     );
@@ -374,7 +374,7 @@ fn automatic_runtime_paths_preserve_screening_at_each_strength() {
     let x = Matrix::from_rows(&[&[-1.0, 0.0], &[1.0, 0.0]]);
     let y = [-2.0, 2.0];
     let problem = RuntimePathProblem::new(
-        Box::new(MatrixDesign::<_, Vec<f64>>::new(&x)),
+        Box::new(MatrixDesign::new(&x)),
         Box::new(Gaussian::new(&y)),
         Box::new(ErasedPathPenalty::new(Slope::new(vec![1.0, 0.5]))),
     );

@@ -98,6 +98,10 @@ impl MatrixErrorType for Matrix {
     type Error = Infallible;
 }
 
+impl shrinkage::ProximalMatrix for Matrix {
+    type Vector = Vec<f64>;
+}
+
 impl MatVecInto<Vec<f64>> for Matrix {
     fn matvec_into(&self, input: &Vec<f64>, output: &mut Vec<f64>) -> Result<(), Infallible> {
         assert_eq!(input.len(), self.ncols());

@@ -111,9 +111,7 @@ fn buffered_fits_match_dense_fits_and_reuse_the_same_buffer() {
     let (matrix, _) = fixture();
     let dense =
         matrix::Matrix::from_rows(&ROWS.iter().map(|row| row.as_slice()).collect::<Vec<_>>());
-    let options = ProximalGradient::<Vec<f64>>::new()
-        .initial_step(0.01)
-        .tolerance(1e-8);
+    let options = ProximalGradient::new().initial_step(0.01).tolerance(1e-8);
     let mut buffer = [f64::NAN; 14];
     let address = buffer.as_ptr();
     for normalization in [
@@ -189,7 +187,7 @@ fn buffered_quantile_normalization_matches_an_explicit_design() {
             .map(|row| row.as_slice())
             .collect::<Vec<_>>(),
     );
-    let options = ProximalGradient::<Vec<f64>>::new().tolerance(1e-8);
+    let options = ProximalGradient::new().tolerance(1e-8);
     for intercept in [false, true] {
         let datafit = Gaussian::new(&RESPONSE).fit_intercept(intercept);
         let expected = PenalizedProblem::new(&dense, datafit, Ridge::new(0.2))
@@ -237,9 +235,7 @@ fn failures_during_statistics_and_later_products_stop_and_allow_retry() {
     let (matrix, store) = fixture();
     let problem = PenalizedProblem::new(&matrix, Gaussian::new(&RESPONSE), Ridge::new(0.2))
         .normalize(Normalization::Standardize);
-    let options = ProximalGradient::<Vec<f64>>::new()
-        .initial_step(0.01)
-        .tolerance(1e-6);
+    let options = ProximalGradient::new().initial_step(0.01).tolerance(1e-6);
     let mut buffer = [999.0; 14];
     let address = buffer.as_ptr();
     // Each validation, normalization, or product scan reads six storage chunks.
@@ -351,7 +347,7 @@ fn buffered_options_and_empty_training_are_validated_before_reads() {
     let empty = matrix::Matrix::empty(0, 3);
     assert!(
         PenalizedProblem::new(&empty, Gaussian::new(&[]), Ridge::new(0.1))
-            .fit_with(&ProximalGradient::<Vec<f64>>::new())
+            .fit_with(&ProximalGradient::new())
             .is_err()
     );
     let array = ArrayBuilder::new(vec![0, 3], vec![2, 2], float64(), 0.0_f64)

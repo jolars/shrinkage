@@ -6,10 +6,10 @@ use crate::{
     Termination,
 };
 use faer::{
-    Col, Mat,
+    Mat,
     sparse::{SparseColMat, Triplet},
 };
-use lazymatrix::{ColumnStats, MatTransposeVecInto, MatVecInto};
+use lazymatrix::ColumnStats;
 use std::{hint::black_box, time::Instant};
 
 const LAMBDA: f64 = 0.25;
@@ -19,13 +19,13 @@ const TOL: f64 = 1e-8;
 // products and no selected-column operations, using the production iteration.
 fn products<M>(x: &M, y: &[f64]) -> ProximalFit
 where
-    M: ColumnStats<f64> + MatVecInto<Col<f64>> + MatTransposeVecInto<Col<f64>>,
+    M: ColumnStats<f64> + crate::ProximalMatrix,
     M::Error: std::fmt::Debug,
 {
     let prepared =
         crate::problem::prepare_normalization(x, Normalization::None, None, None, false).unwrap();
-    let mut design = NativeDesign::<_, Col<f64>>::new(prepared);
-    let solver = ProximalGradient::<Col<f64>>::new().tolerance(TOL);
+    let mut design = NativeDesign::new(prepared);
+    let solver = ProximalGradient::new().tolerance(TOL);
     let solution = iterate(
         &mut design,
         &Gaussian::new(y).fit_intercept(false),
@@ -101,7 +101,7 @@ fn proximal_layouts() {
                         dense.as_ref()
                     };
                     let problem = RuntimeProblem::new(
-                        Box::new(MatrixDesign::<_, Col<f64>>::new(&matrix)),
+                        Box::new(MatrixDesign::new(&matrix)),
                         Box::new(Gaussian::new(&y).fit_intercept(false)),
                         Box::new(Ridge::new(LAMBDA)),
                     )

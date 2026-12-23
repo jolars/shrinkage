@@ -1,6 +1,6 @@
 //! Two Gaussian responses with an explicit feature penalty axis.
 
-use faer::{Col, Mat};
+use faer::Mat;
 use shrinkage::{
     AxisPenalty, CoefficientLayout, Gaussian, MultivariateGaussian, PenaltyAxis, Problem,
     ProximalGradient, Ridge, Termination,
@@ -14,7 +14,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let y = [1.0, 5.0, 4.0, 2.0, -6.0, 2.0, -3.0, -1.0];
     let layout = CoefficientLayout::new(2, 2)?;
     let penalty = Ridge::new(0.5);
-    let solver = ProximalGradient::<Col<f64>>::new().tolerance(1e-10);
+    let solver = ProximalGradient::new().tolerance(1e-10);
     let fit = Problem::new(&x, MultivariateGaussian::new(&y, 4, 2))
         .with_solver(&solver)
         .fit(&AxisPenalty::new(layout, PenaltyAxis::Features, penalty))?;

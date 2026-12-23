@@ -489,7 +489,7 @@ mod tests {
                 )
                 .normalize(Normalization::None)
                 .fit_with(
-                    &ProximalGradient::<Vec<f64>>::new()
+                    &ProximalGradient::new()
                         .tolerance(1e-10)
                         .max_iterations(100_000),
                 )
@@ -501,8 +501,7 @@ mod tests {
                     penalty.clone(),
                 )
                 .normalize(Normalization::None);
-                let mut design =
-                    NativeDesign::<_, Vec<f64>>::new(problem.prepare(intercept).unwrap());
+                let mut design = NativeDesign::new(problem.prepare(intercept).unwrap());
                 let initial = [0.8, -0.6, 0.2];
                 work.coefficients.copy_from_slice(&initial);
                 work.intercept = if intercept { 0.4 } else { 0.0 };
@@ -533,7 +532,7 @@ mod tests {
                 let proximal = PenalizedProblem::new(&x, model, penalty.clone())
                     .normalize(Normalization::None)
                     .fit_with(
-                        &ProximalGradient::<Vec<f64>>::new()
+                        &ProximalGradient::new()
                             .tolerance(1e-10)
                             .max_iterations(100_000),
                     )
@@ -547,7 +546,7 @@ mod tests {
                         &mut design,
                         model,
                         &penalty,
-                        &HybridCoordinateDescent::<()>::new()
+                        &HybridCoordinateDescent::new()
                             .step_policy(policy)
                             .max_iterations(100_000),
                         1e-10,
