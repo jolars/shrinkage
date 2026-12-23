@@ -2,7 +2,8 @@ use std::num::NonZeroUsize;
 
 use extendr_api::Result;
 use extendr_api::prelude::*;
-use shrinkage_core::lazymatrix::WeightedGramKernel;
+use faer::Col;
+use shrinkage_core::lazymatrix::{MatTransposeVecInto, MatVecInto, WeightedGramKernel};
 use shrinkage_core::parallel::Execution;
 use shrinkage_core::{
     Binomial, CoefficientLayout, CoordinateDescent, CrossValidation, CrossValidationDatafit,
@@ -182,8 +183,12 @@ impl Request {
 
     pub(crate) fn fit<M>(&self, x: &M, y: &[f64], stored_values: usize) -> Result<List>
     where
-        M: RowSubset + shrinkage_core::ProximalMatrix + WeightedGramKernel<f64> + Sync,
-        M::Subset: shrinkage_core::ProximalMatrix + Sync,
+        M: RowSubset
+            + MatVecInto<Col<f64>>
+            + MatTransposeVecInto<Col<f64>>
+            + WeightedGramKernel<f64>
+            + Sync,
+        M::Subset: MatVecInto<Col<f64>> + MatTransposeVecInto<Col<f64>> + Sync,
         M::Error: std::fmt::Display + Send,
     {
         let name = string(&self.penalties[0], "name")?;
@@ -247,8 +252,12 @@ impl Request {
         solver: &str,
     ) -> Result<List>
     where
-        M: RowSubset + shrinkage_core::ProximalMatrix + WeightedGramKernel<f64> + Sync,
-        M::Subset: shrinkage_core::ProximalMatrix + Sync,
+        M: RowSubset
+            + MatVecInto<Col<f64>>
+            + MatTransposeVecInto<Col<f64>>
+            + WeightedGramKernel<f64>
+            + Sync,
+        M::Subset: MatVecInto<Col<f64>> + MatTransposeVecInto<Col<f64>> + Sync,
         M::Error: std::fmt::Display + Send,
     {
         let mismatch = || {

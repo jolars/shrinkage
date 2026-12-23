@@ -42,10 +42,10 @@ intercept optimized when enabled. Add an absolute tolerance with
 `StoppingCriterion::DualityGap { absolute, relative }`. When the null loss is
 zero, the threshold equals the absolute tolerance.
 
-The same solver can fit dense and sparse faer matrices. For a custom matrix,
-implement `ProximalMatrix` and set `type Vector` to the owned vector used by its
-forward and transposed products. Both proximal gradient and hybrid coordinate
-descent use this type for their work buffers.
+The same solver can fit dense and sparse faer matrices. Custom matrices need
+LazyMatrix's `MatVecInto<faer::Col<f64>>` and
+`MatTransposeVecInto<faer::Col<f64>>` for forward and transposed products, along
+with `RawColumns<f64>` and `ColumnStats<f64>`.
 
 Typed and runtime problems share the solver. Explicit paths accept compatible
 penalty sequences; automatic paths additionally need `PathPenalty`.

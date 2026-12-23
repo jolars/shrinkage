@@ -1,7 +1,5 @@
 //! Coordinate IRLS with dense and sparse faer matrices.
 
-#![cfg(feature = "faer_v0_24")]
-
 use shrinkage::lazymatrix::{ColumnStats, RawColumns};
 use shrinkage::{
     Binomial, Centering, ElasticNet, Irls, Normalization, PathOptions, PenalizedProblem, Scaling,

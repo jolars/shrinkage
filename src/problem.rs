@@ -43,7 +43,6 @@ use lazymatrix::{
 /// feature and response dimensions and penalty axis are explicit.
 ///
 /// ```
-/// # #[cfg(feature = "faer_v0_24")] {
 /// use faer::Mat;
 /// use shrinkage::{CoordinateDescent, Gaussian, L1, Normalization, Problem};
 ///
@@ -54,7 +53,6 @@ use lazymatrix::{
 /// let tighter = problem.with_solver(&CoordinateDescent::new().tolerance(1e-8))
 ///     .fit(&L1::new(0.1))?;
 /// let predictions = fit.predict(&x)?;
-/// # }
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Debug)]

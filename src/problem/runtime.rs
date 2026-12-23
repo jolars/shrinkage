@@ -2,7 +2,8 @@
 
 use std::error::Error;
 
-use lazymatrix::{ColumnStats, RawColumns};
+use faer::Col;
+use lazymatrix::{ColumnStats, MatTransposeVecInto, MatVecInto, MatrixErrorType, RawColumns};
 
 use crate::error::{invalid, unsupported};
 use crate::problem::{prepare_normalization, validate_matrix};
@@ -22,8 +23,8 @@ use crate::{
 /// already composed typed problem. Use [`MatrixDesign`] to adapt each concrete
 /// backend once, independently of the chosen datafit and penalty.
 ///
-/// [`ProximalGradient`] fits this problem, while adapters retain each
-/// backend's native vector type. Normalization and supplied vectors use the
+/// [`ProximalGradient`] fits this problem. [`MatrixDesign`] uses faer columns
+/// for matrix products. Normalization and supplied vectors use the
 /// same builders and semantics as the typed [`Problem`].
 /// Selecting [`CoordinateDescent`] returns [`FitError::UnsupportedCombination`]
 /// before preparing the design: these oracles do not expose its Gaussian/L1
@@ -50,7 +51,6 @@ use crate::{
 /// ```
 ///
 /// ```
-/// # #[cfg(feature = "faer_v0_24")] {
 /// use faer::Mat;
 /// use shrinkage::{Gaussian, MatrixDesign, ProximalGradient, Ridge, RuntimeProblem};
 /// let x = Mat::from_fn(3, 1, |i, _| i as f64);
@@ -62,7 +62,6 @@ use crate::{
 /// );
 /// let fit = problem.fit_with(&ProximalGradient::new())?;
 /// let predictions = fit.predict(&x)?;
-/// # }
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub type RuntimeProblem<'a> = PenalizedProblem<
@@ -131,8 +130,8 @@ pub trait RuntimeDesign {
 
 /// A borrowed concrete LazyMatrix backend for runtime proximal composition.
 ///
-/// The matrix selects its work vector through [`crate::ProximalMatrix`]. This adapter
-/// retains static column access and never depends on a datafit or penalty type.
+/// This adapter retains static column access and never depends on a datafit or
+/// penalty type.
 pub struct MatrixDesign<'a, M: ?Sized> {
     matrix: &'a M,
 }
@@ -146,7 +145,11 @@ impl<'a, M: ?Sized> MatrixDesign<'a, M> {
 
 impl<M> RuntimeDesign for MatrixDesign<'_, M>
 where
-    M: RawColumns<f64> + ColumnStats<f64> + crate::ProximalMatrix + ?Sized,
+    M: RawColumns<f64>
+        + ColumnStats<f64>
+        + MatVecInto<Col<f64>>
+        + MatTransposeVecInto<Col<f64>>
+        + ?Sized,
     M::Error: Error + 'static,
 {
     fn nrows(&self) -> usize {
@@ -177,11 +180,11 @@ where
     }
 }
 
-struct ErasedDesign<M: crate::ProximalMatrix>(NativeDesign<M>);
+struct ErasedDesign<M: MatrixErrorType>(NativeDesign<M>);
 
 impl<M> ProximalDesign for ErasedDesign<M>
 where
-    M: crate::ProximalMatrix,
+    M: MatVecInto<Col<f64>> + MatTransposeVecInto<Col<f64>>,
     M::Error: Error + 'static,
 {
     type Error = BackendError;
@@ -227,7 +230,7 @@ where
 
 impl<M> ScreeningDesign for ErasedDesign<M>
 where
-    M: crate::ProximalMatrix,
+    M: MatrixErrorType,
     M::Error: Error + 'static,
 {
     type Error = BackendError;
@@ -255,7 +258,7 @@ where
 
 impl<M> SelectedColumns for ErasedDesign<M>
 where
-    M: crate::ProximalMatrix,
+    M: MatrixErrorType,
     M::Error: Error + 'static,
 {
     type Error = BackendError;

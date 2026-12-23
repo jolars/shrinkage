@@ -3,6 +3,8 @@
 #[path = "common/cv_matrix.rs"]
 mod matrix;
 
+use faer::Col;
+use lazymatrix::{MatTransposeVecInto, MatVecInto};
 use matrix::Matrix;
 use shrinkage::{
     Automatic, Binomial, ChainFusedLasso, ClusteredLasso, CrossValidation, CrossValidationError,
@@ -621,7 +623,8 @@ impl<M> shrinkage::PathSolver<Problem<&M, Gaussian<'_>>, L1> for RefitFailure
 where
     M: shrinkage::lazymatrix::RawColumns<f64>
         + shrinkage::lazymatrix::ColumnStats<f64>
-        + shrinkage::ProximalMatrix,
+        + MatVecInto<Col<f64>>
+        + MatTransposeVecInto<Col<f64>>,
 {
     type Fit = shrinkage::ProximalFit;
     type Error = shrinkage::FitError<M::Error>;

@@ -1,4 +1,4 @@
-//! Run with cargo test --release --features faer_v0_24 --lib layout_benchmark -- --ignored --nocapture
+//! Run with cargo test --release --lib layout_benchmark -- --ignored --nocapture
 
 use super::{NativeDesign, iterate};
 use crate::{
@@ -6,10 +6,10 @@ use crate::{
     Termination,
 };
 use faer::{
-    Mat,
+    Col, Mat,
     sparse::{SparseColMat, Triplet},
 };
-use lazymatrix::ColumnStats;
+use lazymatrix::{ColumnStats, MatTransposeVecInto, MatVecInto};
 use std::{hint::black_box, time::Instant};
 
 const LAMBDA: f64 = 0.25;
@@ -19,7 +19,7 @@ const TOL: f64 = 1e-8;
 // products and no selected-column operations, using the production iteration.
 fn products<M>(x: &M, y: &[f64]) -> ProximalFit
 where
-    M: ColumnStats<f64> + crate::ProximalMatrix,
+    M: ColumnStats<f64> + MatVecInto<Col<f64>> + MatTransposeVecInto<Col<f64>>,
     M::Error: std::fmt::Debug,
 {
     let prepared =

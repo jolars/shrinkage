@@ -209,7 +209,6 @@ fn proximal_maps_match_independent_epigraph_references() {
     }
 }
 
-#[cfg(feature = "faer_v0_24")]
 mod dense {
     use super::*;
     use faer::Mat;
@@ -368,7 +367,6 @@ mod dense {
     }
 }
 
-#[cfg(feature = "faer_v0_24")]
 #[test]
 fn csc_fits_match_independent_epigraph_programs() {
     use shrinkage::{

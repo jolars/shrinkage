@@ -9,8 +9,7 @@ and constraint geometry.
 
 ## Fit a Gaussian model
 
-Enable your matrix integration, such as `faer_v0_24`, and compose the design,
-loss, and penalty:
+Compose the design, loss, and penalty:
 
 ```rust
 use faer::Mat;
@@ -92,7 +91,7 @@ limits, and intercepts. Regenerate them with the pinned generator:
 
 ```console
 devenv shell -- uv run --script scripts/chain_fused_lasso_fixtures.py
-devenv shell -- cargo run --locked --example chain_fused_lasso --features faer_v0_24
+devenv shell -- cargo run --locked --example chain_fused_lasso
 devenv shell -- task bench:chain
 devenv shell -- task bench:chain:csc
 devenv shell -- task bench:chain:heap

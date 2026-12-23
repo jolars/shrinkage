@@ -2435,7 +2435,7 @@
     5.0,
     1.0
   ],
-  "generator": "cargo run --locked --example python_cv_fixture --features faer_v0_24",
+  "generator": "cargo run --locked --example python_cv_fixture",
   "options": {
     "lambda_min_ratio": 0.15,
     "nlambda": 3

@@ -9,8 +9,8 @@ wrappers live in `src/model/`. Typed composition, datafits, penalties, and
 fitted results live in their respective modules. Keep individual datafits in
 `src/datafit/` and fitted result types in `src/fit/`. Model fitting follows
 `DESIGN.md`. The `normalization` and `lasso` examples exercise dense and sparse
-CSC input through LazyMatrix. The optional `faer_v0_24` feature and its `faer`
-alias enable dense and sparse CSC matrices and borrowed views.
+CSC input through LazyMatrix. Use faer 0.24 for dense and sparse CSC matrices
+and borrowed views.
 
 `experimental-block-reader` enables a provisional buffered proximal consumer in
 `src/experimental.rs`. `zarrs_v0_22` and `zarrs_v0_23` support the file-backed
@@ -46,11 +46,11 @@ modular, and robust design.
 - Reuse LazyMatrix's matrix capabilities and normalization algebra. Solver
   state, residual offsets, statistical validation, and stopping criteria belong
   here.
-- Keep default features free of matrix backends. The supported LazyMatrix
-  release defines supported backend versions; the sibling checkout may contain
-  unpublished APIs. Do not commit a dependency on a sibling directory.
-- Gate tests, doctests, examples, and benchmarks on versioned backend features.
-  Test the versioned features and their short aliases independently.
+- Keep faer mandatory. The supported LazyMatrix release defines supported
+  backend versions; the sibling checkout may contain unpublished APIs. Do not
+  commit a dependency on a sibling directory.
+- Gate Zarr examples and tests on the relevant features. Test the versioned Zarr
+  features and their short alias independently.
 - Use `beta` for coefficient notation and `beta_0` for intercept notation.
   Distinguish original-scale parameters with an `original` suffix when needed.
   Use `P(beta_0, beta) = F(beta_0, beta) + R(beta)` for the primal objective,
@@ -79,22 +79,20 @@ cargo fmt --all -- --check
 cargo clippy --locked --all-targets --all-features -- -D warnings
 cargo build --locked --no-default-features
 cargo test --locked --no-default-features
-cargo test --locked --no-default-features --features faer_v0_24
-cargo test --locked --no-default-features --features faer
 cargo test --locked --no-default-features --features zarrs_v0_22
 cargo test --locked --no-default-features --features zarrs_v0_23
 cargo test --locked --no-default-features --features zarrs
 cargo test --locked --no-default-features --features experimental-block-reader,zarrs_v0_22
 cargo test --locked --no-default-features --features experimental-block-reader,zarrs_v0_23
 cargo test --locked --all-features
-cargo run --locked --example normalization --features faer_v0_24
-cargo run --locked --example lasso --features faer_v0_24
-cargo run --locked --example binomial --features faer_v0_24
-cargo run --locked --example multivariate --features faer_v0_24
+cargo run --locked --example normalization
+cargo run --locked --example lasso
+cargo run --locked --example binomial
+cargo run --locked --example multivariate
 cargo run --locked --example zarrs_buffered --features experimental-block-reader,zarrs_v0_22
 cargo run --locked --example zarrs_buffered --features experimental-block-reader,zarrs_v0_23
-cargo bench --locked --no-default-features --features faer_v0_24 --bench lasso_heap
-cargo bench --locked --no-default-features --features faer_v0_24 --bench irls_heap
+cargo bench --locked --no-default-features --bench lasso_heap
+cargo bench --locked --no-default-features --bench irls_heap
 RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps --all-features
 ```
 

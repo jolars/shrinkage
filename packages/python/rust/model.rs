@@ -8,10 +8,13 @@ pub(crate) use path::PyModelPath;
 
 use std::{num::NonZeroUsize, sync::Arc};
 
+use faer::Col;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use shrinkage::DesignLayout;
-use shrinkage::lazymatrix::{ColumnStats, RawColumns, WeightedGramKernel};
+use shrinkage::lazymatrix::{
+    ColumnStats, MatTransposeVecInto, MatVecInto, RawColumns, WeightedGramKernel,
+};
 use shrinkage::{
     Binomial, ChainFusedLasso, ClusteredLasso, Gaussian, GraphFusedLasso, GroupLinf,
     HybridCoordinateDescent, HybridFit, HybridStep, HypergraphTotalVariation, MatrixDesign,
@@ -233,7 +236,8 @@ enum Method {
 trait ModelMatrix:
     RawColumns<f64>
     + ColumnStats<f64, Error = std::convert::Infallible>
-    + shrinkage::ProximalMatrix
+    + MatVecInto<Col<f64>>
+    + MatTransposeVecInto<Col<f64>>
     + WeightedGramKernel<f64>
 {
 }
@@ -241,7 +245,8 @@ trait ModelMatrix:
 impl<M> ModelMatrix for M where
     M: RawColumns<f64>
         + ColumnStats<f64, Error = std::convert::Infallible>
-        + shrinkage::ProximalMatrix
+        + MatVecInto<Col<f64>>
+        + MatTransposeVecInto<Col<f64>>
         + WeightedGramKernel<f64>
 {
 }

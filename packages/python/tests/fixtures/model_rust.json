@@ -12793,7 +12793,7 @@
     6.1,
     5.4
   ],
-  "generator": "cargo run --locked --example python_model_fixture --features faer_v0_24",
+  "generator": "cargo run --locked --example python_model_fixture",
   "predict_x": [
     [
       1.5,

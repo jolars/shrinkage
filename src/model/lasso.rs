@@ -23,7 +23,6 @@ use lazymatrix::{ColumnStats, RawColumns};
 ///
 /// ```
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-/// # #[cfg(feature = "faer_v0_24")] {
 /// use faer::Mat;
 /// use shrinkage::{Lasso, Termination};
 ///
@@ -31,7 +30,6 @@ use lazymatrix::{ColumnStats, RawColumns};
 /// let fit = Lasso::new(0.1).fit(&x, &[1.0, 3.0, 5.0])?;
 /// assert_eq!(fit.termination(), Termination::Converged);
 /// let predictions = fit.predict(&x)?;
-/// # }
 /// # Ok(())
 /// # }
 /// ```

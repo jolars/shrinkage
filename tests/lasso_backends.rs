@@ -1,7 +1,5 @@
 //! Dense, strided, and CSC fits with faer.
 
-#![cfg(feature = "faer_v0_24")]
-
 use shrinkage::lazymatrix::{ColumnStats, RawColumns};
 use shrinkage::{Centering, Lasso, LassoFit, Normalization, QuantileRange, Scaling, Termination};
 use shrinkage::{CoordinateDescent, Gaussian, L1, PenalizedProblem};

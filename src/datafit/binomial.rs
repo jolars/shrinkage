@@ -18,7 +18,6 @@ use crate::{Datafit, DiagonalHessianDatafit, DifferentiableDatafit, FitError, Sm
 /// weighted quadratic models solved by coordinate descent.
 ///
 /// ```
-/// # #[cfg(feature = "faer_v0_24")] {
 /// use faer::Mat;
 /// use shrinkage::{Binomial, Problem, ProximalGradient, Ridge};
 /// let x = Mat::from_fn(4, 1, |i, _| i as f64);
@@ -28,7 +27,6 @@ use crate::{Datafit, DiagonalHessianDatafit, DifferentiableDatafit, FitError, Sm
 ///     .fit(&Ridge::new(0.1))?;
 /// // Predictions are logits; apply the logistic function for probabilities.
 /// let logits = fit.predict(&x)?;
-/// # }
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Copy, Debug)]

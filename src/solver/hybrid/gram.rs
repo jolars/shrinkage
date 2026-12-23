@@ -412,7 +412,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "faer_v0_24")]
     #[test]
     fn native_gram_rejects_nearly_dependent_columns() {
         let rows = 2048;

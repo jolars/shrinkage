@@ -13,7 +13,7 @@ ndarray = { version = "0.17.2", default-features = false, features = ["std"] }
 ndarray_0_16 = { package = "ndarray", version = "0.16.1", default-features = false, features = ["std"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
-shrinkage = { path = "../..", default-features = false, features = ["faer_v0_24"] }
+shrinkage = { path = "../..", default-features = false }
 smartcore = { version = "=0.7.0", default-features = false, features = ["lazy-normalization", "ndarray-bindings", "std"] }
 
 [workspace]

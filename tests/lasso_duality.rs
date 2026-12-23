@@ -90,7 +90,6 @@ fn supplied_normalization_and_constant_columns_keep_dual_feasible() {
     assert!(fit.duality_gap() >= 0.0);
 }
 
-#[cfg(feature = "faer_v0_24")]
 #[test]
 fn dual_feasibility_holds_across_normalization_policies() {
     use shrinkage::{Centering, Scaling};

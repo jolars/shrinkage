@@ -16,11 +16,10 @@ reference, and contributor guides.
 
 ## Installation
 
-Add [shrinkage](https://crates.io/crates/shrinkage) from crates.io and enable
-the `faer` feature for dense and sparse matrices.
+Add [shrinkage](https://crates.io/crates/shrinkage) and faer from crates.io.
 
 ```console
-cargo add shrinkage --features faer
+cargo add shrinkage
 cargo add faer@0.24
 ```
 
@@ -89,7 +88,7 @@ operation. The [examples](examples) cover more models, sparse input, and
 regularization paths. Run one from a checkout with the following command.
 
 ```console
-cargo run --locked --example regularization_path --features faer
+cargo run --locked --example regularization_path
 ```
 
 ## Supported models
@@ -128,9 +127,8 @@ example](examples/binomial.rs) for logistic regression.
 
 ## Matrix backends
 
-No matrix backend is enabled by default. The `faer` feature is an alias for
-`faer_v0_24`. It supports faer 0.24 dense and sparse CSC matrices, including
-borrowed views. Matrix access and normalization use
+Shrinkage supports faer 0.24 dense and sparse CSC matrices, including borrowed
+views. Matrix access and normalization use
 [LazyMatrix](https://crates.io/crates/lazymatrix). The [installation
 guide](https://shrinkage.cc/installation/) also covers experimental file-backed
 input through Zarr.

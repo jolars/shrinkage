@@ -5,7 +5,11 @@ use crate::{Binomial, Datafit, DiagonalHessianDatafit, DifferentiableDatafit};
 
 impl<M, P> Solver<Problem<&M, Binomial<'_>>, P> for HybridCoordinateDescent
 where
-    M: RawColumns<f64> + ColumnStats<f64> + crate::ProximalMatrix + ?Sized,
+    M: RawColumns<f64>
+        + ColumnStats<f64>
+        + MatVecInto<Col<f64>>
+        + MatTransposeVecInto<Col<f64>>
+        + ?Sized,
     P: ReducedCoordinatePenalty,
 {
     type Fit = HybridFit;
@@ -46,7 +50,11 @@ where
 
 impl<M, P> ObservedSolver<Problem<&M, Binomial<'_>>, P> for HybridCoordinateDescent
 where
-    M: RawColumns<f64> + ColumnStats<f64> + crate::ProximalMatrix + ?Sized,
+    M: RawColumns<f64>
+        + ColumnStats<f64>
+        + MatVecInto<Col<f64>>
+        + MatTransposeVecInto<Col<f64>>
+        + ?Sized,
     P: ReducedCoordinatePenalty,
 {
     fn solve_from_with_observer<O: SolverObserver + ?Sized>(
@@ -134,7 +142,7 @@ fn iterate<M, P>(
     inner: &mut Workspace<P>,
 ) -> Result<Solution, FitError<M::Error>>
 where
-    M: RawColumns<f64> + crate::ProximalMatrix,
+    M: RawColumns<f64> + MatVecInto<Col<f64>> + MatTransposeVecInto<Col<f64>>,
     P: ReducedCoordinatePenalty,
 {
     iterate_observed(
@@ -159,7 +167,7 @@ fn iterate_observed<M, P, T>(
 ) -> Result<Solution, FitError<M::Error>>
 where
     T: SolverObserver + ?Sized,
-    M: RawColumns<f64> + crate::ProximalMatrix,
+    M: RawColumns<f64> + MatVecInto<Col<f64>> + MatTransposeVecInto<Col<f64>>,
     P: ReducedCoordinatePenalty,
 {
     let mut outer = Outer::new(design.nrows(), design.ncols());
@@ -185,7 +193,7 @@ pub(super) fn iterate_with_workspace_observed<M, P, T>(
 ) -> Result<Solution, FitError<M::Error>>
 where
     T: SolverObserver + ?Sized,
-    M: RawColumns<f64> + crate::ProximalMatrix,
+    M: RawColumns<f64> + MatVecInto<Col<f64>> + MatTransposeVecInto<Col<f64>>,
     P: ReducedCoordinatePenalty,
 {
     let (inner, outer) = work;
@@ -279,7 +287,7 @@ where
     Ok(solution)
 }
 
-struct LogisticKernel<'s, 'a, M: crate::ProximalMatrix, P: ReducedCoordinatePenalty, T: ?Sized> {
+struct LogisticKernel<'s, 'a, M: MatrixErrorType, P: ReducedCoordinatePenalty, T: ?Sized> {
     design: &'s mut NativeDesign<M>,
     datafit: Binomial<'a>,
     penalty: &'s P,
@@ -301,7 +309,7 @@ struct LogisticKernel<'s, 'a, M: crate::ProximalMatrix, P: ReducedCoordinatePena
 impl<M, P, T> LogisticKernel<'_, '_, M, P, T>
 where
     T: SolverObserver + ?Sized,
-    M: RawColumns<f64> + crate::ProximalMatrix,
+    M: RawColumns<f64> + MatVecInto<Col<f64>> + MatTransposeVecInto<Col<f64>>,
     P: ReducedCoordinatePenalty,
 {
     fn prepare(&mut self, iteration: usize) -> Result<(f64, f64, f64), FitError<M::Error>> {
@@ -424,7 +432,7 @@ where
 impl<M, P, T> Kernel for LogisticKernel<'_, '_, M, P, T>
 where
     T: SolverObserver + ?Sized,
-    M: RawColumns<f64> + crate::ProximalMatrix,
+    M: RawColumns<f64> + MatVecInto<Col<f64>> + MatTransposeVecInto<Col<f64>>,
     P: ReducedCoordinatePenalty,
 {
     type Error = FitError<M::Error>;

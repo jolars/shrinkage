@@ -4,6 +4,7 @@ mod design;
 mod multivariate;
 pub(crate) use design::NativeDesign;
 pub use design::{ProximalDesign, SelectedColumns};
+use faer::Col;
 
 use super::observer::{NoObserver, notify};
 use super::point::{self, Check, CheckContext, Kernel, Limits};
@@ -11,10 +12,7 @@ use super::strong::StrongSet;
 use super::working_set::{WorkingSetPolicy, Workspace as WorkingSet};
 use super::{ObservedSolver, SolverObserver, StepKind, WorkingSetDiagnostics, gap_unavailable};
 
-use lazymatrix::{
-    ColumnStats, DotSlice, ElemDivAssign, MatTransposeVecInto, MatVecInto, RawColumns,
-    ScaledSubSlice, SubScalarAssign, SumEntries, VectorOwned, VectorView, VectorViewMut,
-};
+use lazymatrix::{ColumnStats, MatTransposeVecInto, MatVecInto, RawColumns};
 
 use crate::error::{finite, invalid, unsupported};
 use crate::path::{PathPoint, fit_explicit};
@@ -40,109 +38,9 @@ pub(super) fn screened_prox<P: ProximalPenalty + ?Sized>(
     penalty.prox(input, step, output)
 }
 
-/// Owned CPU storage for a backend's product vectors.
-///
-/// Matrix products and normalization remain in LazyMatrix. This capability
-/// supplies reusable buffers and bridges native vectors to the slice-based
-/// predictor and proximal capabilities. It does not represent device storage.
-///
-/// LazyMatrix vectors with `VectorOwned<Owned = Self>`, mutable indexed access,
-/// and the normalization operations below implement this trait automatically.
-/// Indexed access may be strided; it does not require contiguous storage.
-pub trait ProximalVector:
-    Clone
-    + ElemDivAssign<f64>
-    + DotSlice<f64>
-    + SubScalarAssign<f64>
-    + SumEntries<f64>
-    + ScaledSubSlice<f64>
-{
-    /// Allocate a zero vector of the requested length.
-    fn zeros(length: usize) -> Self;
-    /// Read an entry in constant time.
-    fn get(&self, index: usize) -> f64;
-    /// Write an entry in constant time.
-    fn set(&mut self, index: usize, value: f64);
-}
-
-impl<V> ProximalVector for V
-where
-    V: Clone
-        + VectorOwned<f64, Owned = V>
-        + VectorViewMut<f64>
-        + ElemDivAssign<f64>
-        + DotSlice<f64>
-        + SubScalarAssign<f64>
-        + SumEntries<f64>
-        + ScaledSubSlice<f64>,
-{
-    fn zeros(length: usize) -> Self {
-        V::owned_from_fn(length, |_| 0.0)
-    }
-    fn get(&self, index: usize) -> f64 {
-        VectorView::get(self, index)
-    }
-    fn set(&mut self, index: usize, value: f64) {
-        VectorViewMut::set(self, index, value);
-    }
-}
-
-/// Matrix products used by proximal gradient and hybrid coordinate descent.
-///
-/// Implement this trait once for a custom matrix to select the owned buffer
-/// used for forward and transposed products. For example, a matrix that
-/// implements both products on `Vec<f64>` can use `type Vector = Vec<f64>;`.
-pub trait ProximalMatrix: MatVecInto<Self::Vector> + MatTransposeVecInto<Self::Vector> {
-    /// Owned work vector for this matrix's products.
-    type Vector: ProximalVector;
-}
-
-impl<M: ProximalMatrix + ?Sized> ProximalMatrix for &M {
-    type Vector = M::Vector;
-}
-
-impl<M: ProximalMatrix + ?Sized> ProximalMatrix for &mut M {
-    type Vector = M::Vector;
-}
-
-impl<M: ProximalMatrix> ProximalMatrix for lazymatrix::WithExecution<M> {
-    type Vector = M::Vector;
-}
-
-impl<M: lazymatrix::IndexedRowSource<f64>> ProximalMatrix for lazymatrix::IndexedRows<'_, M> {
-    type Vector = Vec<f64>;
-}
-
-#[cfg(feature = "faer_v0_24")]
-mod faer_matrices {
-    use super::ProximalMatrix;
-    use faer::{
-        Col, Mat, MatMut, MatRef,
-        sparse::{
-            SparseColMat, SparseColMatMut, SparseColMatRef, SparseRowMat, SparseRowMatMut,
-            SparseRowMatRef,
-        },
-    };
-
-    macro_rules! native_columns {
-        ($($matrix:ty),+ $(,)?) => {
-            $(impl ProximalMatrix for $matrix {
-                type Vector = Col<f64>;
-            })+
-        };
-    }
-
-    native_columns!(
-        Mat<f64>, MatRef<'_, f64>, MatMut<'_, f64>,
-        SparseColMat<usize, f64>, SparseColMatRef<'_, usize, f64>, SparseColMatMut<'_, usize, f64>,
-        SparseRowMat<usize, f64>, SparseRowMatRef<'_, usize, f64>, SparseRowMatMut<'_, usize, f64>,
-    );
-}
-
 /// Proximal gradient with backtracking for convex smooth predictor losses and
 /// complete convex proximal penalties.
 ///
-/// The matrix selects its work vector through [`ProximalMatrix`].
 /// No normalized design or Gram matrix is formed. LazyMatrix centers dense
 /// products before accumulation. Its generic scaled forward product still
 /// clones the input when the backend does not specialize normalization.
@@ -151,7 +49,6 @@ mod faer_matrices {
 /// the same iteration, returning [`crate::MultivariateFit`].
 ///
 /// ```
-/// # #[cfg(feature = "faer_v0_24")] {
 /// use faer::Mat;
 /// use shrinkage::{Gaussian, Problem, ProximalGradient, Ridge};
 /// let x = Mat::from_fn(3, 1, |i, _| i as f64);
@@ -160,7 +57,6 @@ mod faer_matrices {
 ///     .with_solver(&ProximalGradient::new())
 ///     .fit(&Ridge::new(0.1))?;
 /// let predictions = fit.predict(&x)?;
-/// # }
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Copy, Debug)]
@@ -257,7 +153,11 @@ impl ProximalGradient {
         penalties: &[Q],
     ) -> Result<Vec<ProximalFit>, FitError<M::Error>>
     where
-        M: RawColumns<f64> + ColumnStats<f64> + ProximalMatrix + ?Sized,
+        M: RawColumns<f64>
+            + ColumnStats<f64>
+            + MatVecInto<Col<f64>>
+            + MatTransposeVecInto<Col<f64>>
+            + ?Sized,
         D: SmoothDatafit,
         Q: ProximalPenalty,
     {
@@ -363,7 +263,11 @@ pub(crate) struct Solution {
 
 impl<M, D, P> Solver<Problem<&M, D>, P> for ProximalGradient
 where
-    M: RawColumns<f64> + ColumnStats<f64> + ProximalMatrix + ?Sized,
+    M: RawColumns<f64>
+        + ColumnStats<f64>
+        + MatVecInto<Col<f64>>
+        + MatTransposeVecInto<Col<f64>>
+        + ?Sized,
     D: SmoothDatafit,
     P: ProximalPenalty,
 {
@@ -387,7 +291,11 @@ where
 
 impl<M, D, P> ObservedSolver<Problem<&M, D>, P> for ProximalGradient
 where
-    M: RawColumns<f64> + ColumnStats<f64> + ProximalMatrix + ?Sized,
+    M: RawColumns<f64>
+        + ColumnStats<f64>
+        + MatVecInto<Col<f64>>
+        + MatTransposeVecInto<Col<f64>>
+        + ?Sized,
     D: SmoothDatafit,
     P: ProximalPenalty,
 {
@@ -1319,5 +1227,5 @@ mod tests {
     }
 }
 
-#[cfg(all(test, feature = "faer_v0_24"))]
+#[cfg(test)]
 mod layout_benchmark;

@@ -2,26 +2,29 @@
 
 ## Rust
 
-Shrinkage's core library requires Rust 1.84 or newer. Until the first crates.io
-release, use a checkout of the repository. The default build enables no matrix
-backends and has no Python dependencies. Enable `faer` for dense and sparse CSC
-matrices. With the checked-in lockfile, the integrations require:
+Shrinkage requires Rust 1.84 or newer and uses faer 0.24 for dense and sparse
+CSC matrices. Add both crates to construct matrices in your application.
+
+```sh
+cargo add shrinkage
+cargo add faer@0.24
+```
+
+The optional Zarr integrations require newer Rust versions.
 
   | Feature       | Integration | Minimum Rust |
   | ------------- | ----------- | ------------ |
-  | `faer_v0_24`  | faer 0.24   | 1.84         |
   | `zarrs_v0_22` | zarrs 0.22  | 1.89         |
   | `zarrs_v0_23` | zarrs 0.23  | 1.91         |
 
-The `faer` alias selects `faer_v0_24`. The `zarrs` alias selects `zarrs_v0_22`.
-Enable `experimental-block-reader` with either versioned zarrs feature to fit
-from a file-backed matrix with a reusable block buffer. The experimental block
-reader alone supports Rust 1.84.
+The `zarrs` alias selects `zarrs_v0_22`. Enable `experimental-block-reader` with
+either versioned zarrs feature to fit from a file-backed matrix with a reusable
+block buffer. The experimental block reader alone supports Rust 1.84.
 
 From a checkout, run the existing fitting example:
 
 ```console
-devenv shell -- cargo run --locked --example lasso --features faer_v0_24
+devenv shell -- cargo run --locked --example lasso
 ```
 
 ## Python {#python}

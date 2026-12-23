@@ -1,6 +1,7 @@
 //! Joint matrix coefficients through the shared proximal iteration.
 
-use lazymatrix::{ColumnStats, RawColumns};
+use faer::Col;
+use lazymatrix::{ColumnStats, MatTransposeVecInto, MatVecInto, RawColumns};
 
 use super::{NativeDesign, Workspace, iterate, iterate_with_workspace};
 use crate::datafit::StackedGaussian;
@@ -204,7 +205,11 @@ where
 
 impl<M, P> Solver<Problem<&M, MultivariateGaussian<'_>>, AxisPenalty<P>> for ProximalGradient
 where
-    M: RawColumns<f64> + ColumnStats<f64> + crate::ProximalMatrix + ?Sized,
+    M: RawColumns<f64>
+        + ColumnStats<f64>
+        + MatVecInto<Col<f64>>
+        + MatTransposeVecInto<Col<f64>>
+        + ?Sized,
     P: ProximalPenalty,
 {
     type Fit = MultivariateFit;
@@ -400,7 +405,11 @@ fn joint_fits<P, E>(
 
 impl<M, Q> PathSolver<Problem<&M, MultivariateGaussian<'_>>, AxisPenalty<Q>> for ProximalGradient
 where
-    M: RawColumns<f64> + ColumnStats<f64> + crate::ProximalMatrix + ?Sized,
+    M: RawColumns<f64>
+        + ColumnStats<f64>
+        + MatVecInto<Col<f64>>
+        + MatTransposeVecInto<Col<f64>>
+        + ?Sized,
     Q: ProximalPenalty,
 {
     type Fit = MultivariateFit;
@@ -440,7 +449,11 @@ where
 impl<M, P> RegularizationPathSolver<Problem<&M, MultivariateGaussian<'_>>, AxisPenalty<P>>
     for ProximalGradient
 where
-    M: RawColumns<f64> + ColumnStats<f64> + crate::ProximalMatrix + ?Sized,
+    M: RawColumns<f64>
+        + ColumnStats<f64>
+        + MatVecInto<Col<f64>>
+        + MatTransposeVecInto<Col<f64>>
+        + ?Sized,
     P: PathPenalty,
     P::AtStrength: ProximalPenalty,
 {

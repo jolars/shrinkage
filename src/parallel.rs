@@ -277,10 +277,6 @@ where
     }
 }
 
-impl<M: crate::ProximalMatrix> crate::ProximalMatrix for ParallelMatrix<'_, M> {
-    type Vector = M::Vector;
-}
-
 impl<M: MatVecInto<X, Y>, X, Y> MatVecInto<X, Y> for ParallelMatrix<'_, M> {
     fn matvec_into(&self, x: &X, out: &mut Y) -> Result<(), Self::Error> {
         self.product_matrix().matvec_into(x, out)
@@ -360,7 +356,6 @@ impl<M: WeightedGramKernel<f64>> WeightedGramKernel<f64> for ParallelMatrix<'_, 
 mod tests {
     use super::*;
 
-    #[cfg(feature = "faer_v0_24")]
     #[test]
     fn shared_columns_follow_the_matrix_product_policy() {
         let x = faer::Mat::<f64>::zeros(2048, 128);

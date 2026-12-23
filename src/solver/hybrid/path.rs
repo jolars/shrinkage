@@ -30,7 +30,7 @@ trait HybridPathDatafit: SmoothDatafit + NullModelDatafit + Copy {
         work: (&mut Workspace<P>, &mut Self::Outer),
     ) -> Result<Solution, FitError<M::Error>>
     where
-        M: RawColumns<f64> + crate::ProximalMatrix,
+        M: RawColumns<f64> + MatVecInto<Col<f64>> + MatTransposeVecInto<Col<f64>>,
         P: ReducedCoordinatePenalty;
 }
 
@@ -56,7 +56,7 @@ impl HybridPathDatafit for Gaussian<'_> {
         work: (&mut Workspace<P>, &mut ()),
     ) -> Result<Solution, FitError<M::Error>>
     where
-        M: RawColumns<f64> + crate::ProximalMatrix,
+        M: RawColumns<f64> + MatVecInto<Col<f64>> + MatTransposeVecInto<Col<f64>>,
         P: ReducedCoordinatePenalty,
     {
         iterate_observed(
@@ -101,7 +101,7 @@ impl HybridPathDatafit for Binomial<'_> {
         work: (&mut Workspace<P>, &mut Self::Outer),
     ) -> Result<Solution, FitError<M::Error>>
     where
-        M: RawColumns<f64> + crate::ProximalMatrix,
+        M: RawColumns<f64> + MatVecInto<Col<f64>> + MatTransposeVecInto<Col<f64>>,
         P: ReducedCoordinatePenalty,
     {
         let (inner, outer) = work;
@@ -131,7 +131,11 @@ fn validate<D: SmoothDatafit, E>(n: usize, datafit: &D) -> Result<(), FitError<E
 
 impl<M, D, Q> PathSolver<Problem<&M, D>, Q> for HybridCoordinateDescent
 where
-    M: RawColumns<f64> + ColumnStats<f64> + crate::ProximalMatrix + ?Sized,
+    M: RawColumns<f64>
+        + ColumnStats<f64>
+        + MatVecInto<Col<f64>>
+        + MatTransposeVecInto<Col<f64>>
+        + ?Sized,
     D: HybridPathDatafit,
     Q: ReducedCoordinatePenalty,
 {
@@ -175,7 +179,11 @@ where
 
 impl<M, D, P> RegularizationPathSolver<Problem<&M, D>, P> for HybridCoordinateDescent
 where
-    M: RawColumns<f64> + ColumnStats<f64> + crate::ProximalMatrix + ?Sized,
+    M: RawColumns<f64>
+        + ColumnStats<f64>
+        + MatVecInto<Col<f64>>
+        + MatTransposeVecInto<Col<f64>>
+        + ?Sized,
     D: HybridPathDatafit,
     P: PathPenalty,
     P::AtStrength: ReducedCoordinatePenalty,
@@ -238,7 +246,7 @@ fn fit_prepared<M, D, P>(
     plan: PathPlan<P>,
 ) -> Result<PathFit<HybridFit, P>, FitError<M::Error>>
 where
-    M: RawColumns<f64> + crate::ProximalMatrix + ?Sized,
+    M: RawColumns<f64> + MatVecInto<Col<f64>> + MatTransposeVecInto<Col<f64>> + ?Sized,
     D: HybridPathDatafit,
     P: ReducedCoordinatePenalty,
 {

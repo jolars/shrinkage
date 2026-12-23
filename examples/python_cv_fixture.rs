@@ -122,7 +122,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
 
     let fixture = json!({
-        "generator": "cargo run --locked --example python_cv_fixture --features faer_v0_24",
+        "generator": "cargo run --locked --example python_cv_fixture",
         "x": rows,
         "gaussian_y": gaussian,
         "binomial_y": binomial,

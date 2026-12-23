@@ -120,7 +120,6 @@ fn validates_inputs_and_keeps_fixed_zero_edge_costs() {
     close(&output, &[0.0, 0.625, 0.625, -1.75], 1e-12);
 }
 
-#[cfg(feature = "faer_v0_24")]
 #[test]
 fn gaussian_and_binomial_hybrids_match_reference_paths() {
     use faer::Mat;
@@ -218,7 +217,6 @@ fn cycle() -> GraphFusedLasso {
     .unwrap()
 }
 
-#[cfg(feature = "faer_v0_24")]
 #[test]
 fn gaussian_and_binomial_fits_match_independent_stationarity_certificates() {
     use faer::Mat;
@@ -252,7 +250,6 @@ fn gaussian_and_binomial_fits_match_independent_stationarity_certificates() {
     close(fit.coefficients(), &POINT, 1e-7);
 }
 
-#[cfg(feature = "faer_v0_24")]
 #[test]
 fn explicit_cross_validation_matches_cold_fold_fits() {
     use faer::Mat;
@@ -282,7 +279,6 @@ fn explicit_cross_validation_matches_cold_fold_fits() {
     }
 }
 
-#[cfg(feature = "faer_v0_24")]
 #[test]
 fn csc_gaussian_matches_the_cyclic_stationarity_certificate() {
     use shrinkage::{
@@ -345,7 +341,6 @@ fn prox_matches_independent_epigraph_qps() {
     }
 }
 
-#[cfg(feature = "faer_v0_24")]
 #[test]
 fn fits_match_independent_epigraph_objectives() {
     use faer::{Col, Mat};
@@ -478,7 +473,6 @@ fn graph_dual_checks_use_the_evaluated_edge_capacities() {
     );
 }
 
-#[cfg(feature = "faer_v0_24")]
 #[test]
 fn gaussian_solvers_recover_the_mixed_scale_solution() {
     use faer::Mat;

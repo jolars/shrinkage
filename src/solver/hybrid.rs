@@ -26,7 +26,10 @@ use super::{ObservedSolver, SolverObserver, StepKind, gap_unavailable};
 use gram::CompactGaussian;
 use quadratic::{Model, Weights};
 
-use lazymatrix::{ColumnStats, MatrixShape, RawColumns};
+use faer::Col;
+use lazymatrix::{
+    ColumnStats, MatTransposeVecInto, MatVecInto, MatrixErrorType, MatrixShape, RawColumns,
+};
 
 use crate::error::{finite, invalid, unsupported};
 use crate::solver::proximal::{NativeDesign, Solution as ProximalSolution, screened_prox};
@@ -200,7 +203,6 @@ impl Default for HybridStep {
 /// loss. Working sets are independently enabled through [`Self::working_set_policy`].
 /// Disable both restrictions for complete matrix sweeps.
 ///
-/// The matrix selects its work vector through [`crate::ProximalMatrix`].
 /// Dense aggregate storage takes `O(n * K + p + n)` for `K` clusters.
 /// Clustered lasso, chain fused lasso, and SLOPE on CSC input use
 /// `O(nnz + p + n)` storage per partition, including one row-sized buffer for
@@ -209,7 +211,6 @@ impl Default for HybridStep {
 /// rows of sparse aggregates together.
 ///
 /// ```
-/// # #[cfg(feature = "faer_v0_24")] {
 /// use faer::Mat;
 /// use shrinkage::{ClusteredLasso, Gaussian, HybridCoordinateDescent, Problem};
 /// let x = Mat::from_fn(4, 2, |i, j| ((i + 2 * j) % 3) as f64);
@@ -217,7 +218,6 @@ impl Default for HybridStep {
 ///     .with_solver(&HybridCoordinateDescent::new())
 ///     .fit(&ClusteredLasso::new(0.1, 0.2))?;
 /// let predictions = fit.predict(&x)?;
-/// # }
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Copy, Debug)]
@@ -394,7 +394,11 @@ impl Default for HybridCoordinateDescent {
 
 impl<M, P> Solver<Problem<&M, Gaussian<'_>>, P> for HybridCoordinateDescent
 where
-    M: RawColumns<f64> + ColumnStats<f64> + crate::ProximalMatrix + ?Sized,
+    M: RawColumns<f64>
+        + ColumnStats<f64>
+        + MatVecInto<Col<f64>>
+        + MatTransposeVecInto<Col<f64>>
+        + ?Sized,
     P: ReducedCoordinatePenalty,
 {
     type Fit = HybridFit;
@@ -411,7 +415,11 @@ where
 
 impl<M, P> ObservedSolver<Problem<&M, Gaussian<'_>>, P> for HybridCoordinateDescent
 where
-    M: RawColumns<f64> + ColumnStats<f64> + crate::ProximalMatrix + ?Sized,
+    M: RawColumns<f64>
+        + ColumnStats<f64>
+        + MatVecInto<Col<f64>>
+        + MatTransposeVecInto<Col<f64>>
+        + ?Sized,
     P: ReducedCoordinatePenalty,
 {
     fn solve_from_with_observer<O: SolverObserver + ?Sized>(
@@ -434,7 +442,11 @@ fn solve_observed<M, P, T>(
 ) -> Result<HybridFit, FitError<M::Error>>
 where
     T: SolverObserver + ?Sized,
-    M: RawColumns<f64> + ColumnStats<f64> + crate::ProximalMatrix + ?Sized,
+    M: RawColumns<f64>
+        + ColumnStats<f64>
+        + MatVecInto<Col<f64>>
+        + MatTransposeVecInto<Col<f64>>
+        + ?Sized,
     P: ReducedCoordinatePenalty,
 {
     let threshold = options.validate(problem.datafit())?;
@@ -612,7 +624,7 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
         limit: usize,
     ) -> Result<(), FitError<M::Error>>
     where
-        M: RawColumns<f64> + crate::ProximalMatrix,
+        M: RawColumns<f64> + MatVecInto<Col<f64>> + MatTransposeVecInto<Col<f64>>,
     {
         let factor = if self.can_factor_full(limit) {
             self.gram_attempted = true;
@@ -846,7 +858,7 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
         iteration: usize,
     ) -> Result<(), FitError<M::Error>>
     where
-        M: RawColumns<f64> + crate::ProximalMatrix,
+        M: RawColumns<f64> + MatVecInto<Col<f64>> + MatTransposeVecInto<Col<f64>>,
     {
         let residual = if self.full_intercept_gradient.is_some() {
             &self.residual
@@ -872,7 +884,7 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
         iteration: usize,
     ) -> Result<(), FitError<M::Error>>
     where
-        M: RawColumns<f64> + crate::ProximalMatrix,
+        M: RawColumns<f64> + MatVecInto<Col<f64>> + MatTransposeVecInto<Col<f64>>,
     {
         let mut rows_ready = false;
         if let Some(gram) = &mut self.gram {
@@ -935,7 +947,7 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
         observer: &mut T,
     ) -> Result<(), FitError<M::Error>>
     where
-        M: RawColumns<f64> + crate::ProximalMatrix,
+        M: RawColumns<f64> + MatVecInto<Col<f64>> + MatTransposeVecInto<Col<f64>>,
         T: SolverObserver + ?Sized,
     {
         let fit_intercept = datafit.fits_intercept();
@@ -1214,7 +1226,7 @@ impl<P: ReducedCoordinatePenalty> Workspace<P> {
     }
 }
 
-fn initial_curvature<M: RawColumns<f64> + crate::ProximalMatrix>(
+fn initial_curvature<M: RawColumns<f64> + MatrixErrorType>(
     design: &NativeDesign<M>,
     fit_intercept: bool,
     weights: &Weights,
@@ -1262,7 +1274,7 @@ fn iterate_quadratic<'a, M, P>(
     work: &mut Workspace<P>,
 ) -> Result<Progress, FitError<M::Error>>
 where
-    M: RawColumns<f64> + crate::ProximalMatrix,
+    M: RawColumns<f64> + MatVecInto<Col<f64>> + MatTransposeVecInto<Col<f64>>,
     P: ReducedCoordinatePenalty,
 {
     iterate_quadratic_observed(
@@ -1297,7 +1309,7 @@ fn iterate_quadratic_observed<'a, M, P, T>(
 ) -> Result<Progress, FitError<M::Error>>
 where
     T: SolverObserver + ?Sized,
-    M: RawColumns<f64> + crate::ProximalMatrix,
+    M: RawColumns<f64> + MatVecInto<Col<f64>> + MatTransposeVecInto<Col<f64>>,
     P: ReducedCoordinatePenalty,
 {
     let QuadraticControl {
@@ -1381,7 +1393,7 @@ where
     })
 }
 
-struct QuadraticKernel<'s, 'a, M: crate::ProximalMatrix, P: ReducedCoordinatePenalty, T: ?Sized> {
+struct QuadraticKernel<'s, 'a, M: MatrixErrorType, P: ReducedCoordinatePenalty, T: ?Sized> {
     design: &'s mut NativeDesign<M>,
     datafit: Model<'a>,
     penalty: &'s P,
@@ -1400,9 +1412,7 @@ struct QuadraticKernel<'s, 'a, M: crate::ProximalMatrix, P: ReducedCoordinatePen
     screening_interval: usize,
 }
 
-impl<M: crate::ProximalMatrix, P: ReducedCoordinatePenalty, T: ?Sized>
-    QuadraticKernel<'_, '_, M, P, T>
-{
+impl<M: MatrixErrorType, P: ReducedCoordinatePenalty, T: ?Sized> QuadraticKernel<'_, '_, M, P, T> {
     fn screening_due(&self, iteration: usize) -> bool {
         self.options.screening && self.screening_possible && iteration >= self.next_screening
     }
@@ -1411,7 +1421,7 @@ impl<M: crate::ProximalMatrix, P: ReducedCoordinatePenalty, T: ?Sized>
 impl<M, P, T> Kernel for QuadraticKernel<'_, '_, M, P, T>
 where
     T: SolverObserver + ?Sized,
-    M: RawColumns<f64> + crate::ProximalMatrix,
+    M: RawColumns<f64> + MatVecInto<Col<f64>> + MatTransposeVecInto<Col<f64>>,
     P: ReducedCoordinatePenalty,
 {
     type Error = FitError<M::Error>;
@@ -1801,7 +1811,7 @@ fn iterate<M, P>(
     work: &mut Workspace<P>,
 ) -> Result<Solution, FitError<M::Error>>
 where
-    M: RawColumns<f64> + crate::ProximalMatrix,
+    M: RawColumns<f64> + MatVecInto<Col<f64>> + MatTransposeVecInto<Col<f64>>,
     P: ReducedCoordinatePenalty,
 {
     iterate_observed(
@@ -1826,7 +1836,7 @@ fn iterate_observed<M, P, T>(
 ) -> Result<Solution, FitError<M::Error>>
 where
     T: SolverObserver + ?Sized,
-    M: RawColumns<f64> + crate::ProximalMatrix,
+    M: RawColumns<f64> + MatVecInto<Col<f64>> + MatTransposeVecInto<Col<f64>>,
     P: ReducedCoordinatePenalty,
 {
     let penalty = path_point.penalty;

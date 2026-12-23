@@ -122,15 +122,19 @@ impl<M: MatrixErrorType + ?Sized> MatrixErrorType for BufferedDesign<'_, M> {
     type Error = M::Error;
 }
 
-impl<M: ReadBlock<f64> + ?Sized> crate::ProximalMatrix for BufferedDesign<'_, M> {
-    type Vector = Vec<f64>;
-}
-
-impl<M: ReadBlock<f64> + ?Sized> MatVecInto<Vec<f64>> for BufferedDesign<'_, M> {
-    fn matvec_into(&self, input: &Vec<f64>, output: &mut Vec<f64>) -> Result<(), Self::Error> {
-        assert_eq!(input.len(), self.ncols(), "matvec_into: dimension mismatch");
+impl<M: ReadBlock<f64> + ?Sized> MatVecInto<faer::Col<f64>> for BufferedDesign<'_, M> {
+    fn matvec_into(
+        &self,
+        input: &faer::Col<f64>,
+        output: &mut faer::Col<f64>,
+    ) -> Result<(), Self::Error> {
         assert_eq!(
-            output.len(),
+            input.nrows(),
+            self.ncols(),
+            "matvec_into: dimension mismatch"
+        );
+        assert_eq!(
+            output.nrows(),
             self.nrows(),
             "matvec_into: output dimension mismatch"
         );
@@ -146,19 +150,19 @@ impl<M: ReadBlock<f64> + ?Sized> MatVecInto<Vec<f64>> for BufferedDesign<'_, M> 
     }
 }
 
-impl<M: ReadBlock<f64> + ?Sized> MatTransposeVecInto<Vec<f64>> for BufferedDesign<'_, M> {
+impl<M: ReadBlock<f64> + ?Sized> MatTransposeVecInto<faer::Col<f64>> for BufferedDesign<'_, M> {
     fn mat_transpose_vec_into(
         &self,
-        input: &Vec<f64>,
-        output: &mut Vec<f64>,
+        input: &faer::Col<f64>,
+        output: &mut faer::Col<f64>,
     ) -> Result<(), Self::Error> {
         assert_eq!(
-            input.len(),
+            input.nrows(),
             self.nrows(),
             "mat_transpose_vec_into: dimension mismatch"
         );
         assert_eq!(
-            output.len(),
+            output.nrows(),
             self.ncols(),
             "mat_transpose_vec_into: output dimension mismatch"
         );

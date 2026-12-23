@@ -188,7 +188,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         cases.push(case.evaluate(&x.as_ref(), y, &predict_x.as_ref())?);
     }
     let fixture = json!({
-        "generator": "cargo run --locked --example python_model_fixture --features faer_v0_24",
+        "generator": "cargo run --locked --example python_model_fixture",
         "x": rows,
         "gaussian_y": gaussian,
         "binomial_y": binomial,

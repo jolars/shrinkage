@@ -9,8 +9,8 @@ geometry.
 
 ## Fit a Gaussian model
 
-Enable your matrix integration, such as `faer_v0_24`, and supply one finite,
-nonnegative, nonincreasing weight per feature, including the penalty strength:
+Supply one finite, nonnegative, nonincreasing weight per feature, including the
+penalty strength:
 
 ```rust
 use faer::Mat;
@@ -107,7 +107,7 @@ rank-dependent scalar restriction and numerical conventions.
 
 ```console
 devenv shell -- uv run --script scripts/slope_fixtures.py
-devenv shell -- cargo run --locked --example slope --features faer_v0_24
+devenv shell -- cargo run --locked --example slope
 devenv shell -- task bench:slope
 devenv shell -- task bench:slope:hybrid
 devenv shell -- task bench:slope:csc

@@ -69,7 +69,6 @@ impl<M: RowSubset + ?Sized> RowSubset for &M {
     }
 }
 
-#[cfg(feature = "faer_v0_24")]
 fn validate(rows: &[usize], nrows: usize) -> Result<(), FitError> {
     if rows.last().is_some_and(|&row| row >= nrows)
         || rows.windows(2).any(|pair| pair[0] >= pair[1])
@@ -81,7 +80,6 @@ fn validate(rows: &[usize], nrows: usize) -> Result<(), FitError> {
     Ok(())
 }
 
-#[cfg(feature = "faer_v0_24")]
 macro_rules! dense_cv_gram {
     () => {
         fn fold_gram(
@@ -106,7 +104,6 @@ macro_rules! dense_cv_gram {
     };
 }
 
-#[cfg(feature = "faer_v0_24")]
 impl RowSubset for faer::Mat<f64> {
     type Subset = Self;
     fn select_rows(&self, rows: &[usize]) -> Result<Self, FitError> {
@@ -116,7 +113,6 @@ impl RowSubset for faer::Mat<f64> {
     dense_cv_gram!();
 }
 
-#[cfg(feature = "faer_v0_24")]
 impl RowSubset for faer::MatRef<'_, f64> {
     type Subset = faer::Mat<f64>;
     fn select_rows(&self, rows: &[usize]) -> Result<Self::Subset, FitError> {
@@ -129,7 +125,6 @@ impl RowSubset for faer::MatRef<'_, f64> {
     dense_cv_gram!();
 }
 
-#[cfg(feature = "faer_v0_24")]
 impl RowSubset for faer::sparse::SparseColMat<usize, f64> {
     type Subset = Self;
     fn select_rows(&self, rows: &[usize]) -> Result<Self, FitError> {
@@ -137,7 +132,6 @@ impl RowSubset for faer::sparse::SparseColMat<usize, f64> {
     }
 }
 
-#[cfg(feature = "faer_v0_24")]
 impl RowSubset for faer::sparse::SparseColMatRef<'_, usize, f64> {
     type Subset = faer::sparse::SparseColMat<usize, f64>;
     fn select_rows(&self, rows: &[usize]) -> Result<Self::Subset, FitError> {

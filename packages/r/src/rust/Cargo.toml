@@ -20,7 +20,7 @@ path = "document.rs"
 [dependencies]
 extendr-api = "0.9.0"
 faer = { version = "0.24", default-features = false, features = ["std", "linalg"] }
-shrinkage-core = { package = "shrinkage", path = "../../../..", default-features = false, features = ["faer_v0_24", "parallel"] }
+shrinkage-core = { package = "shrinkage", path = "../../../..", default-features = false, features = ["parallel"] }
 
 [lints.rust]
 unsafe_code = "forbid"

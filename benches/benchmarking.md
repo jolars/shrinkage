@@ -22,15 +22,15 @@ the repository root. Use the smallest harness that answers the question.
 
 `Taskfile.yml` provides `bench:*` tasks, including buffer, path, and heap
 checks. Not every executable in `benches/` uses Criterion. Inspect `Cargo.toml`
-for required features and the source for filtering support. Prefer versioned
-backend features for recorded measurements. Do not use all features for timing
-unless that exact configuration is the workload under investigation.
+for required features and the source for filtering support. Do not use all
+features for timing unless that exact configuration is the workload under
+investigation.
 
 For a focused lasso run:
 
 ```sh
 devenv shell -- \
-  cargo bench --locked --no-default-features --features faer_v0_24 \
+  cargo bench --locked --no-default-features \
   --bench lasso -- 'lasso_1024x64/dense' --exact
 ```
 
@@ -50,7 +50,7 @@ the suspected production kernel.
 
 ```sh
 devenv shell -- cargo bench --locked --no-default-features \
-  --features faer_v0_24 --bench dense_simd
+  --bench dense_simd
 ```
 
 The benchmark alternates LazyMatrix's automatic and portable SIMD policies on
@@ -63,7 +63,7 @@ automatic dispatch independently of the input policy.
 ## Proximal gradient storage layouts
 
 ```sh
-devenv shell -- cargo test --locked --release --features faer_v0_24 \
+devenv shell -- cargo test --locked --release \
   --lib layout_benchmark -- --ignored --nocapture
 devenv shell -- uv run --no-sync --project packages/python \
   python packages/python/benchmarks/proximal_layout.py
@@ -85,7 +85,7 @@ order and solver settings across builds.
 
 ```sh
 devenv shell -- cargo bench --locked --no-default-features \
-  --features faer_v0_24 --bench lasso_gram
+  --bench lasso_gram
 ```
 
 The lasso harness compares two single fits and a 20-strength warm path on each
@@ -102,7 +102,7 @@ timing.
 ## Rayon pool overhead
 
 ```sh
-cargo bench --locked --no-default-features --features parallel,faer_v0_24 --bench pool_overhead > pool.csv
+cargo bench --locked --no-default-features --features parallel --bench pool_overhead > pool.csv
 ```
 
 The harness alternates the order of fresh and reused pools over 11 paired
@@ -130,7 +130,7 @@ The CSV includes each pair so you can inspect variation.
 
 ```sh
 devenv shell -- cargo bench --locked --no-default-features \
-  --features parallel,faer_v0_24 --bench parallel_paths
+  --features parallel --bench parallel_paths
 ```
 
 The benchmark fits 64 and 100 strengths on a correlated dense design. It
@@ -180,11 +180,11 @@ input before timing and recomputes both the primal objective and the full
 proximal-gradient mapping from the dense design outside the timer. The DHAT
 harness measures peak live heap during the fit, excluding the input.
 
-The run used Rust 1.100.1, faer 0.24.4, and the `faer_v0_24` feature, pinned to
-one logical CPU of an AMD Ryzen 7 8700G. The same optimized harness compared the
-CSC fits at `6369ae1` with sparse aggregate storage. Times are medians with
-interquartile ranges over 40 Criterion samples per build in two paired runs.
-Each sample divides elapsed time by its number of completed fits.
+The run used Rust 1.100.1 and faer 0.24.4, pinned to one logical CPU of an AMD
+Ryzen 7 8700G. The same optimized harness compared the CSC fits at `6369ae1`
+with sparse aggregate storage. Times are medians with interquartile ranges over
+40 Criterion samples per build in two paired runs. Each sample divides elapsed
+time by its number of completed fits.
 
   | CSC case                   | Clusters | Baseline time (ms)      | Sparse time (ms)        | Baseline peak (MiB) | Sparse peak (MiB) |
   | -------------------------- | -------: | ----------------------- | ----------------------- | ------------------: | ----------------: |
@@ -263,8 +263,8 @@ increased from 7.40 to 10.79 MiB.
 The three CSC harnesses above also compare residual offsets against `d472a69`,
 which expanded a sparse aggregate into a row buffer for each coordinate. Input
 data, solver settings, and timing boundaries match the aggregate storage
-benchmarks. Both builds used Rust 1.100.1, faer 0.24.4, and the `faer_v0_24`
-feature on one logical CPU of an AMD Ryzen 7 8700G.
+benchmarks. Both builds used Rust 1.100.1 and faer 0.24.4 on one logical CPU of
+an AMD Ryzen 7 8700G.
 
 Times are medians with interquartile ranges over 40 samples per build in two
 paired runs. Each fit used the same number of proximal steps and coordinate
@@ -289,7 +289,7 @@ case. The 10.04% density case used 2.13 MiB in both builds.
 
 ```sh
 devenv shell -- cargo bench --locked --no-default-features \
-  --features faer_v0_24 --bench group_linf
+  --bench group_linf
 ```
 
 The harness uses a 128-feature bidiagonal Gaussian design and cyclic groups of
@@ -390,7 +390,7 @@ Heap harnesses use DHAT separately from timing. For example:
 
 ```sh
 devenv shell -- cargo bench --locked --no-default-features \
-  --features faer_v0_24 --bench lasso_heap
+  --bench lasso_heap
 ```
 
 The lasso heap harness creates input data before measurement, counts fitting and

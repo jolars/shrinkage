@@ -1,7 +1,5 @@
 //! Accepted solver observations, numerical equivalence, and coefficient scales.
 
-#![cfg(feature = "faer_v0_24")]
-
 use faer::Mat;
 use shrinkage::{
     Binomial, ChainFusedLasso, ClusteredLasso, CoordinateDescent, Datafit, ElasticNet, Gaussian,

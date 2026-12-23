@@ -11,18 +11,16 @@
 //! `D(theta)` and the duality gap is
 //! `G(beta_0, beta, theta) = P(beta_0, beta) - D(theta)`.
 //!
-//! Enable `faer_v0_24` or its `faer` alias for dense and sparse CSC matrices.
+//! Dense and sparse CSC matrices use faer.
 //! Fitting and cross-validation accept borrowed views of both formats.
 //!
 //! ```
-//! # #[cfg(feature = "faer_v0_24")] {
 //! use faer::mat;
 //! use shrinkage::Lasso;
 //!
 //! let x = mat![[0.0], [1.0], [2.0]];
 //! let fit = Lasso::new(0.1).fit(&x.as_ref(), &[1.0, 3.0, 5.0])?;
 //! let predictions = fit.predict(&x)?;
-//! # }
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -30,7 +28,6 @@
 //! only those observations, and predictions retain the original feature scale:
 //!
 //! ```
-//! # #[cfg(feature = "faer_v0_24")] {
 //! use faer::mat;
 //! use shrinkage::{Lasso, lazymatrix::IndexedRows};
 //!
@@ -40,16 +37,12 @@
 //! let fit = Lasso::new(0.1).fit(&training, &[1.0, 5.0])?;
 //! assert_eq!(fit.preprocessing().centers(), Some([1.0].as_slice()));
 //! let predictions = fit.predict(&x)?;
-//! # }
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! Indexed columns filter the source on each traversal. Built-in
 //! cross-validation instead copies selected entries into owned fold matrices
 //! once, keeping repeated solver sweeps on that storage.
-
-#[cfg(test)]
-extern crate self as shrinkage;
 
 pub mod cross_validation;
 pub mod datafit;
@@ -112,9 +105,8 @@ pub use screening::{
 pub use solver::DesignLayout;
 pub use solver::{
     CoordinateDescent, HybridCoordinateDescent, HybridStep, InitialPoint, Irls, ObservedSolver,
-    ProximalDesign, ProximalGradient, ProximalMatrix, ProximalVector, SelectedColumns, Solver,
-    SolverObserver, SolverStep, StepKind, StoppingCriterion, WorkingSetDiagnostics,
-    WorkingSetPolicy,
+    ProximalDesign, ProximalGradient, SelectedColumns, Solver, SolverObserver, SolverStep,
+    StepKind, StoppingCriterion, WorkingSetDiagnostics, WorkingSetPolicy,
 };
 
 /// Matrix capabilities, borrowed columns, and lazy normalization.

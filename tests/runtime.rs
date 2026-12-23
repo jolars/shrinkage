@@ -458,7 +458,6 @@ fn external_component_compatibility_errors_survive_runtime_dispatch() {
     );
 }
 
-#[cfg(feature = "faer_v0_24")]
 #[test]
 fn runtime_backend_selection_does_not_select_a_datafit_or_penalty() {
     let rows = [[-1.0, -1.0], [-1.0, 1.0], [1.0, -1.0], [1.0, 1.0]];

@@ -25,7 +25,7 @@ if (mode == "checkout") {
   dependency <- grepl("^shrinkage-core = ", lines)
   stopifnot(sum(dependency) == 1)
   lines[dependency] <- sprintf(
-    'shrinkage-core = { package = "shrinkage", path = %s, features = ["faer_v0_24"] }',
+    'shrinkage-core = { package = "shrinkage", path = %s }',
     encodeString(root, quote = '"')
   )
   writeLines(lines, manifest)

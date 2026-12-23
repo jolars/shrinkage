@@ -22,7 +22,6 @@ fn slope_gram_precomputation_has_no_default_feature_limit() {
     assert_eq!(solver.precompute_gram(false).gram_limit::<Slope>(true), 0);
 }
 
-#[cfg(feature = "faer_v0_24")]
 mod gram_fits {
     use super::*;
     use faer::Mat;

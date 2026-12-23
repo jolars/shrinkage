@@ -148,22 +148,15 @@ for a sum.
 backtracking against the smooth quadratic upper bound. `ProximalDesign` exposes
 complete slice-based forward and transposed products to the shared iteration.
 Concrete adapters own normalized LazyMatrix views and native buffers, while
-iteration owns slice buffers for scalar updates. `ProximalVector` supplies owned
-CPU work buffers through a blanket implementation over LazyMatrix's
-`VectorOwned<Owned = Self>`, `VectorView`, `VectorViewMut`, and normalization
-operations. `ProximalMatrix::Vector` selects the product buffer for both
-`ProximalGradient` and `HybridCoordinateDescent`. The same solver configuration
-can fit matrices with different vector types. Faer matrices use
-`faer::Col<f64>`. Indexed rows and buffered designs use `Vec<f64>`. Execution
-wrappers retain the underlying matrix's vector type. Indexed access does not
-require contiguous storage. Slice buffers bridge predictor derivatives and
-complete proximal maps to those native buffers, with storage reused within a fit
-and along a penalty path. This CPU capability does not prescribe future device
-storage. Shared problem preparation retains normalization metadata without
-copying its vectors. All normalization algebra remains in LazyMatrix. Dense
-products center entries before accumulation to preserve small variation around
-large column offsets. The generic forward product clones coefficients only when
-scaling is active and the backend does not specialize normalization.
+iteration owns slice buffers for scalar updates. Proximal gradient and hybrid
+coordinate descent use `faer::Col<f64>` for forward and transposed products,
+including indexed rows and buffered designs. Both solvers reuse these buffers
+within a fit and along a penalty path. Shared problem preparation retains
+normalization metadata without copying its vectors. All normalization algebra
+remains in LazyMatrix. Dense products center entries before accumulation to
+preserve small variation around large column offsets. The generic forward
+product clones coefficients only when scaling is active and the backend does not
+specialize normalization.
 
 `ProximalFit` owns original-scale parameters, preprocessing, objective, final
 step, and stopping diagnostics. The absolute proximal-gradient criterion uses
@@ -323,12 +316,11 @@ the fitted normalization vectors into `ProximalFit` without cloning them.
 
 The same iteration routine accepts concrete and erased design, datafit, and
 penalty oracles. Runtime iteration uses `ProximalGradient` options and concrete
-slice storage, regardless of backend vector types. Virtual calls occur at
-whole-operation boundaries, outside scalar loops. Backend errors erase to
-`BackendError`, which retains the original error and its source chain. Erasing a
-fully instantiated `Problem<Matrix, Datafit, Penalty>` afterward does not avoid
-constructing the Cartesian product. Specialized coordinate solvers may erase a
-complete sweep.
+slice storage. Virtual calls occur at whole-operation boundaries, outside scalar
+loops. Backend errors erase to `BackendError`, which retains the original error
+and its source chain. Erasing a fully instantiated
+`Problem<Matrix, Datafit, Penalty>` afterward does not avoid constructing the
+Cartesian product. Specialized coordinate solvers may erase a complete sweep.
 
 LazyMatrix's `Columns` and `RawColumns` use generic associated view types, and
 `LogicalColumn` has generic methods. They are static capabilities, not runtime
@@ -358,12 +350,11 @@ normalization. Reuse its existing capabilities and backend adapters, including
 dense and sparse integrations, rather than defining a competing matrix API.
 Inspect dependency upgrades before relying on new capabilities.
 
-The crate disables LazyMatrix's default features. Enable `faer_v0_24` or its
-`faer` alias for dense and sparse CSC matrices. Fitting and cross-validation
-accept borrowed views, including `SparseColMatRef`. LazyMatrix supplies fallible
-statistics and products, including a combined normalization-statistics hook.
-Keep upstream development overrides local so the regular fitting APIs build
-without the sibling repository.
+The crate enables LazyMatrix's faer adapter for dense and sparse CSC matrices.
+Fitting and cross-validation accept borrowed views, including `SparseColMatRef`.
+LazyMatrix supplies fallible statistics and products, including a combined
+normalization-statistics hook. Keep upstream development overrides local so the
+regular fitting APIs build without the sibling repository.
 
 The API names column recipes and fitted parameters `ColumnNormalization` and
 `ColumnNormalizationParams`. `LazyMatrix<M>` still defaults to owned `f64`
@@ -561,10 +552,9 @@ has a constructed KKT solution with active and inactive blocks and an uncovered
 coefficient, providing independent coefficients, residual correlations, and an
 objective reference. Explicit and lazy normalization agree with and without a
 free intercept. Native dense, strided, and CSC adapters exercise typed and
-runtime fitting. Run `cargo run --example group_lasso --features faer_v0_24` for
-an orthogonal Gaussian example, `task bench:groups` for block operations and
-complete dense and CSC fits, and `task bench:proximal:heap` for allocation
-checks.
+runtime fitting. Run `cargo run --example group_lasso` for an orthogonal
+Gaussian example, `task bench:groups` for block operations and complete dense
+and CSC fits, and `task bench:proximal:heap` for allocation checks.
 
 The proximal map of a sum is not generally the composition of its individual
 proximal maps. Consequently:
@@ -1418,8 +1408,7 @@ When a solver caches dense cross-products, large training subsets with at least
 32 features can use LazyMatrix's native Gram kernel. The kernel uses the fold's
 normalization and runs serially within each fold. The Gaussian lasso convenience
 API also uses the kernel for eligible full-data refits, with preprocessing
-fitted on all observations. Custom backends can use the column fallback. No
-matrix backend is enabled by default.
+fitted on all observations. Custom backends can use the column fallback.
 
 Each fold selects rows before fitting normalization and calls its path solver
 once. Its path retains preprocessing, solver buffers, screening, and working
@@ -1749,12 +1738,11 @@ mutability, and ownership contracts.
 
 The optional binding package in `packages/python` remains a separate Cargo
 workspace. NumPy is a Python runtime dependency; its input adapter uses PyO3's
-buffer API without adding Python or matrix backend dependencies to the default
-Rust build. The binding enables `faer_v0_24` in its own workspace and uses faer
-views over the copied input buffers. LazyMatrix supplies its raw columns and
-statistics. The numerical boundary accepts dense, single-response Gaussian and
-binomial data. The private `_prepare_dense_inputs` entry point tests the shared
-`DenseInputs` container independently of fitting.
+buffer API without adding Python dependencies to the Rust library. The binding
+uses faer views over the copied input buffers. LazyMatrix supplies its raw
+columns and statistics. The numerical boundary accepts dense, single-response
+Gaussian and binomial data. The private `_prepare_dense_inputs` entry point
+tests the shared `DenseInputs` container independently of fitting.
 
 Accept exact `numpy.ndarray` instances with native-endian `float64` dtype and
 aligned storage. Require a two-dimensional design of shape `(n, p)` and a

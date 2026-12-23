@@ -1,6 +1,6 @@
 //! Parallel fold execution and reproducibility on an owned matrix backend.
 
-#![cfg(all(feature = "parallel", feature = "faer_v0_24"))]
+#![cfg(feature = "parallel")]
 
 use faer::Mat;
 use rayon::ThreadPoolBuilder;

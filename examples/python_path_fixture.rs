@@ -379,7 +379,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     }
-    let fixture = json!({"generator": "cargo run --locked --example python_path_fixture --features faer_v0_24",
+    let fixture = json!({"generator": "cargo run --locked --example python_path_fixture",
         "x": rows, "gaussian_y": gaussian, "binomial_y": binomial, "predict_x": predict_rows, "cases": cases});
     if std::env::args().any(|arg| arg == "--check") {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

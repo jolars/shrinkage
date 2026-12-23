@@ -32,7 +32,6 @@ use crate::{
 /// weighted column sums and squared norms together using reusable scratch.
 ///
 /// ```
-/// # #[cfg(feature = "faer_v0_24")] {
 /// use faer::Mat;
 /// use shrinkage::{Binomial, Irls, L1, Problem};
 /// let x = Mat::from_fn(4, 1, |i, _| i as f64);
@@ -41,7 +40,6 @@ use crate::{
 ///     .with_solver(&Irls::new())
 ///     .fit(&L1::new(0.1))?;
 /// let logits = fit.predict(&x)?;
-/// # }
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Copy, Debug)]

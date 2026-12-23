@@ -21,7 +21,7 @@ pyo3 = "0.30.1"
 [dependencies.shrinkage]
 path = "../.."
 default-features = false
-features = [ "faer_v0_24", "parallel" ]
+features = [ "parallel" ]
 
 [target."cfg(target_os = \"linux\")".dependencies]
 bytemuck = "1"

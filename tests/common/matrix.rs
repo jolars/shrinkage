@@ -6,7 +6,7 @@ use lazymatrix::{
     RawColumn, RawColumns,
 };
 
-/// Small CSC oracle that also works without a matrix backend feature.
+/// Small CSC oracle with counters for column visits and transposed products.
 pub struct Matrix {
     nrows: usize,
     columns: Vec<Vec<(usize, f64)>>,
@@ -98,30 +98,31 @@ impl MatrixErrorType for Matrix {
     type Error = Infallible;
 }
 
-impl shrinkage::ProximalMatrix for Matrix {
-    type Vector = Vec<f64>;
-}
-
-impl MatVecInto<Vec<f64>> for Matrix {
-    fn matvec_into(&self, input: &Vec<f64>, output: &mut Vec<f64>) -> Result<(), Infallible> {
-        assert_eq!(input.len(), self.ncols());
-        assert_eq!(output.len(), self.nrows());
+impl MatVecInto<faer::Col<f64>> for Matrix {
+    fn matvec_into(
+        &self,
+        input: &faer::Col<f64>,
+        output: &mut faer::Col<f64>,
+    ) -> Result<(), Infallible> {
+        assert_eq!(input.nrows(), self.ncols());
+        assert_eq!(output.nrows(), self.nrows());
         output.fill(0.0);
         for (j, &value) in input.iter().enumerate() {
-            self.raw_column(j).affine_add_to(value, 0.0, output);
+            self.raw_column(j)
+                .for_each_stored(|i, entry| output[i] += value * entry);
         }
         Ok(())
     }
 }
 
-impl MatTransposeVecInto<Vec<f64>> for Matrix {
+impl MatTransposeVecInto<faer::Col<f64>> for Matrix {
     fn mat_transpose_vec_into(
         &self,
-        input: &Vec<f64>,
-        output: &mut Vec<f64>,
+        input: &faer::Col<f64>,
+        output: &mut faer::Col<f64>,
     ) -> Result<(), Infallible> {
-        assert_eq!(input.len(), self.nrows());
-        assert_eq!(output.len(), self.ncols());
+        assert_eq!(input.nrows(), self.nrows());
+        assert_eq!(output.nrows(), self.ncols());
         self.transposes.set(self.transposes.get() + 1);
         output.fill(0.0);
         for (j, value) in output.iter_mut().enumerate() {

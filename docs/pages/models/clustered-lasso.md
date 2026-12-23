@@ -9,8 +9,7 @@ constraint geometry.
 
 ## Fit a Gaussian model
 
-Enable the matrix integration you use, such as `faer_v0_24`, then compose the
-design, loss, and penalty:
+Compose the design, loss, and penalty:
 
 ```rust
 use faer::Mat;
@@ -129,7 +128,7 @@ the generator pins NumPy, CVXPY, and Clarabel and imports neither Shrinkage nor
 the research package. Run the example and benchmarks with:
 
 ```console
-devenv shell -- cargo run --locked --example clustered_lasso --features faer_v0_24
+devenv shell -- cargo run --locked --example clustered_lasso
 devenv shell -- task bench:clustered
 devenv shell -- task bench:clustered:heap
 ```

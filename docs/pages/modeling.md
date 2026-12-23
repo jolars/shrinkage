@@ -246,10 +246,8 @@ each training path runs serially. The full-data refit uses the entire pool.
 
 ## Examples and diagnostics
 
-The fitting examples use `faer::Mat` and, for proximal and hybrid solvers,
-`faer::Col<f64>`. Enable `faer_v0_24` and depend on faer 0.24 as described in
-[installation](installation.md). Penalty and loss evaluation examples require no
-matrix backend.
+The fitting examples use `faer::Mat`. Add faer 0.24 as described in
+[installation](installation.md).
 
 Always inspect `fit.termination()`. A finite iteration budget can return useful
 parameters with `Termination::IterationLimit`; that result does not certify

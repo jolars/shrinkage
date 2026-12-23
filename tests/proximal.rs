@@ -425,12 +425,12 @@ impl shrinkage::lazymatrix::ColumnStats<f64> for FailingProducts {
     );
 }
 
-impl shrinkage::ProximalMatrix for FailingProducts {
-    type Vector = Vec<f64>;
-}
-
-impl shrinkage::lazymatrix::MatVecInto<Vec<f64>> for FailingProducts {
-    fn matvec_into(&self, input: &Vec<f64>, output: &mut Vec<f64>) -> Result<(), std::io::Error> {
+impl shrinkage::lazymatrix::MatVecInto<faer::Col<f64>> for FailingProducts {
+    fn matvec_into(
+        &self,
+        input: &faer::Col<f64>,
+        output: &mut faer::Col<f64>,
+    ) -> Result<(), std::io::Error> {
         let call = self.forward_calls.get() + 1;
         self.forward_calls.set(call);
         if call == self.fail_forward {
@@ -442,11 +442,11 @@ impl shrinkage::lazymatrix::MatVecInto<Vec<f64>> for FailingProducts {
     }
 }
 
-impl shrinkage::lazymatrix::MatTransposeVecInto<Vec<f64>> for FailingProducts {
+impl shrinkage::lazymatrix::MatTransposeVecInto<faer::Col<f64>> for FailingProducts {
     fn mat_transpose_vec_into(
         &self,
-        input: &Vec<f64>,
-        output: &mut Vec<f64>,
+        input: &faer::Col<f64>,
+        output: &mut faer::Col<f64>,
     ) -> Result<(), std::io::Error> {
         if self.fail_transpose {
             output.fill(f64::NAN);
@@ -791,9 +791,8 @@ fn iteration_limit_path_points_continue_from_the_previous_parameters() {
     assert!(path[1].objective() < path[0].objective());
 }
 
-#[cfg(feature = "faer_v0_24")]
 #[test]
-fn one_solver_configuration_fits_different_matrix_vector_types() {
+fn one_solver_configuration_fits_custom_and_faer_matrices() {
     use shrinkage::{ClusteredLasso, HybridCoordinateDescent};
     let native = faer::mat![[1., 0.], [0., 1.], [-1., -1.]];
     let custom = Matrix::from_rows(&[&[1., 0.], &[0., 1.], &[-1., -1.]]);

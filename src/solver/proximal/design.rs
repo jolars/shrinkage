@@ -1,13 +1,15 @@
 //! Coarse design operations for the shared proximal iteration.
 
+use faer::Col;
 use lazymatrix::{
-    LazyColumn, LazyMatrix, MatTransposeVecInto, MatVecInto, MatrixErrorType, RawColumn, RawColumns,
+    LazyColumn, LazyMatrix, MatTransposeVecInto, MatVecInto, MatrixErrorType, MatrixShape,
+    RawColumn, RawColumns,
 };
 
 use crate::error::{finite, invalid};
 use crate::problem::Prepared;
 use crate::screening::ScreeningDesign;
-use crate::{FitError, Preprocessing, ProximalVector};
+use crate::{FitError, Preprocessing};
 
 /// A prepared CPU design oracle for proximal gradient.
 ///
@@ -88,12 +90,12 @@ pub trait SelectedColumns {
     ) -> Result<(), FitError<Self::Error>>;
 }
 
-pub(crate) struct NativeDesign<M: crate::ProximalMatrix> {
+pub(crate) struct NativeDesign<M: MatrixErrorType> {
     prepared: Prepared<M>,
-    parameters: M::Vector,
-    predictor: M::Vector,
-    derivative: M::Vector,
-    gradient: M::Vector,
+    parameters: Col<f64>,
+    predictor: Col<f64>,
+    derivative: Col<f64>,
+    gradient: Col<f64>,
     columns: Option<ColumnOperations<M>>,
 }
 
@@ -114,7 +116,7 @@ struct ColumnOperations<M: MatrixErrorType> {
     transpose: SelectedTranspose<M>,
 }
 
-impl<M: crate::ProximalMatrix> NativeDesign<M> {
+impl<M: MatrixErrorType + MatrixShape> NativeDesign<M> {
     pub(crate) fn matrix(&self) -> &lazymatrix::LazyMatrix<M> {
         &self.prepared.matrix
     }
@@ -128,10 +130,10 @@ impl<M: crate::ProximalMatrix> NativeDesign<M> {
         let p = prepared.matrix.ncols();
         Self {
             prepared,
-            parameters: M::Vector::zeros(p),
-            predictor: M::Vector::zeros(n),
-            derivative: M::Vector::zeros(n),
-            gradient: M::Vector::zeros(p),
+            parameters: Col::zeros(p),
+            predictor: Col::zeros(n),
+            derivative: Col::zeros(n),
+            gradient: Col::zeros(p),
             columns: None,
         }
     }
@@ -141,7 +143,7 @@ impl<M: crate::ProximalMatrix> NativeDesign<M> {
     }
 }
 
-impl<M: RawColumns<f64> + crate::ProximalMatrix> NativeDesign<M> {
+impl<M: RawColumns<f64> + MatrixErrorType> NativeDesign<M> {
     pub(crate) fn new_screenable(prepared: Prepared<M>) -> Self {
         let mut design = Self::new(prepared);
         design.columns = Some(ColumnOperations {
@@ -157,7 +159,7 @@ impl<M: RawColumns<f64> + crate::ProximalMatrix> NativeDesign<M> {
 
 impl<M> ProximalDesign for NativeDesign<M>
 where
-    M: crate::ProximalMatrix,
+    M: MatVecInto<Col<f64>> + MatTransposeVecInto<Col<f64>>,
 {
     type Error = M::Error;
 
@@ -176,7 +178,7 @@ where
             ));
         }
         for (j, &value) in input.iter().enumerate() {
-            self.parameters.set(j, value);
+            self.parameters[j] = value;
         }
         self.prepared
             .matrix
@@ -186,7 +188,7 @@ where
                 source,
             })?;
         for (i, value) in output.iter_mut().enumerate() {
-            *value = self.predictor.get(i);
+            *value = self.predictor[i];
         }
         Ok(())
     }
@@ -202,7 +204,7 @@ where
             ));
         }
         for (i, &value) in input.iter().enumerate() {
-            self.derivative.set(i, value);
+            self.derivative[i] = value;
         }
         self.prepared
             .matrix
@@ -212,7 +214,7 @@ where
                 source,
             })?;
         for (j, value) in output.iter_mut().enumerate() {
-            *value = self.gradient.get(j);
+            *value = self.gradient[j];
         }
         Ok(())
     }
@@ -232,10 +234,7 @@ where
     }
 }
 
-impl<M> ScreeningDesign for NativeDesign<M>
-where
-    M: crate::ProximalMatrix,
-{
+impl<M: MatrixErrorType> ScreeningDesign for NativeDesign<M> {
     type Error = M::Error;
 
     fn column_norms(&mut self, output: &mut [f64]) -> Result<(), FitError<Self::Error>> {
@@ -270,10 +269,7 @@ where
     }
 }
 
-impl<M> SelectedColumns for NativeDesign<M>
-where
-    M: crate::ProximalMatrix,
-{
+impl<M: MatrixErrorType> SelectedColumns for NativeDesign<M> {
     type Error = M::Error;
 
     fn forward_active(
@@ -540,7 +536,6 @@ mod tests {
         assert_eq!(combined_scales, error_scales);
     }
 
-    #[cfg(feature = "faer_v0_24")]
     #[test]
     fn combined_column_bounds_match_separate_dense_scans() {
         let matrix = faer::Mat::from_fn(ROWS.len(), ROWS[0].len(), |i, j| ROWS[i][j]);
@@ -590,7 +585,7 @@ mod tests {
         assert_eq!(full, [0.25, -8.5, 0.0]);
     }
 
-    #[cfg(all(feature = "parallel", feature = "faer_v0_24"))]
+    #[cfg(feature = "parallel")]
     #[test]
     fn parallel_selected_transpose_preserves_normalization_and_scatter() {
         use crate::parallel::Execution;

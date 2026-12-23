@@ -43,7 +43,6 @@ fn pdhg_trials_keep_fixed_zeros_and_agree_with_the_exact_prox() {
     }
 }
 
-#[cfg(feature = "faer_v0_24")]
 #[test]
 fn boxed_graph_pdhg_fit_reports_the_exact_mapping_at_the_iteration_limit() {
     use faer::Mat;
@@ -88,7 +87,6 @@ fn boxed_graph_pdhg_fit_reports_the_exact_mapping_at_the_iteration_limit() {
     assert!((fit.stopping_value() - mapping).abs() < 1e-14);
 }
 
-#[cfg(feature = "faer_v0_24")]
 #[test]
 fn approximate_mapping_alone_cannot_end_a_fit() {
     use faer::Mat;
@@ -131,7 +129,6 @@ fn approximate_mapping_alone_cannot_end_a_fit() {
     assert!((fit.stopping_value() - (fit.coefficients()[0] - exact[0]).abs() / 2.0).abs() < 1e-14);
 }
 
-#[cfg(feature = "faer_v0_24")]
 #[test]
 fn hypergraph_pdhg_hybrid_binomial_fit_matches_stationarity_reference() {
     use faer::Mat;

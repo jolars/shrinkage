@@ -19,9 +19,7 @@ pub(crate) mod proximal;
 pub use crate::path::{PathSolver, RegularizationPathSolver};
 pub use hybrid::{HybridCoordinateDescent, HybridStep};
 pub use irls::Irls;
-pub use proximal::{
-    ProximalDesign, ProximalGradient, ProximalMatrix, ProximalVector, SelectedColumns,
-};
+pub use proximal::{ProximalDesign, ProximalGradient, SelectedColumns};
 
 use crate::error::{finite, invalid, unsupported};
 use crate::{FitError, L1, SmoothDatafit};

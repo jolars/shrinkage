@@ -342,7 +342,6 @@ fn full_and_restricted_proxes_match_independent_epigraph_references() {
     }
 }
 
-#[cfg(feature = "faer_v0_24")]
 mod dense {
     use super::*;
     use faer::Mat;
@@ -527,7 +526,6 @@ mod dense {
     }
 }
 
-#[cfg(feature = "faer_v0_24")]
 #[test]
 fn sparse_csc_matches_the_normalized_gaussian_reference() {
     use shrinkage::{
@@ -571,7 +569,6 @@ fn penalty_retains_small_repeated_edge_costs() {
     );
 }
 
-#[cfg(feature = "faer_v0_24")]
 #[test]
 fn screening_with_small_repeated_edges_accepts_an_optimal_warm_start() {
     use faer::mat;

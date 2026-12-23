@@ -1,10 +1,10 @@
 //! Native product buffers, sparse designs, and strided backend views.
 
-#![cfg(feature = "faer_v0_24")]
-
 #[path = "common/matrix.rs"]
 mod matrix;
 
+use faer::Col;
+use lazymatrix::{MatTransposeVecInto, MatVecInto};
 use shrinkage::lazymatrix::{ColumnStats, RawColumns};
 use shrinkage::{
     AxisPenalty, Centering, CoefficientLayout, DisjointGroups, ElasticNet, Gaussian, GroupLasso,
@@ -36,7 +36,10 @@ fn centered_products_preserve_small_variation_around_large_offsets() {
 
     fn verify<M>(matrix: &M)
     where
-        M: RawColumns<f64> + ColumnStats<f64> + shrinkage::ProximalMatrix,
+        M: RawColumns<f64>
+            + ColumnStats<f64>
+            + MatVecInto<Col<f64>>
+            + MatTransposeVecInto<Col<f64>>,
         M::Error: std::error::Error + 'static,
     {
         let design = MatrixDesign::new(matrix);
@@ -74,7 +77,7 @@ fn centered_products_preserve_small_variation_around_large_offsets() {
 
 fn verify<M>(design: &M)
 where
-    M: RawColumns<f64> + ColumnStats<f64> + shrinkage::ProximalMatrix,
+    M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<Col<f64>> + MatTransposeVecInto<Col<f64>>,
     M::Error: std::error::Error + 'static,
 {
     verify_groups(design);
@@ -223,7 +226,7 @@ where
 
 fn verify_chain<M>(design: &M)
 where
-    M: RawColumns<f64> + ColumnStats<f64> + shrinkage::ProximalMatrix,
+    M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<Col<f64>> + MatTransposeVecInto<Col<f64>>,
     M::Error: std::error::Error + 'static,
 {
     use shrinkage::ChainFusedLasso;
@@ -273,7 +276,7 @@ where
 
 fn verify_groups<M>(design: &M)
 where
-    M: RawColumns<f64> + ColumnStats<f64> + shrinkage::ProximalMatrix,
+    M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<Col<f64>> + MatTransposeVecInto<Col<f64>>,
     M::Error: std::error::Error + 'static,
 {
     let rows: Vec<_> = ROWS.iter().map(|row| row.as_slice()).collect();
@@ -332,7 +335,7 @@ where
 
 fn verify_paths<M>(design: &M)
 where
-    M: RawColumns<f64> + ColumnStats<f64> + shrinkage::ProximalMatrix,
+    M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<Col<f64>> + MatTransposeVecInto<Col<f64>>,
     M::Error: std::error::Error + 'static,
 {
     let rows = ROWS.iter().map(|row| row.as_slice()).collect::<Vec<_>>();
@@ -381,7 +384,7 @@ where
 
 fn verify_multivariate<M>(design: &M)
 where
-    M: RawColumns<f64> + ColumnStats<f64> + shrinkage::ProximalMatrix,
+    M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<Col<f64>> + MatTransposeVecInto<Col<f64>>,
     M::Error: std::error::Error + 'static,
 {
     let rows: Vec<_> = ROWS.iter().map(|row| row.as_slice()).collect();

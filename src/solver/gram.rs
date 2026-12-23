@@ -166,7 +166,7 @@ impl CrossProducts {
                 if !ok {
                     entries.fill(0.0);
                 }
-                #[cfg(all(test, feature = "faer_v0_24"))]
+                #[cfg(test)]
                 if ok {
                     tests::NATIVE_BUILDS.with(|count| count.set(count.get() + 1));
                 }
@@ -223,7 +223,7 @@ impl CrossProducts {
     }
 }
 
-#[cfg(all(test, feature = "faer_v0_24"))]
+#[cfg(test)]
 mod tests {
     use super::*;
 

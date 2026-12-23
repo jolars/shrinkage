@@ -50,7 +50,6 @@ fn close(a: f64, b: f64) {
     assert!((a - b).abs() < 1e-10 * (1.0 + b.abs()), "{a} != {b}");
 }
 
-#[cfg(feature = "faer_v0_24")]
 #[test]
 fn gram_cache_waits_for_a_coordinate_sweep() {
     let raw = faer::mat![[1.0], [0.0], [-1.0]];
@@ -84,7 +83,6 @@ fn gram_cache_waits_for_a_coordinate_sweep() {
     assert!(work.gram.is_some());
 }
 
-#[cfg(feature = "faer_v0_24")]
 #[test]
 fn automatic_gram_cache_accounts_for_path_length_and_design_shape() {
     let y = vec![1.0; 512];
@@ -104,7 +102,6 @@ fn automatic_gram_cache_accounts_for_path_length_and_design_shape() {
     assert!(PendingGram::automatic(10_000, 2_000, 100).is_none());
 }
 
-#[cfg(feature = "faer_v0_24")]
 #[test]
 fn native_gram_pays_for_repeated_path_gap_checks_even_with_a_small_support() {
     let (n, p) = (512, 128);
@@ -138,7 +135,6 @@ fn native_gram_pays_for_repeated_path_gap_checks_even_with_a_small_support() {
     assert_eq!(residual.fits()[2].working_set_diagnostics().full_checks, 2);
 }
 
-#[cfg(feature = "faer_v0_24")]
 #[test]
 fn automatic_gram_cache_skips_paths_with_little_coordinate_work() {
     let rows = 512;
@@ -172,7 +168,6 @@ fn automatic_gram_cache_skips_paths_with_little_coordinate_work() {
     }
 }
 
-#[cfg(feature = "faer_v0_24")]
 #[test]
 fn gram_path_checks_progress_in_gram_space_and_certifies_each_returned_point() {
     let rows = 256;
@@ -393,7 +388,6 @@ fn subnormal_dual_candidates_preserve_residual_kkt_correlations() {
     }
 }
 
-#[cfg(feature = "faer_v0_24")]
 #[test]
 fn dense_update_keeps_centering_separate_and_checks_overflow() {
     let raw = faer::Mat::from_fn(69, 1, |i, _| if i == 68 { 4.0 } else { 0.0 });
@@ -870,7 +864,6 @@ fn restricted_progress_expands_the_working_set_until_all_violations_are_resolved
     }
 }
 
-#[cfg(feature = "faer_v0_24")]
 #[test]
 fn dense_correlations_follow_the_portable_matrix_policy() {
     use lazymatrix::{Execution, Simd};

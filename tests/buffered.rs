@@ -275,18 +275,18 @@ fn buffered_products_overwrite_poisoned_outputs_and_match_the_adjoint() {
     let (matrix, _) = fixture();
     let mut buffer = [f64::NAN; 12];
     let design = BufferedDesign::new(&matrix, [4, 3], &mut buffer);
-    let x = vec![1.0, 2.0, -1.0];
-    let y = vec![2.0, -1.0, 0.0, 3.0, 1.0];
-    let mut forward = vec![f64::NAN; 5];
-    let mut transpose = vec![f64::NAN; 3];
+    let x = faer::col![1.0, 2.0, -1.0];
+    let y = faer::col![2.0, -1.0, 0.0, 3.0, 1.0];
+    let mut forward = faer::Col::full(5, f64::NAN);
+    let mut transpose = faer::Col::full(3, f64::NAN);
     design.matvec_into(&x, &mut forward).unwrap();
     design.mat_transpose_vec_into(&y, &mut transpose).unwrap();
     close(
-        forward.iter().zip(&y).map(|(a, b)| a * b).sum(),
-        transpose.iter().zip(&x).map(|(a, b)| a * b).sum(),
+        forward.iter().zip(y.iter()).map(|(a, b)| a * b).sum(),
+        transpose.iter().zip(x.iter()).map(|(a, b)| a * b).sum(),
     );
-    for (row, &actual) in ROWS.iter().zip(&forward) {
-        close(actual, row.iter().zip(&x).map(|(a, b)| a * b).sum());
+    for (row, &actual) in ROWS.iter().zip(forward.iter()) {
+        close(actual, row.iter().zip(x.iter()).map(|(a, b)| a * b).sum());
     }
 }
 
@@ -297,27 +297,33 @@ fn failed_blocks_are_never_accumulated_into_products() {
     let design = BufferedDesign::new(&matrix, [4, 3], &mut buffer);
     for fail_after in [1, 5] {
         store.reset(fail_after);
-        let mut forward = vec![f64::NAN; 5];
-        assert!(design.matvec_into(&vec![1.0; 3], &mut forward).is_err());
+        let mut forward = faer::Col::full(5, f64::NAN);
+        assert!(
+            design
+                .matvec_into(&faer::Col::full(3, 1.0), &mut forward)
+                .is_err()
+        );
         let rows = if fail_after == 1 { 0 } else { 4 };
         let expected: Vec<_> = ROWS
             .iter()
             .enumerate()
             .map(|(i, row)| if i < rows { row.iter().sum() } else { 0.0 })
             .collect();
-        assert_eq!(forward, expected);
+        assert!(forward.iter().copied().eq(expected));
         store.reset(fail_after);
-        let mut transpose = vec![f64::NAN; 3];
+        let mut transpose = faer::Col::full(3, f64::NAN);
         assert!(
             design
-                .mat_transpose_vec_into(&vec![1.0; 5], &mut transpose)
+                .mat_transpose_vec_into(&faer::Col::full(5, 1.0), &mut transpose)
                 .is_err()
         );
         for (j, &actual) in transpose.iter().enumerate() {
             close(actual, ROWS[..rows].iter().map(|row| row[j]).sum());
         }
         store.reset(usize::MAX);
-        design.matvec_into(&vec![1.0; 3], &mut forward).unwrap();
+        design
+            .matvec_into(&faer::Col::full(3, 1.0), &mut forward)
+            .unwrap();
         assert_eq!(forward[4], ROWS[4].iter().sum::<f64>());
     }
 }
@@ -338,7 +344,9 @@ fn buffered_options_and_empty_training_are_validated_before_reads() {
     let design = BufferedDesign::new(&matrix, [2, 2], &mut buffer);
     assert!(
         catch_unwind(AssertUnwindSafe(|| {
-            design.matvec_into(&vec![1.0], &mut vec![0.0; 5]).unwrap();
+            design
+                .matvec_into(&faer::col![1.0], &mut faer::Col::full(5, 0.0))
+                .unwrap();
         }))
         .is_err()
     );

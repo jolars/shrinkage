@@ -45,7 +45,7 @@ pub(super) fn column_dots<M: RawColumns<f64>>(
     }
 }
 
-#[cfg(all(test, feature = "parallel", feature = "faer_v0_24"))]
+#[cfg(all(test, feature = "parallel"))]
 mod tests {
     #[test]
     fn full_column_dots_match_the_serial_column_reductions() {

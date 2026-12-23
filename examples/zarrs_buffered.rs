@@ -43,9 +43,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut buffer = vec![0.0; 32 * 2];
     let fit = fit_buffered(&problem, &ProximalGradient::new(), [32, 2], &mut buffer)?;
     assert_eq!(fit.termination(), Termination::Converged);
-    let mut predictions = vec![0.0; response.len()];
+    let coefficients = faer::Col::from_fn(fit.coefficients().len(), |j| fit.coefficients()[j]);
+    let mut predictions = faer::Col::zeros(response.len());
     BufferedDesign::new(&matrix, [32, 2], &mut buffer)
-        .matvec_into(&fit.coefficients().to_vec(), &mut predictions)?;
+        .matvec_into(&coefficients, &mut predictions)?;
     let mse = predictions
         .iter()
         .zip(&response)

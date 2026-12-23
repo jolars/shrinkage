@@ -8,38 +8,43 @@ use shrinkage::lazymatrix::{
     ColumnNormalization as MatrixNormalization, ColumnStats, LazyMatrix, MatTransposeVecInto,
     MatVecInto, RawColumns,
 };
-use shrinkage::{MatrixDesign, Normalization, ProximalVector, RuntimeDesign};
+use shrinkage::{MatrixDesign, Normalization, RuntimeDesign};
 
 #[path = "common/fixture.rs"]
 mod fixture;
 
-fn copies<V: ProximalVector>(c: &mut Criterion, backend: &str, n: usize, p: usize) {
+fn copies(c: &mut Criterion, n: usize, p: usize) {
     let parameters: Vec<_> = (0..p).map(|j| j as f64 / p as f64).collect();
     let derivative: Vec<_> = (0..n).map(|i| (i % 7) as f64 - 3.0).collect();
-    let mut native_parameters = V::zeros(p);
-    let mut native_derivative = V::zeros(n);
+    let mut native_parameters = Col::<f64>::zeros(p);
+    let mut native_derivative = Col::<f64>::zeros(n);
     for (j, &value) in parameters.iter().enumerate() {
-        native_parameters.set(j, value);
+        native_parameters[j] = value;
     }
     for (i, &value) in derivative.iter().enumerate() {
-        native_derivative.set(i, value);
+        native_derivative[i] = value;
     }
     let mut parameters_output = vec![0.0; p];
     let mut derivative_output = vec![0.0; n];
-    let mut group = c.benchmark_group(format!("proximal_buffers_{backend}_{n}x{p}"));
+    let mut group = c.benchmark_group(format!("proximal_buffers_faer_{n}x{p}"));
     group.sample_size(30);
     group.warm_up_time(Duration::from_millis(300));
     group.measurement_time(Duration::from_secs(1));
     group.bench_function("construct", |b| {
-        b.iter(|| black_box((V::zeros(black_box(p)), V::zeros(black_box(n)))))
+        b.iter(|| {
+            black_box((
+                Col::<f64>::zeros(black_box(p)),
+                Col::<f64>::zeros(black_box(n)),
+            ))
+        })
     });
     group.bench_function("into_native", |b| {
         b.iter(|| {
             for (j, &value) in black_box(&parameters).iter().enumerate() {
-                native_parameters.set(j, value);
+                native_parameters[j] = value;
             }
             for (i, &value) in black_box(&derivative).iter().enumerate() {
-                native_derivative.set(i, value);
+                native_derivative[i] = value;
             }
             black_box((&native_parameters, &native_derivative));
         })
@@ -48,10 +53,10 @@ fn copies<V: ProximalVector>(c: &mut Criterion, backend: &str, n: usize, p: usiz
         b.iter(|| {
             let (parameters, derivative) = black_box((&native_parameters, &native_derivative));
             for (j, value) in parameters_output.iter_mut().enumerate() {
-                *value = parameters.get(j);
+                *value = parameters[j];
             }
             for (i, value) in derivative_output.iter_mut().enumerate() {
-                *value = derivative.get(i);
+                *value = derivative[i];
             }
             black_box((&parameters_output, &derivative_output));
         })
@@ -61,7 +66,7 @@ fn copies<V: ProximalVector>(c: &mut Criterion, backend: &str, n: usize, p: usiz
 
 fn products<M>(c: &mut Criterion, storage: &str, matrix: &M, n: usize, p: usize)
 where
-    M: RawColumns<f64> + ColumnStats<f64> + shrinkage::ProximalMatrix<Vector = Col<f64>>,
+    M: RawColumns<f64> + ColumnStats<f64> + MatVecInto<Col<f64>> + MatTransposeVecInto<Col<f64>>,
     M::Error: std::error::Error + 'static,
 {
     let parameters: Vec<_> = (0..p).map(|j| j as f64 / p as f64).collect();
@@ -155,7 +160,11 @@ where
 #[cfg(feature = "parallel")]
 fn selected_transpose<M>(c: &mut Criterion, storage: &str, matrix: &M, n: usize, p: usize)
 where
-    M: RawColumns<f64> + ColumnStats<f64> + shrinkage::ProximalMatrix<Vector = Col<f64>> + Sync,
+    M: RawColumns<f64>
+        + ColumnStats<f64>
+        + MatVecInto<Col<f64>>
+        + MatTransposeVecInto<Col<f64>>
+        + Sync,
     M::Error: std::error::Error + Send + 'static,
 {
     use std::{num::NonZeroUsize, time::Instant};
@@ -212,8 +221,7 @@ where
 
 fn benchmark(c: &mut Criterion) {
     for (n, p) in [(1_024, 64), (16_384, 16)] {
-        copies::<Vec<f64>>(c, "vec", n, p);
-        copies::<Col<f64>>(c, "faer", n, p);
+        copies(c, n, p);
         let (dense, sparse, _) = fixture::dataset(n, p);
         products(c, "dense", &dense, n, p);
         products(c, "csc", &sparse, n, p);

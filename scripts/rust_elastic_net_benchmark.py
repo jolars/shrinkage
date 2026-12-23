@@ -102,7 +102,7 @@ def build_worker(directory):
             "rustc": subprocess.check_output(
                 ["rustc", "--version"], cwd=ROOT, text=True
             ).strip(),
-            "shrinkage_features": ["faer_v0_24"],
+            "shrinkage_features": [],
             "smartcore_features": ["lazy-normalization", "ndarray-bindings", "std"],
             "versions": dict(versions),
             "source_sha256": source_sha256,

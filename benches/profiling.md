@@ -39,7 +39,7 @@ devenv shell -- bash -c '
   export CARGO_TARGET_DIR="$PWD/.build/perf-investigation/target"
   export CARGO_PROFILE_BENCH_DEBUG=2 CARGO_PROFILE_BENCH_STRIP=none
   export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-C force-frame-pointers=yes"
-  cargo flamegraph --profile bench --no-default-features --features faer_v0_24 \
+  cargo flamegraph --profile bench --no-default-features \
     --bench lasso --output .build/perf-investigation/lasso.svg \
     --cmd "record -e cycles:u -F 997 --call-graph fp --user-callchains -o .build/perf-investigation/lasso.data" \
     -- --bench lasso_1024x64/dense --exact --profile-time 10

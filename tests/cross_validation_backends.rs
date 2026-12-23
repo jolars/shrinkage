@@ -1,10 +1,10 @@
 //! Cross-validation uses the same backend statistics and solver products as fitting.
 
-#![cfg(feature = "faer_v0_24")]
-
 #[path = "common/cv_matrix.rs"]
 mod matrix;
 
+use faer::Col;
+use lazymatrix::{MatTransposeVecInto, MatVecInto};
 use std::convert::Infallible;
 
 use shrinkage::lazymatrix::{IndexedRowSource, IndexedRows, MatrixShape, RawColumn, RawColumns};
@@ -29,8 +29,12 @@ const BINARY: [f64; 8] = [0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0, 0.0];
 
 fn verify<M>(x: &M)
 where
-    M: RowSubset<Error = Infallible> + IndexedRowSource<f64> + shrinkage::ProximalMatrix + Sync,
-    M::Subset: shrinkage::ProximalMatrix,
+    M: RowSubset<Error = Infallible>
+        + IndexedRowSource<f64>
+        + MatVecInto<Col<f64>>
+        + MatTransposeVecInto<Col<f64>>
+        + Sync,
+    M::Subset: MatVecInto<Col<f64>> + MatTransposeVecInto<Col<f64>>,
 {
     let reference =
         matrix::Matrix::from_rows(&ROWS.iter().map(|r| r.as_slice()).collect::<Vec<_>>());

@@ -1,11 +1,11 @@
 //! Dense native products and lazy preprocessing agree across faer layouts.
 
-#![cfg(feature = "faer_v0_24")]
-
 #[path = "common/matrix.rs"]
 mod matrix;
 
 mod dense {
+    use faer::Col;
+    use lazymatrix::{MatTransposeVecInto, MatVecInto};
     use shrinkage::{
         ClusteredLasso, Gaussian, HybridCoordinateDescent, HybridFit, PenalizedProblem, Termination,
     };
@@ -23,7 +23,8 @@ mod dense {
     where
         M: shrinkage::lazymatrix::RawColumns<f64>
             + shrinkage::lazymatrix::ColumnStats<f64>
-            + shrinkage::ProximalMatrix,
+            + MatVecInto<Col<f64>>
+            + MatTransposeVecInto<Col<f64>>,
     {
         use shrinkage::{
             Binomial, ChainFusedLasso, GraphFusedLasso, GroupLinf, HypergraphTotalVariation,
@@ -110,7 +111,8 @@ mod dense {
     where
         M: shrinkage::lazymatrix::RawColumns<f64>
             + shrinkage::lazymatrix::ColumnStats<f64>
-            + shrinkage::ProximalMatrix,
+            + MatVecInto<Col<f64>>
+            + MatTransposeVecInto<Col<f64>>,
     {
         use shrinkage::{ChainFusedLasso, Normalization, ProximalGradient};
         for free_intercept in [false, true] {
@@ -157,7 +159,8 @@ mod dense {
     where
         M: shrinkage::lazymatrix::RawColumns<f64>
             + shrinkage::lazymatrix::ColumnStats<f64>
-            + shrinkage::ProximalMatrix,
+            + MatVecInto<Col<f64>>
+            + MatTransposeVecInto<Col<f64>>,
     {
         use shrinkage::{Centering, Normalization, ProximalGradient, Scaling, Slope};
         for free_intercept in [false, true] {
@@ -220,7 +223,8 @@ mod dense {
     where
         M: shrinkage::lazymatrix::RawColumns<f64>
             + shrinkage::lazymatrix::ColumnStats<f64>
-            + shrinkage::ProximalMatrix,
+            + MatVecInto<Col<f64>>
+            + MatTransposeVecInto<Col<f64>>,
     {
         use shrinkage::{Binomial, ChainFusedLasso, Normalization, ProximalGradient, Slope};
         let y = [0.0, 0.8, 1.0, 0.2, 0.9];

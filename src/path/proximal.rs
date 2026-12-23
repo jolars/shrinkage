@@ -1,4 +1,5 @@
-use lazymatrix::{ColumnStats, RawColumns};
+use faer::Col;
+use lazymatrix::{ColumnStats, MatTransposeVecInto, MatVecInto, RawColumns};
 
 use super::PathPlan;
 use crate::error::{finite, invalid};
@@ -11,7 +12,11 @@ use crate::{
 
 impl<M, D, Q> PathSolver<Problem<&M, D>, Q> for ProximalGradient
 where
-    M: RawColumns<f64> + ColumnStats<f64> + crate::ProximalMatrix + ?Sized,
+    M: RawColumns<f64>
+        + ColumnStats<f64>
+        + MatVecInto<Col<f64>>
+        + MatTransposeVecInto<Col<f64>>
+        + ?Sized,
     D: SmoothDatafit,
     Q: ProximalPenalty,
 {
@@ -45,7 +50,11 @@ where
 
 impl<M, D, P> RegularizationPathSolver<Problem<&M, D>, P> for ProximalGradient
 where
-    M: RawColumns<f64> + ColumnStats<f64> + crate::ProximalMatrix + ?Sized,
+    M: RawColumns<f64>
+        + ColumnStats<f64>
+        + MatVecInto<Col<f64>>
+        + MatTransposeVecInto<Col<f64>>
+        + ?Sized,
     D: SmoothDatafit + NullModelDatafit,
     P: PathPenalty,
     P::AtStrength: ProximalPenalty,

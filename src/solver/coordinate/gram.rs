@@ -342,7 +342,6 @@ impl Gram {
 // the cached row. Short rows stay in the inlined loop.
 #[inline]
 fn subtract_row(correlations: &mut [f64], row: &[f64], delta: f64) {
-    #[cfg(feature = "faer_v0_24")]
     if row.len() >= 64 {
         use lazymatrix::RawColumn;
         faer::ColRef::from_slice(row).affine_add_to(-delta, 0.0, correlations);
@@ -353,7 +352,7 @@ fn subtract_row(correlations: &mut [f64], row: &[f64], delta: f64) {
     }
 }
 
-#[cfg(all(test, feature = "faer_v0_24"))]
+#[cfg(test)]
 mod tests {
     use crate::solver::coordinate::{Workspace, solve_with_workspace};
     use crate::{CoordinateDescent, Gaussian, L1, path::PathPoint};

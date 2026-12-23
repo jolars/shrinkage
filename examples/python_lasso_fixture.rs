@@ -75,7 +75,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         )?);
     }
     let fixture = json!({
-        "generator": "cargo run --locked --example python_lasso_fixture --features faer_v0_24",
+        "generator": "cargo run --locked --example python_lasso_fixture",
         "x": rows,
         "y": y,
         "predict_x": predict_rows,

@@ -1,9 +1,9 @@
 # Optimization explorer
 
 This private package runs Shrinkage's Rust solvers in a browser worker. It uses
-a separate Cargo workspace and enables only the faer integration. JavaScript
-renders scalar fields and recorded iterates; Rust evaluates every loss, penalty,
-and objective and determines solver compatibility and convergence.
+a separate Cargo workspace. JavaScript renders scalar fields and recorded
+iterates; Rust evaluates every loss, penalty, and objective and determines
+solver compatibility and convergence.
 
 From the repository root, inside `devenv shell`:
 

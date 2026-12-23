@@ -19,9 +19,9 @@ libm = "0.2.16"
 num-bigint = "0.4.8"
 num-rational = "0.4.2"
 num-traits = "0.2.19"
-lazymatrix = { version = "0.16.2", default-features = false }
+lazymatrix = { version = "0.16.2", default-features = false, features = ["faer_v0_24"] }
 rayon = { version = "1", optional = true }
-faer = { version = "0.24", optional = true, default-features = false, features = [
+faer = { version = "0.24", default-features = false, features = [
   "std",
   "linalg",
 ] }
@@ -37,8 +37,6 @@ zarrs_v0_22 = ["zarrs_all", "dep:zarrs", "lazymatrix/zarrs_v0_22"]
 zarrs_v0_23 = ["zarrs_all", "dep:zarrs_0_23", "lazymatrix/zarrs_v0_23"]
 # Internal feature for targets that accept either zarrs release.
 zarrs_all = ["lazymatrix/zarrs_all"]
-faer = ["faer_v0_24"]
-faer_v0_24 = ["dep:faer", "lazymatrix/faer_v0_24"]
 
 [dev-dependencies]
 tempfile = "3"
@@ -47,119 +45,53 @@ dhat = "0.3.3"
 serde_json = "1"
 
 [[example]]
-name = "normalization"
-required-features = ["faer_v0_24"]
-
-[[example]]
-name = "lasso"
-required-features = ["faer_v0_24"]
-
-[[example]]
-name = "binomial"
-required-features = ["faer_v0_24"]
-
-[[example]]
-name = "multivariate"
-required-features = ["faer_v0_24"]
-
-[[example]]
-name = "group_lasso"
-required-features = ["faer_v0_24"]
-
-[[example]]
-name = "clustered_lasso"
-required-features = ["faer_v0_24"]
-
-[[example]]
-name = "chain_fused_lasso"
-required-features = ["faer_v0_24"]
-
-[[example]]
-name = "slope"
-required-features = ["faer_v0_24"]
-
-[[example]]
-name = "regularization_path"
-required-features = ["faer_v0_24"]
-
-[[example]]
-name = "cross_validation"
-required-features = ["faer_v0_24"]
-
-[[example]]
 name = "zarrs_buffered"
 required-features = ["experimental-block-reader", "zarrs_all"]
-
-[[example]]
-name = "python_lasso_fixture"
-required-features = ["faer_v0_24"]
-
-[[example]]
-name = "python_model_fixture"
-required-features = ["faer_v0_24"]
-
-[[example]]
-name = "python_path_fixture"
-required-features = ["faer_v0_24"]
-
-[[example]]
-name = "python_cv_fixture"
-required-features = ["faer_v0_24"]
 
 [[bench]]
 name = "lasso"
 harness = false
-required-features = ["faer_v0_24"]
 
 [[bench]]
 name = "lasso_gram"
 harness = false
-required-features = ["faer_v0_24"]
 
 [[bench]]
 name = "parallel_paths"
 harness = false
-required-features = ["parallel", "faer_v0_24"]
+required-features = ["parallel"]
 
 [[bench]]
 name = "lasso_heap"
 harness = false
-required-features = ["faer_v0_24"]
 
 [[bench]]
 name = "irls"
 harness = false
-required-features = ["faer_v0_24"]
 
 [[bench]]
 name = "irls_heap"
 harness = false
-required-features = ["faer_v0_24"]
 
 [[bench]]
 name = "hybrid_irls"
 harness = false
-required-features = ["faer_v0_24"]
 
 [[bench]]
 name = "hybrid_irls_heap"
 harness = false
-required-features = ["faer_v0_24"]
 
 [[bench]]
 name = "hybrid_paths"
 harness = false
-required-features = ["faer_v0_24"]
 
 [[bench]]
 name = "proximal"
 harness = false
-required-features = ["faer_v0_24"]
 
 [[bench]]
 name = "proximal_buffers"
 harness = false
-required-features = ["faer_v0_24"]
 
 [lints.rust]
 unsafe_code = "forbid"
@@ -168,7 +100,6 @@ missing_docs = "warn"
 [[bench]]
 name = "proximal_heap"
 harness = false
-required-features = ["faer_v0_24"]
 
 [[bench]]
 name = "slope"
@@ -177,22 +108,18 @@ harness = false
 [[bench]]
 name = "slope_hybrid"
 harness = false
-required-features = ["faer_v0_24"]
 
 [[bench]]
 name = "hybrid_gram"
 harness = false
-required-features = ["faer_v0_24"]
 
 [[bench]]
 name = "slope_hybrid_heap"
 harness = false
-required-features = ["faer_v0_24"]
 
 [[bench]]
 name = "slope_hybrid_csc"
 harness = false
-required-features = ["faer_v0_24"]
 
 [[bench]]
 name = "scaled"
@@ -213,75 +140,61 @@ harness = false
 [[bench]]
 name = "clustered_lasso"
 harness = false
-required-features = ["faer_v0_24"]
 
 [[bench]]
 name = "clustered_lasso_heap"
 harness = false
-required-features = ["faer_v0_24"]
 
 [[bench]]
 name = "clustered_lasso_csc"
 harness = false
-required-features = ["faer_v0_24"]
 
 [[bench]]
 name = "chain_fused_lasso"
 harness = false
-required-features = ["faer_v0_24"]
 
 [[bench]]
 name = "chain_fused_lasso_heap"
 harness = false
-required-features = ["faer_v0_24"]
 
 [[bench]]
 name = "chain_fused_lasso_csc"
 harness = false
-required-features = ["faer_v0_24"]
 
 [[bench]]
 name = "screening"
 harness = false
-required-features = ["faer_v0_24"]
 
 [[bench]]
 name = "working_sets"
 harness = false
-required-features = ["faer_v0_24"]
 
 [[bench]]
 name = "graph_fused_lasso"
 harness = false
-required-features = ["faer_v0_24"]
 
 [[bench]]
 name = "hypergraph_total_variation"
 harness = false
-required-features = ["faer_v0_24"]
 
 [[bench]]
 name = "group_linf"
 harness = false
-required-features = ["faer_v0_24"]
 
 [[bench]]
 name = "tv_pdhg"
 path = "benches/tv_pdhg/fit.rs"
 harness = false
-required-features = ["faer_v0_24"]
 
 [[bench]]
 name = "lasso_layout"
 harness = false
-required-features = ["faer_v0_24"]
 
 [[bench]]
 name = "pool_overhead"
 harness = false
-required-features = ["parallel", "faer_v0_24"]
+required-features = ["parallel"]
 
 [[bench]]
 name = "dense_simd"
 harness = false
-required-features = ["faer_v0_24"]
