@@ -46,6 +46,8 @@ validate_design <- function(x) {
 }
 
 design <- function(x) {
+  file <- file_design(x)
+  if (!is.null(file)) return(file)
   validate_design(x)
   csr <- is(x, "dgRMatrix")
   if (csr || is(x, "dgCMatrix")) {
@@ -144,12 +146,24 @@ coef.shrinkage_cv <- function(object, ...) {
 }
 
 predict_columns <- function(newdata, coefficients) {
-  validate_design(newdata)
-  if (ncol(newdata) != nrow(coefficients) - 1L) {
+  file <- file_design(newdata)
+  if (is.null(file)) validate_design(newdata)
+  columns <- if (is.null(file)) ncol(newdata) else file$dim[2L]
+  if (columns != nrow(coefficients) - 1L) {
     stop(
       "newdata must have the same number of columns as the training matrix",
       call. = FALSE
     )
+  }
+  if (!is.null(file)) {
+    values <- shrinkage_predict_file_native(file, coefficients)
+    result <- matrix(values, nrow = file$dim[1L], ncol = ncol(coefficients))
+    rows <- rownames(newdata)
+    points <- colnames(coefficients)
+    if (!is.null(rows) || !is.null(points)) {
+      dimnames(result) <- list(rows, points)
+    }
+    return(result)
   }
   result <- as.matrix(newdata %*% coefficients[-1L, , drop = FALSE])
   result <- sweep(result, 2L, coefficients[1L, ], "+")

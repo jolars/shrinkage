@@ -22,7 +22,8 @@ shrinkage(
 }
 \arguments{
 \item{x}{Finite numeric matrix or a sparse \code{dgCMatrix} or \code{dgRMatrix}
-from Matrix. Rows are observations and columns are features.}
+from Matrix, or a file-backed design (see \code{\link[=file_matrix]{file_matrix()}}). Rows are
+observations and columns are features.}
 
 \item{y}{Finite numeric response vector with one value per observation.
 Binomial responses must be in \verb{[0, 1]}. For multivariate Gaussian loss,
@@ -65,20 +66,25 @@ Fit a regularized model
 \details{
 Penalties apply to the coefficients on the normalized scale. Returned
 coefficients and predictions use the original scale. \code{predict()} uses the
-linear predictor by default. Use \code{type = "response"} for binomial probabilities.
+linear predictor by default. Use \code{type = "response"} for binomial
+probabilities.
+
+File-backed fitting supports a single penalty, Gaussian or binomial logit
+loss, and no cross-validation. Both \code{"auto"} and \code{"proximal_gradient"}
+select serial buffered proximal gradient for these inputs.
 
 Paths retain the complete penalties in fitting order. A \code{lambda} vector is
-available for automatic paths and when every explicit point has a scalar
-L1 or ridge strength. Explicit paths can mix different penalty types with
+available for automatic paths and when every explicit point has a scalar L1
+or ridge strength. Explicit paths can mix different penalty types with
 proximal gradient. Group, scaled, and masked penalties require explicit
 candidates for paths.
 
 The probit link uses IRLS with L1, ridge, or elastic net. Multivariate
 Gaussian uses proximal gradient and applies the penalty by feature vector
-within each response by default. Use \code{\link[=penalty_axis]{penalty_axis()}} to choose another
-axis. These two losses support single fits and paths.
-For multivariate fits, \code{coef()} and \code{predict()} return matrices with
-one column per response. A path adds a third dimension for its points.
+within each response by default. Use \code{\link[=penalty_axis]{penalty_axis()}} to choose another axis.
+These two losses support single fits and paths. For multivariate fits,
+\code{coef()} and \code{predict()} return matrices with one column per response. A path
+adds a third dimension for its points.
 
 Cross-validation supports Gaussian and binomial logit losses.
 Cross-validation returns the selected full-data fit through \code{coef()} and

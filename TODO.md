@@ -407,10 +407,12 @@
   single-file `bigmemory::big.matrix`, NumPy `memmap`, and `.npy` fixtures.
   Check layout, payload offset, byte order, partial blocks, and dense fit
   parity. See the [fixture generators](tests/fixtures/buffered/README.md).
-- [ ] Expose buffered proximal fitting and prediction in R and Python. Extract
-  file metadata in the bindings and bypass full-matrix copies. Reject
-  unsupported views, separated files, encodings, and solver combinations
-  explicitly. Keep observation and coefficient vectors in RAM.
+- [x] Expose single-penalty buffered proximal fitting and prediction in R for
+  packed doubles, single-file double `big.matrix` objects, and double `FBM`
+  objects. Keep observation and coefficient vectors in RAM.
+- [ ] Expose buffered proximal fitting and prediction in Python. Extract file
+  metadata from NumPy mappings without copying the full matrix. Reject
+  unsupported views, encodings, and solver combinations explicitly.
 - [ ] Switch the prototype to a published LazyMatrix release and remove the
   local Cargo override from the benchmark instructions. Document binary
   input without optional storage dependencies and the optional Zarr adapter.

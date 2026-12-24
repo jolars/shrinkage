@@ -4,6 +4,7 @@ use extendr_api::prelude::*;
 use faer::MatRef;
 use faer::sparse::{SparseColMatRef, SymbolicSparseColMatRef};
 
+mod buffered;
 mod model;
 mod penalty;
 mod result;
@@ -50,6 +51,9 @@ fn shrinkage_fit_native(
     cv: Robj,
 ) -> Result<List> {
     let request = model::Request::new(y, &loss, &penalty, &options, cv)?;
+    if design.iter().any(|(key, _)| key == "path") {
+        return request.fit_buffered(&buffered::FileDesign::open(&design)?, y);
+    }
     let dims = field(&design, "dim")?;
     let [rows, cols] = dims.as_integer_slice().unwrap_or_default() else {
         return Err(error("expected a two-dimensional design"));
@@ -141,8 +145,14 @@ fn csr_to_csc(
     (offsets, indices, data)
 }
 
+#[extendr]
+fn shrinkage_predict_file_native(design: List, coefficients: &[f64]) -> Result<Vec<f64>> {
+    buffered::FileDesign::open(&design)?.predict(coefficients)
+}
+
 extendr_module! {
     mod shrinkage;
     fn shrinkage_thread_budget_native;
     fn shrinkage_fit_native;
+    fn shrinkage_predict_file_native;
 }

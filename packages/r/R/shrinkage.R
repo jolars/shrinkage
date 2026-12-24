@@ -1,7 +1,8 @@
 #' Fit a regularized model
 #'
 #' @param x Finite numeric matrix or a sparse `dgCMatrix` or `dgRMatrix`
-#'   from Matrix. Rows are observations and columns are features.
+#'   from Matrix, or a file-backed design (see [file_matrix()]). Rows are
+#'   observations and columns are features.
 #' @param y Finite numeric response vector with one value per observation.
 #'   Binomial responses must be in `[0, 1]`. For multivariate Gaussian loss,
 #'   supply a numeric matrix with one response per column.
@@ -31,6 +32,10 @@
 #' coefficients and predictions use the original scale. `predict()` uses the
 #' linear predictor by default. Use `type = "response"` for binomial
 #' probabilities.
+#'
+#' File-backed fitting supports a single penalty, Gaussian or binomial logit
+#' loss, and no cross-validation. Both `"auto"` and `"proximal_gradient"`
+#' select serial buffered proximal gradient for these inputs.
 #'
 #' Paths retain the complete penalties in fitting order. A `lambda` vector is
 #' available for automatic paths and when every explicit point has a scalar L1
@@ -84,13 +89,14 @@ shrinkage <- function(
   n_threads = NULL
 ) {
   matrix <- design(x)
+  rows <- matrix$dim[1L]
   if (!inherits(loss, "shrinkage_loss")) {
     stop("loss must be a loss specification", call. = FALSE)
   }
   multivariate <- identical(loss$name, "multivariate_gaussian")
   if (multivariate) {
     if (
-      !is.matrix(y) || !numeric_values(y) || nrow(y) != nrow(x) || !length(y)
+      !is.matrix(y) || !numeric_values(y) || nrow(y) != rows || !length(y)
     ) {
       stop(
         "y must be a finite response matrix with one row per observation",
@@ -98,7 +104,7 @@ shrinkage <- function(
       )
     }
   } else if (
-    !numeric_values(y) || !is.null(dim(y)) || length(y) != nrow(x) || !length(y)
+    !numeric_values(y) || !is.null(dim(y)) || length(y) != rows || !length(y)
   ) {
     stop(
       "y must be a finite vector with one value per observation",
@@ -117,11 +123,11 @@ shrinkage <- function(
     if (!inherits(cv, "shrinkage_cv_options")) {
       stop("cv must be a cross-validation specification", call. = FALSE)
     }
-    if (!is.null(cv$foldid) && length(cv$foldid) != nrow(x)) {
+    if (!is.null(cv$foldid) && length(cv$foldid) != rows) {
       stop("foldid must contain one fold ID per observation", call. = FALSE)
     }
     if (is.null(cv$foldid) && is.null(cv$nfolds)) {
-      cv$nfolds <- min(10L, nrow(x))
+      cv$nfolds <- min(10L, rows)
     }
     if (identical(penalty$name, "single")) penalty$name <- "explicit"
   }

@@ -5,7 +5,8 @@
 Fit regularized models with `shrinkage()`. Choose a loss and a penalty to fit
 one model, a regularization path, or a cross-validated path. The package accepts
 dense numeric matrices and sparse matrices in column-compressed (`dgCMatrix`) or
-row-compressed (`dgRMatrix`) form from Matrix.
+row-compressed (`dgRMatrix`) form from Matrix. For single models, it also reads
+file-backed double matrices in blocks.
 
 ## Installation
 
@@ -18,6 +19,14 @@ pak::pak("jolars/shrinkage/packages/r")
 Source builds require R 4.4 or later, a C build toolchain, and Rust and Cargo
 1.84 or later. Cargo downloads locked dependencies. On Windows, install Rtools
 and run `rustup target add x86_64-pc-windows-gnu`.
+
+For a local build with the `buffered-matrix` branch of LazyMatrix, set
+`SHRINKAGE_LAZYMATRIX` to its absolute checkout path. From the Shrinkage
+repository root with the two checkouts side by side, run
+
+```sh
+SHRINKAGE_LAZYMATRIX="$(cd ../lazymatrix && pwd)" R CMD INSTALL packages/r
+```
 
 ## Usage
 
@@ -32,6 +41,27 @@ fit <- shrinkage(x, mtcars$mpg, penalty = penalty_l1(0.5))
 coef(fit)
 predict(fit, x)
 ```
+
+### File-backed designs
+
+For a single Gaussian or binomial logit fit, pass a double `bigstatsr::FBM` or a
+complete double `bigmemory::big.matrix` backed by one file. For a raw file of
+packed doubles, supply the dimensions with `file_matrix()`.
+
+```r
+path <- tempfile()
+writeBin(as.double(x), path)
+design <- file_matrix(path, nrow(x), ncol(x))
+fit <- shrinkage(design, mtcars$mpg, penalty = penalty_ridge(0.1))
+predict(fit, design)
+unlink(path)
+```
+
+The default solver for these files is proximal gradient. Supply one penalty.
+Paths and cross-validation require in-memory training data. The file buffer uses
+at most 256 KiB. Coefficients and observation vectors stay in memory.
+
+### Other losses and paths
 
 Choose another loss and penalty to fit a different model.
 

@@ -3,3 +3,5 @@
 shrinkage_thread_budget_native <- function(requested, checking) .Call(wrap__shrinkage_thread_budget_native, requested, checking)
 
 shrinkage_fit_native <- function(design, y, loss, penalty, options, cv) .Call(wrap__shrinkage_fit_native, design, y, loss, penalty, options, cv)
+
+shrinkage_predict_file_native <- function(design, coefficients) .Call(wrap__shrinkage_predict_file_native, design, coefficients)

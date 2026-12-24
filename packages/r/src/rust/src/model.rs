@@ -181,6 +181,57 @@ impl Request {
         })
     }
 
+    pub(crate) fn fit_buffered(
+        &self,
+        file: &crate::buffered::FileDesign,
+        y: &[f64],
+    ) -> Result<List> {
+        use shrinkage_core::experimental::fit_buffered;
+        use shrinkage_core::lazymatrix::MatrixShape;
+
+        if self.cv.is_some() {
+            return Err(error(
+                "file-backed fitting does not support cross-validation",
+            ));
+        }
+        if !matches!(self.operation, Operation::Single) {
+            return Err(error(
+                "file-backed fitting requires a single penalty, e.g. penalty_l1(0.1)",
+            ));
+        }
+        if !matches!(self.solver.as_str(), "auto" | "proximal_gradient") {
+            return Err(error(
+                "file-backed fitting requires solver = 'proximal_gradient' or 'auto'",
+            ));
+        }
+        let penalty = Proximal::parse(&self.penalties[0], file.reader.ncols())?;
+        let solver = configure_solver!(self, ProximalGradient::new());
+        let record = penalty.record();
+        let lambda = penalty.lambda();
+        let mut buffer = file.buffer();
+        macro_rules! fit {
+            ($loss:expr) => {{
+                let problem = PenalizedProblem::new(
+                    &file.reader,
+                    $loss.fit_intercept(self.intercept),
+                    penalty,
+                )
+                .normalize(self.normalization);
+                fit_buffered(&problem, &solver, file.block, &mut buffer).map_err(error)?
+            }};
+        }
+        let fit = match self.loss {
+            Loss::Gaussian => fit!(Gaussian::new(y)),
+            Loss::Logit => fit!(Binomial::new(y)),
+            _ => {
+                return Err(error(
+                    "file-backed fitting requires Gaussian or binomial logit loss",
+                ));
+            }
+        };
+        Ok(fit.record(record, lambda))
+    }
+
     pub(crate) fn fit<M>(&self, x: &M, y: &[f64], stored_values: usize) -> Result<List>
     where
         M: RowSubset

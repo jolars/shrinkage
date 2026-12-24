@@ -11,7 +11,7 @@ $(SHLIB): rust_build
 rust_build:
 	mkdir -p .cargo/libgcc_mock
 	$(AR) cr .cargo/libgcc_mock/libgcc_eh.a
-	LIBRARY_PATH="$(LIBRARY_PATH);$(CURDIR)/.cargo/libgcc_mock" RUSTC=@RUSTC@ @CARGO@ build --manifest-path rust/Cargo.toml --target-dir "$(TARGET_DIR)" --target $(TARGET) --lib --locked --release -j 2
+	LIBRARY_PATH="$(LIBRARY_PATH);$(CURDIR)/.cargo/libgcc_mock" RUSTC=@RUSTC@ @CARGO@ build @BUFFERED@ --manifest-path rust/Cargo.toml --target-dir "$(TARGET_DIR)" --target $(TARGET) --lib --locked --release -j 2
 
 rust_clean: $(SHLIB)
 	rm -rf "$(TARGET_DIR)" .cargo
