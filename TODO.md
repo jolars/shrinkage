@@ -413,6 +413,9 @@
 - [x] Expose single-penalty buffered proximal fitting and prediction in Python
   for direct float64 NumPy mappings, including memory-mapped `.npy` arrays.
   Reject unsupported views, encodings, and solver combinations explicitly.
+- [x] Compare [full scans and individual column
+  reads](benches/benchmarking.md#full-scans-and-single-columns) on packed
+  files. Measure time, read calls, transferred bytes, and peak RSS.
 - [ ] Switch the prototype to a published LazyMatrix release and remove the
   local Cargo override from the benchmark instructions. Document binary
   input without optional storage dependencies and the optional Zarr adapter.

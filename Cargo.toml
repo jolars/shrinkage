@@ -203,3 +203,8 @@ harness = false
 name = "buffered"
 harness = false
 required-features = ["experimental-block-reader", "zarrs_all"]
+
+[[bench]]
+name = "buffered_reads"
+harness = false
+required-features = ["experimental-block-reader"]

@@ -60,6 +60,61 @@ and checks the Lasso KKT conditions and the SLOPE proximal-gradient mapping. The
 policy applies to the input matrix. Raw workspace updates use LazyMatrix’s
 automatic dispatch independently of the input policy.
 
+## Full scans and single columns
+
+Run the [binary read benchmark](buffered_reads.rs) on Linux with procfs. Use an
+available logical CPU in place of CPU 4 if necessary.
+
+```sh
+devenv shell -- taskset -c 4 cargo --config 'paths=["../lazymatrix"]' bench \
+  --locked --no-default-features --features experimental-block-reader \
+  --bench buffered_reads
+```
+
+[Results for all 22 cases](buffered_reads.tsv) use LazyMatrix `087ccc6` and the
+Shrinkage core at `c1ad2cf`, Rust 1.100.1, the optimized bench profile, an AMD
+Ryzen 7 8700G, Linux 6.18.66 and ext4. Each file holds 8 MiB of little-endian
+doubles. The row-major and column-major files encode identical values. These
+measurements cover warm page-cache reads on one thread. They exclude file
+creation, opening, allocation, verification and solver work.
+
+  | Shape       | File order | Aligned scan (µs) | Direct column (µs) | Gather column (µs) |
+  | ----------- | ---------- | ----------------: | -----------------: | -----------------: |
+  | 8192 by 128 | Row        |            321.72 |            6301.34 |             294.51 |
+  | 8192 by 128 | Column     |            289.77 |               2.17 |                  — |
+  | 2048 by 512 | Row        |            321.43 |            1448.87 |             292.20 |
+  | 2048 by 512 | Column     |            295.54 |               1.03 |                  — |
+
+- **Scan** uses `BufferedMatrix::scan` with a 256 KiB buffer. Each aligned scan
+  takes 32 reads. Changing the tall row-major case from 256 by 128 to 8192 by 4
+  raises that count to 262,144 for the same payload.
+- **Direct column** uses `ReadBlock` to fill an output vector. A full
+  column-major request takes one read. Splitting it into 256-row requests takes
+  32 or 8 reads. Row-major input needs one read per row either way.
+- **Gather column** reads complete rows into a 256 KiB buffer and copies the
+  chosen entries into the output vector. This cut elapsed time by about 21 and 5
+  times compared with direct row-major requests. It also transferred 128 and 512
+  times as many bytes. Cold files and wider designs can change that trade-off.
+  Prefer direct reads for column-major working sets. For row-major input,
+  consider collecting several active columns during one scan before choosing a
+  caching or conversion policy.
+
+Each of nine rounds rotates the case order. Each sample runs in a fresh process
+and checks every requested value against its coordinates before timing. The
+table shows medians per operation. The TSV includes quartiles. Each sample times
+eight aligned scans or one misaligned scan. Column samples use eight distinct
+indices per round, repeating that sequence 16 times for short column-major
+reads. A second run reproduced all byte and read counts. Aligned scan medians
+varied by up to 17% between runs.
+
+The benchmark subtracts the counter read itself from Linux `/proc/self/io`
+`rchar` and `syscr` deltas and checks the byte count against the requested
+payload. These measure bytes returned to the process and read calls. They
+exclude seeks and cannot establish physical disk traffic. The TSV reports the
+largest worker peak RSS (`VmHWM`) across rounds, including startup and
+verification. It also reports the exact combined size of the block and output
+buffers. Peak RSS stayed below 2.8 MiB, with up to 320 KiB of buffers.
+
 ## File-backed proximal fits
 
 Use the `buffered-matrix` branch of both repositories for access hints. The
