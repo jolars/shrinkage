@@ -46,6 +46,11 @@ backed by one file with float or double storage. For these objects the
 float missing-value code (\code{2^-126}) is rejected. Raw files preserve this
 value. Missing and nonfinite entries are unsupported. Flush pending writes
 before fitting. Submatrices and separated columns are unsupported.
+
+Pass a \code{bigstatsr::FBM.code256} object directly to \code{\link[=shrinkage]{shrinkage()}} or
+\code{predict()}. Each call uses the object's current 256-entry lookup table.
+Stored byte \code{b} represents \code{x$code256[b + 1L]}. Unused entries may be
+missing or infinite. Every value used by the matrix must be finite.
 }
 \examples{
 path <- tempfile()

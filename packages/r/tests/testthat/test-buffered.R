@@ -87,8 +87,7 @@ test_that("bigstatsr supports double and float FBMs without materialization", {
   single[1, 1] <- NA_real_
   expect_error(shrinkage(single, 1:11, penalty = penalty_ridge(0.1)), "finite")
   expect_error(design(bigstatsr::FBM(11, 3, type = "integer")), "double")
-  encoded <- bigstatsr::FBM.code256(11, 3, code = as.double(0:255))
-  expect_error(design(encoded), "double")
+  expect_error(design(bigstatsr::FBM(11, 3, type = "unsigned char")), "double")
 })
 
 test_that("a column larger than the block buffer retains all rows", {
@@ -133,4 +132,38 @@ test_that("single precision files preserve their stored values in double arithme
   writeBin(as.double(x), path, size = 4, endian = "big")
   stored <- matrix(readBin(path, "double", 33, size = 4, endian = "big"), 11)
   check_buffered(file_matrix(path, 11, 3, endian = "big", type = "float"), stored)
+})
+
+test_that("FBM.code256 uses the current lookup table for fitting and prediction", {
+  skip_if_not_installed("bigstatsr")
+  codes <- matrix(c(0, 1, 127, 128, 254, 255)[(1:33 * 7 %% 13) %% 6 + 1], 11)
+  table <- rep(NA_real_, 256)
+  table[c(1, 2, 128, 129, 255, 256)] <- c(-2.5, 0, 0, 4.25, 9.5, 1.125)
+  table[3] <- Inf
+  x <- bigstatsr::FBM.code256(11, 3, code = table, init = codes)
+  expect_equal(x[], matrix(table[codes + 1], 11))
+  check_buffered(x, x[])
+  fit <- shrinkage(x, 1:11, penalty = penalty_ridge(0.1))
+  other <- x$copy(code = rev(as.double(0:255)))
+  expect_equal(predict(fit, other), predict(fit, other[]), tolerance = 1e-8)
+  for (missing in c(NA_real_, NaN, Inf, -Inf)) {
+    invalid <- x$copy(code = replace(table, 256, missing))
+    expect_error(shrinkage(invalid, 1:11, penalty = penalty_ridge(0.1)), "finite")
+    expect_error(predict(fit, invalid), "nonfinite")
+  }
+})
+
+test_that("FBM.code256 decodes the final partial block of a long column", {
+  skip_if_not_installed("bigstatsr")
+  n <- 32771L
+  codes <- cbind(seq_len(n) %% 256, (seq_len(n) %% 7) * 40)
+  table <- sin(0:255)
+  x <- bigstatsr::FBM.code256(n, 2, code = table, init = codes)
+  dense <- x[]
+  y <- dense[, 1] + 2 * dense[, 2]
+  p <- penalty_ridge(0.1)
+  fit <- shrinkage(x, y, penalty = p)
+  reference <- shrinkage(dense, y, penalty = p, solver = "proximal_gradient")
+  expect_equal(unname(coef(fit)), unname(coef(reference)), tolerance = 1e-8)
+  expect_equal(predict(fit, x), predict(reference, dense), tolerance = 1e-8)
 })

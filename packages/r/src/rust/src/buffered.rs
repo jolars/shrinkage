@@ -3,8 +3,8 @@
 use extendr_api::{Result, prelude::*};
 use shrinkage_core::experimental::{DEFAULT_BLOCK_ELEMENTS, buffered_block_shape};
 use shrinkage_core::lazymatrix::{
-    BinaryLayout, BinaryMatrix, BufferedMatrix, ByteOrder, MatVecInto, MatrixShape, ReadBlock,
-    WidenF32,
+    BinaryLayout, BinaryMatrix, BufferedMatrix, ByteLookupMatrix, ByteOrder, MatVecInto,
+    MatrixShape, ReadBlock, WidenF32,
 };
 
 use crate::{error, field, penalty::string};
@@ -41,6 +41,23 @@ impl FileDesign {
         let path = string(design, "path")?;
         let storage = string(design, "type")?;
         let reader: Box<Reader> = match storage.as_str() {
+            "code256" => {
+                let code = field(design, "code")?;
+                let table = code
+                    .as_real_slice()
+                    .and_then(|values| values.try_into().ok())
+                    .ok_or_else(|| error("expected 256 numeric values in the FBM code table"))?;
+                Box::new(
+                    ByteLookupMatrix::open_with_offset(
+                        path,
+                        [rows, cols],
+                        layout,
+                        offset as u64,
+                        table,
+                    )
+                    .map_err(error)?,
+                )
+            }
             "double" => Box::new(
                 BinaryMatrix::<f64>::open_with_options(
                     path,

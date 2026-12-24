@@ -20,6 +20,11 @@
 #' float missing-value code (`2^-126`) is rejected. Raw files preserve this
 #' value. Missing and nonfinite entries are unsupported. Flush pending writes
 #' before fitting. Submatrices and separated columns are unsupported.
+#'
+#' Pass a `bigstatsr::FBM.code256` object directly to [shrinkage()] or
+#' `predict()`. Each call uses the object's current 256-entry lookup table.
+#' Stored byte `b` represents `x$code256[b + 1L]`. Unused entries may be
+#' missing or infinite. Every value used by the matrix must be finite.
 #' @examples
 #' path <- tempfile()
 #' x <- as.matrix(mtcars[c("wt", "hp")])
@@ -81,9 +86,21 @@ file_design <- function(x) {
     ))
   }
   if (inherits(x, "FBM") || inherits(x, "FBM.code256")) {
-    if (!requireNamespace("bigstatsr", quietly = TRUE) ||
-        class(x)[1L] != "FBM" || !x$type_chr %in% c("double", "float")) {
-      stop("expected a double or float bigstatsr FBM", call. = FALSE)
+    if (!requireNamespace("bigstatsr", quietly = TRUE)) {
+      stop("FBM input requires bigstatsr", call. = FALSE)
+    }
+    if (class(x)[1L] == "FBM.code256" && identical(x$type_chr, "unsigned char")) {
+      code <- x$code256
+      if (!is.numeric(code) || length(code) != 256L) {
+        stop("expected 256 numeric values in the FBM code table", call. = FALSE)
+      }
+      descriptor <- unclass(file_matrix(x$backingfile, x$nrow, x$ncol))
+      descriptor$type <- "code256"
+      descriptor$code <- as.double(code)
+      return(descriptor)
+    }
+    if (class(x)[1L] != "FBM" || !x$type_chr %in% c("double", "float")) {
+      stop("expected a double or float FBM or an FBM.code256", call. = FALSE)
     }
     return(package_file(x$backingfile, x$nrow, x$ncol, x$type_chr))
   }

@@ -425,8 +425,10 @@
 - [x] Support single-precision storage in R and Python with double-precision
   computation. Recognize reserved missing values in float FBM and big.matrix
   files.
-- [ ] Support integer and encoded storage through LazyMatrix block conversion.
-  Resolve dtype, missing values, and encoding in the bindings.
+- [x] Support `bigstatsr::FBM.code256` for buffered fits and predictions. Reject
+  nonfinite codes only when they occur in the data.
+- [ ] Support other integer and encoded storage through LazyMatrix block
+  conversion. Resolve dtype, missing values, and encoding in the bindings.
 - [ ] Stream training and validation rows for file-backed cross-validation. Fit
   normalization on training rows alone and compare fold predictions and
   scores with in-memory designs.

@@ -6,7 +6,7 @@ Fit regularized models with `shrinkage()`. Choose a loss and a penalty to fit
 one model, a regularization path, or a cross-validated path. The package accepts
 dense numeric matrices and sparse matrices in column-compressed (`dgCMatrix`) or
 row-compressed (`dgRMatrix`) form from Matrix. For single models, it also reads
-file-backed float and double matrices in blocks.
+file-backed float, double, and byte-encoded matrices in blocks.
 
 ## Installation
 
@@ -58,6 +58,11 @@ fit <- shrinkage(design, mtcars$mpg, penalty = penalty_ridge(0.1))
 predict(fit, design)
 unlink(path)
 ```
+
+For `bigstatsr::FBM.code256`, pass the object directly to `shrinkage()` and
+`predict()`. Shrinkage decodes one block at a time using the object’s current
+lookup table. Only codes that occur in the matrix need finite values. Two
+objects can share a backing file and use different tables.
 
 The default solver for these files is proximal gradient. Supply one penalty.
 Paths and cross-validation require in-memory training data. The file buffer uses
