@@ -403,14 +403,27 @@
 
 ### Out-of-core execution
 
-- [ ] **Reference file-backed adapter:** Promote the existing buffered Zarr
-  demonstration into a documented reference adapter on the tested fallible
-  block contract. Retain `O(n)` and `O(p)` solver state in RAM, keep storage
-  dependencies optional, and compare fits with in-memory input.
-- [ ] **Storage access description:** Describe efficient row and column scans,
-  block geometry, and costly access for the reference adapter. Verify the
-  description against instrumented reads rather than inferring it from
-  random-access support.
+- [x] Verify file compatibility with double-precision `bigstatsr::FBM`,
+  single-file `bigmemory::big.matrix`, NumPy `memmap`, and `.npy` fixtures.
+  Check layout, payload offset, byte order, partial blocks, and dense fit
+  parity. See the [fixture generators](tests/fixtures/buffered/README.md).
+- [ ] Expose buffered proximal fitting and prediction in R and Python. Extract
+  file metadata in the bindings and bypass full-matrix copies. Reject
+  unsupported views, separated files, encodings, and solver combinations
+  explicitly. Keep observation and coefficient vectors in RAM.
+- [ ] Switch the prototype to a published LazyMatrix release and remove the
+  local Cargo override from the benchmark instructions. Document binary
+  input without optional storage dependencies and the optional Zarr adapter.
+- [ ] Choose block shapes using LazyMatrix access hints and the memory budget.
+  Prefer complete columns for R backing files and complete rows for C-order
+  arrays when they fit. Measure actual reads for each layout.
+- [ ] Support lower-precision storage through LazyMatrix's block conversion when
+  available. Resolve dtype, missing values, and encoding in the bindings.
+- [ ] Stream training and validation rows for file-backed cross-validation. Fit
+  normalization on training rows alone and compare fold predictions and
+  scores with in-memory designs.
+- [ ] Evaluate HDF5 and sparse file-backed inputs for Bioconductor and AnnData
+  once LazyMatrix provides the corresponding storage capabilities.
 - [ ] **Streaming Gaussian kernels:** Add blockwise Gaussian loss and gradient
   accumulation with reusable buffers. Compare with full-vector evaluation,
   including normalization, intercepts, and injected read failures.
@@ -428,7 +441,7 @@
   measurable. Distinguish backend-reported I/O from estimates, and verify
   counters on deterministic small fits.
 - [ ] **File-backed working sets:** Adapt Gaussian lasso working-set fitting to
-  fallible buffered column access with policy-bounded storage. Reuse the
+  single-column `ReadBlock` requests with bounded storage. Reuse the
   existing numerical updates, verify read failures, and compare with
   in-memory fits before adding a cache.
 - [ ] **Active-column cache:** Add a policy-bounded cache for a supported

@@ -1,10 +1,10 @@
 //! Binary designs use the buffered solver without any Zarr dependency.
 #![cfg(feature = "experimental-block-reader")]
 
-use std::io::Write;
+use std::{io::Write, path::Path};
 
 use shrinkage::experimental::fit_buffered;
-use shrinkage::lazymatrix::{BinaryLayout, BinaryMatrix};
+use shrinkage::lazymatrix::{BinaryLayout, BinaryMatrix, ByteOrder, ReadBlock};
 use shrinkage::{
     FitError, Gaussian, Normalization, PenalizedProblem, ProximalGradient, Ridge, Termination,
 };
@@ -12,8 +12,6 @@ use shrinkage::{
 #[test]
 fn binary_fits_match_dense_with_fitted_and_supplied_normalization() {
     let x = faer::Mat::from_fn(11, 3, |i, j| ((i + 1) * (j + 3) % 13) as f64);
-    let y: Vec<_> = (0..11).map(|i| 2. + x[(i, 0)] - 0.3 * x[(i, 2)]).collect();
-    let options = ProximalGradient::new().tolerance(1e-8);
     for layout in [BinaryLayout::RowMajor, BinaryLayout::ColumnMajor] {
         let mut file = tempfile::NamedTempFile::new().unwrap();
         for k in 0..33 {
@@ -24,34 +22,84 @@ fn binary_fits_match_dense_with_fitted_and_supplied_normalization() {
             file.write_all(&x[(i, j)].to_le_bytes()).unwrap();
         }
         let reader = BinaryMatrix::<f64>::open(file.path(), [11, 3], layout).unwrap();
-        let mut buffer = [f64::NAN; 9];
-        for supplied in [false, true] {
-            let mut dense = PenalizedProblem::new(&x, Gaussian::new(&y), Ridge::new(0.1))
-                .normalize(Normalization::Standardize);
-            let mut binary = PenalizedProblem::new(&reader, Gaussian::new(&y), Ridge::new(0.1))
-                .normalize(Normalization::Standardize);
-            if supplied {
-                dense = dense.with_centers(vec![5.; 3]).with_scales(vec![4.; 3]);
-                binary = binary.with_centers(vec![5.; 3]).with_scales(vec![4.; 3]);
+        check_binary_fit(&reader, &x);
+    }
+}
+
+#[test]
+fn r_and_numpy_backing_files_match_dense_values_and_fits() {
+    use BinaryLayout::{ColumnMajor, RowMajor};
+    use ByteOrder::{BigEndian, LittleEndian};
+
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/buffered");
+    let x = faer::Mat::from_fn(11, 3, |i, j| ((i + 1) * (j + 3) % 13) as f64);
+    // Offsets are verified by the fixture generators, not inferred from the
+    // extension. In particular, 128 is specific to these two NumPy headers.
+    for (name, layout, order, offset) in [
+        ("bigmemory.bin", ColumnMajor, LittleEndian, 0),
+        ("bigstatsr.bk", ColumnMajor, LittleEndian, 0),
+        ("memmap-C.bin", RowMajor, LittleEndian, 16),
+        ("memmap-F.bin", ColumnMajor, BigEndian, 16),
+        ("array-C.npy", RowMajor, LittleEndian, 128),
+        ("array-F.npy", ColumnMajor, BigEndian, 128),
+    ] {
+        let reader =
+            BinaryMatrix::<f64>::open_with_options(dir.join(name), [11, 3], layout, order, offset)
+                .unwrap();
+        let mut buffer = [0.; 8];
+        for i in (0..11).step_by(4) {
+            for j in (0..3).step_by(2) {
+                let rows = i..(i + 4).min(11);
+                let cols = j..(j + 2).min(3);
+                let block = reader
+                    .read_block(rows.clone(), cols.clone(), &mut buffer)
+                    .unwrap();
+                assert_eq!(block.layout(), layout, "{name}");
+                for r in rows {
+                    for c in cols.clone() {
+                        assert_eq!(
+                            block.get(r - i, c - j).to_bits(),
+                            x[(r, c)].to_bits(),
+                            "{name} at ({r}, {c})"
+                        );
+                    }
+                }
             }
-            let expected = dense.fit_with(&options).unwrap();
-            let fit = fit_buffered(&binary, &options, [4, 2], &mut buffer).unwrap();
-            assert!(buffer[8].is_nan());
-            assert_eq!(fit.termination(), Termination::Converged);
-            assert_eq!(fit.termination(), expected.termination());
-            assert!((fit.objective() - expected.objective()).abs() < 1e-10);
-            assert!((fit.intercept() - expected.intercept()).abs() < 1e-7);
-            for (a, b) in fit.coefficients().iter().zip(expected.coefficients()) {
-                assert!((a - b).abs() < 1e-7);
-            }
-            for (a, b) in fit
-                .predict(&x)
-                .unwrap()
-                .iter()
-                .zip(expected.predict(&x).unwrap())
-            {
-                assert!((a - b).abs() < 1e-7);
-            }
+        }
+        check_binary_fit(&reader, &x);
+    }
+}
+
+fn check_binary_fit(reader: &BinaryMatrix<f64>, x: &faer::Mat<f64>) {
+    let y: Vec<_> = (0..11).map(|i| 2. + x[(i, 0)] - 0.3 * x[(i, 2)]).collect();
+    let options = ProximalGradient::new().tolerance(1e-8);
+    let mut buffer = [f64::NAN; 9];
+    for supplied in [false, true] {
+        let mut dense = PenalizedProblem::new(x, Gaussian::new(&y), Ridge::new(0.1))
+            .normalize(Normalization::Standardize);
+        let mut binary = PenalizedProblem::new(reader, Gaussian::new(&y), Ridge::new(0.1))
+            .normalize(Normalization::Standardize);
+        if supplied {
+            dense = dense.with_centers(vec![5.; 3]).with_scales(vec![4.; 3]);
+            binary = binary.with_centers(vec![5.; 3]).with_scales(vec![4.; 3]);
+        }
+        let expected = dense.fit_with(&options).unwrap();
+        let fit = fit_buffered(&binary, &options, [4, 2], &mut buffer).unwrap();
+        assert!(buffer[8].is_nan());
+        assert_eq!(fit.termination(), Termination::Converged);
+        assert_eq!(fit.termination(), expected.termination());
+        assert!((fit.objective() - expected.objective()).abs() < 1e-10);
+        assert!((fit.intercept() - expected.intercept()).abs() < 1e-7);
+        for (a, b) in fit.coefficients().iter().zip(expected.coefficients()) {
+            assert!((a - b).abs() < 1e-7);
+        }
+        for (a, b) in fit
+            .predict(x)
+            .unwrap()
+            .iter()
+            .zip(expected.predict(x).unwrap())
+        {
+            assert!((a - b).abs() < 1e-7);
         }
     }
 }
