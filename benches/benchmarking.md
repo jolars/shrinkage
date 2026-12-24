@@ -523,6 +523,27 @@ subsequent gather of training rows. Column loads still accounted for 3156 of
 3856 samples inside coordinate sweeps (82%). Across the entire mapped call, 2779
 of 7331 samples (38%) landed directly in `SelectedRows::read_block`.
 
+### Direct indexed columns on the tall Gaussian design
+
+Repeat the isolated mapping experiment above with Shrinkage `d5b2859` and
+LazyMatrix `146473e`. For aligned native-endian doubles in column-major order,
+coordinate descent borrows a mapped column and the training row indices. Column
+summaries, residual correlations and updates operate on that view. Full checks
+still stream blocks. The ordinary R package continues to use file reads.
+
+On the 40000 by 1024 design with 102 signals, four alternating rounds with
+builds idle took a median 11.4765 s (11.432–11.536) for Shrinkage and 10.2915 s
+(10.257–10.318) for biglasso. The earlier mapped reader took 14.406 s, so direct
+indexing reduced median time by 20%. An initial run overlapped compilation and
+had a wider range (11.668–12.797 s). Both runs reproduced the previous mapped
+build's serialized fold scores, fold penalties, mean scores, selected index and
+full-data coefficients byte for byte.
+
+In a separate 500 Hz profile, none of the 2807 coordinate-sweep samples included
+`SelectedRows::read_block`. Across all 5828 samples, 108 (1.9%) landed directly
+in that function, down from 38%. Full checks accounted for 1596 samples (27%),
+including 1499 in paired correlations.
+
 ## File-backed proximal fits
 
 Use the `buffered-matrix` branch of both repositories for access hints. The
