@@ -215,6 +215,7 @@ pub(crate) struct Solution {
 }
 
 struct Diagnostics {
+    dual_scale: f64,
     objective: f64,
     residual_loss: f64,
     kkt_violation: f64,
@@ -223,7 +224,7 @@ struct Diagnostics {
 }
 
 fn diagnostics<M: Design>(
-    matrix: &M,
+    matrix: Option<&M>,
     y: &[f64],
     parameters: (&[f64], f64, &mut Vec<f64>, &mut Vec<f64>, &mut Vec<f64>),
     residual: &Residual,
@@ -266,47 +267,42 @@ fn diagnostics<M: Design>(
         let prefix_sum: f64 = dual_certificate[..last].iter().sum();
         dual_certificate[last] = finite(-prefix_sum, "centering a dual certificate", iteration)?;
     }
-    let dual_sum = finite(
-        dual_certificate.iter().sum(),
-        "summing a dual certificate",
-        iteration,
-    )?;
-    let mut kkt_violation = if reuse_correlations {
-        matrix.dots(dual_certificate, dual_sum, correlations)?;
-        0.0
-    } else {
-        // The corrected dual certificate and the unscaled residual need
-        // independent sums, but can share the same matrix reads.
-        matrix.paired_dots(
-            [
-                (&residual.base, residual.base_sum),
-                (dual_certificate, dual_sum),
-            ],
-            [primal_correlations, correlations],
-        )?;
-        kkt_violation(
-            coefficients,
-            residual,
-            summaries,
-            (datafit, penalty),
+    if let Some(matrix) = matrix {
+        let dual_sum = finite(
+            dual_certificate.iter().sum(),
+            "summing a dual certificate",
             iteration,
-            primal_correlations,
-        )?
-    };
+        )?;
+        if reuse_correlations {
+            // With a fixed intercept the candidate is r / n.
+            matrix.dots(dual_certificate, dual_sum, correlations)?;
+            primal_correlations.copy_from_slice(correlations);
+        } else {
+            matrix.paired_dots(
+                [
+                    (&residual.base, residual.base_sum),
+                    (dual_certificate, dual_sum),
+                ],
+                [primal_correlations, correlations],
+            )?;
+            for (dot, summary) in primal_correlations.iter_mut().zip(summaries) {
+                *dot = residual.add_offset(*dot, summary, iteration)? / n;
+            }
+        }
+    }
+
+    // The warm start has the same residual and unscaled correlations, but
+    // stationarity, dual feasibility and screening depend on the new lambda.
+    let mut kkt_violation = mean.abs();
     let mut max_correlation: f64 = 0.0;
     for (j, &correlation) in correlations.iter().enumerate() {
         finite(correlation, "checking dual feasibility", iteration)?;
         max_correlation = max_correlation.max(correlation.abs());
-        if reuse_correlations {
-            // Before feasibility scaling, a fixed-intercept candidate is r / n.
-            // Its actual matrix products also supply the primal KKT correlations.
-            primal_correlations[j] = correlation;
-            kkt_violation = kkt_violation.max(finite(
-                coordinate_violation(coefficients[j], correlation, penalty.lambda),
-                "checking coordinate optimality",
-                iteration,
-            )?);
-        }
+        kkt_violation = kkt_violation.max(finite(
+            coordinate_violation(coefficients[j], primal_correlations[j], penalty.lambda),
+            "checking coordinate optimality",
+            iteration,
+        )?);
     }
     let factor = if max_correlation > 0.0 {
         (penalty.lambda / max_correlation).min(1.0) * (1.0 - 16.0 * f64::EPSILON)
@@ -354,10 +350,8 @@ fn diagnostics<M: Design>(
         duality_gap -= intercept * scaled_sum;
     }
     duality_gap = finite(duality_gap.max(0.0), "computing the duality gap", iteration)?;
-    for correlation in correlations.iter_mut() {
-        *correlation *= factor;
-    }
     Ok(Diagnostics {
+        dual_scale: factor,
         objective,
         residual_loss,
         kkt_violation,
@@ -374,39 +368,6 @@ fn stopping_value(diagnostics: &Diagnostics, criterion: StoppingCriterion) -> f6
             unreachable!("criterion was validated before iteration")
         }
     }
-}
-
-fn kkt_violation(
-    coefficients: &[f64],
-    residual: &Residual,
-    summaries: &[ColumnSummary],
-    components: (Gaussian<'_>, L1),
-    iteration: usize,
-    correlations: &mut [f64],
-) -> Result<f64, NumericalFailure> {
-    let (datafit, penalty) = components;
-    let mut violation = if datafit.fit_intercept {
-        residual.mean(iteration)?.abs()
-    } else {
-        0.0
-    };
-    let n = residual.base.len() as f64;
-    for (j, &coefficient) in coefficients.iter().enumerate() {
-        let correlation = residual.add_offset(correlations[j], &summaries[j], iteration)? / n;
-        correlations[j] = correlation;
-        let coordinate_violation = if coefficient == 0.0 {
-            (correlation.abs() - penalty.lambda).max(0.0)
-        } else {
-            finite(
-                correlation - penalty.lambda * coefficient.signum(),
-                "checking coordinate optimality",
-                iteration,
-            )?
-            .abs()
-        };
-        violation = violation.max(coordinate_violation);
-    }
-    Ok(violation)
 }
 
 fn coordinate_violation(coefficient: f64, correlation: f64, lambda: f64) -> f64 {
@@ -605,7 +566,7 @@ impl Workspace {
             let zero = coefficient == 0.0
                 && correlation.abs() <= penalty.lambda
                 && radius.is_some_and(|radius| {
-                    let bound = self.dual_correlations[j].abs()
+                    let bound = (self.dual_correlations[j] * check.dual_scale).abs()
                         + self.summaries[j].norm_squared.sqrt() * radius;
                     let slack = 64.0 * f64::EPSILON * (bound.abs() + penalty.lambda);
                     penalty.certifies_zero(bound, slack)
@@ -618,29 +579,32 @@ impl Workspace {
     }
     fn diagnose<M: Design>(
         &mut self,
-        matrix: &M,
+        matrix: Option<&M>,
         datafit: Gaussian<'_>,
         penalty: L1,
         iteration: usize,
         gap_tolerance: Option<f64>,
     ) -> Result<Diagnostics, M::Error> {
-        self.residual.refresh(
-            matrix,
-            datafit.response,
-            &self.coefficients,
-            self.intercept,
-            (&self.summaries, &mut self.column),
-            iteration,
-        )?;
         self.working.diagnostics.full_checks += 1;
         self.last_check = iteration;
-        // A free intercept requires centering the actual dual vector.
-        // Lazy centering can also amplify cancellation in the raw columns.
-        if !datafit.fit_intercept && !matrix.centered() {
-            if let Some(check) = gap_tolerance
-                .and_then(|tolerance| self.gram_diagnostics(penalty, tolerance, iteration))
-            {
-                return Ok(check);
+        if let Some(matrix) = matrix {
+            self.residual.refresh(
+                matrix,
+                datafit.response,
+                &self.coefficients,
+                self.intercept,
+                (&self.summaries, &mut self.column),
+                iteration,
+            )?;
+
+            // A free intercept requires centering the actual dual vector.
+            // Lazy centering can also amplify cancellation in the raw columns.
+            if !datafit.fit_intercept && !matrix.centered() {
+                if let Some(check) = gap_tolerance
+                    .and_then(|tolerance| self.gram_diagnostics(penalty, tolerance, iteration))
+                {
+                    return Ok(check);
+                }
             }
         }
         let check = diagnostics(
@@ -670,7 +634,7 @@ impl Workspace {
     ) -> Option<Diagnostics> {
         let gram = self.gram.as_mut()?;
         let rows = self.residual.base.len();
-        let (check, scale) = gram.certificate(
+        let check = gram.certificate(
             &self.coefficients,
             penalty.lambda,
             self.reference_loss,
@@ -680,14 +644,12 @@ impl Workspace {
         )?;
         // The public fit owns theta, even on a cached path. The refreshed
         // residual also supplies deviance for automatic paths.
-        let factor = scale / rows as f64;
+        let factor = check.dual_scale / rows as f64;
         for (dual, &r) in self.dual_certificate.iter_mut().zip(&self.residual.base) {
             *dual = factor * r;
         }
         self.correlations.copy_from_slice(&gram.correlations);
-        for (dual, &c) in self.dual_correlations.iter_mut().zip(&gram.correlations) {
-            *dual = scale * c;
-        }
+        self.dual_correlations.copy_from_slice(&gram.correlations);
         Some(check)
     }
 
@@ -932,6 +894,7 @@ fn run_point<M: Design, T: SolverObserver + ?Sized>(
             observer,
             n,
             eligible: matrix.ncols(),
+            reuse_initial: M::REUSE_PATH_CORRELATIONS && path_point.previous.is_some(),
         },
         Limits {
             iterations: options.max_iterations,
@@ -962,6 +925,7 @@ struct CoordinateKernel<'s, 'a, M: Design, T: ?Sized> {
     observer: &'s mut T,
     n: f64,
     eligible: usize,
+    reuse_initial: bool,
 }
 
 impl<M: Design, T: SolverObserver + ?Sized> CoordinateKernel<'_, '_, M, T> {
@@ -1033,8 +997,9 @@ impl<M: Design, T: SolverObserver + ?Sized> Kernel for CoordinateKernel<'_, '_, 
     }
 
     fn check_full(&mut self, iteration: usize) -> Result<Check<Self::Diagnostics>, Self::Error> {
+        let refresh = iteration != 0 || !self.reuse_initial;
         let diagnostics = self.work.diagnose(
-            self.matrix,
+            refresh.then_some(self.matrix),
             self.datafit,
             self.penalty,
             iteration,

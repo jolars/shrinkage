@@ -353,6 +353,36 @@ comparison. Median times were 178 versus 574 ms on 8190 by 128 and 197 versus
 559 ms on 2045 by 512. The selected indices and all seven accuracy measures
 matched the earlier comparison.
 
+### Reusing correlations at warm starts
+
+When a buffered Gaussian lasso path advances from a converged fit, the
+coefficients and residual are unchanged. The initial check uses the previous
+full correlations to recompute the new penalty's KKT violations, dual
+certificate, duality gap and screening bounds. Checks after updates still read
+the matrix. The `full_checks` counter includes checks that reuse correlations.
+With eight penalties, five folds and a refit, this saves 42 scans when all
+points converge.
+
+The baseline uses Shrinkage `1cf50d2`. Both release builds use LazyMatrix
+`6611856`. The table follows the paired-scan protocol above, including the same
+interleaved order, eight timed fits per build, warm files and separate counter
+runs. Times are median milliseconds with ranges in parentheses.
+
+  | Shape       | Paired scan     | With reuse    | Read calls before and after | GiB returned before and after |
+  | ----------- | --------------: | ------------: | --------------------------: | ----------------------------: |
+  | 8192 by 128 | 179.5 (179–183) | 132 (131–133) |            14,448 to 11,664 |                  1.33 to 1.00 |
+  | 2048 by 512 |   197 (196–198) | 151 (150–151) |            47,580 to 39,416 |                  1.31 to 0.98 |
+
+Elapsed time fell by 26% and 23% respectively. Linux charged zero storage bytes.
+Serialized fold scores, fold penalties, selected indices, full-data coefficients
+and refit diagnostics matched byte for byte. The repeated tall-case profile
+attributed 368 of 751 native CV samples (49%) to full checks.
+
+In the [six-round comparison with biglasso](biglasso_cv_warm_start.tsv) on the
+same explicit paths as above, median times were 131 versus 575.5 ms on 8190 by
+128 and 147 versus 559 ms on 2045 by 512. The selected indices and all seven
+reported accuracy measures matched the paired-scan results.
+
 ## File-backed proximal fits
 
 Use the `buffered-matrix` branch of both repositories for access hints. The

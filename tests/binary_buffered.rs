@@ -464,7 +464,7 @@ fn buffered_lasso_reads_active_columns_and_retries_failed_sweeps() {
         fit_buffered_lasso_path(
             &problem,
             &CoordinateDescent::new(),
-            BufferedPath::Explicit(vec![L1::new(0.8), L1::new(0.7)]),
+            BufferedPath::Explicit(vec![L1::new(0.8), L1::new(0.7), L1::new(0.7)]),
             [64, 2],
             &mut buf,
         )
@@ -485,10 +485,73 @@ fn buffered_lasso_reads_active_columns_and_retries_failed_sweeps() {
         .iter()
         .map(|fit| fit.working_set_diagnostics().full_checks)
         .sum();
-    assert_eq!(source.check_reads.get(), checks * (source.ncols() / 2));
+    // Every point still checks all features. Only the two warm starts
+    // can use the preceding final check without rereading the design.
+    assert_eq!(
+        source.check_reads.get(),
+        (checks - 2) * (source.ncols() / 2)
+    );
+    assert_eq!(result.fits()[2].iterations(), 0);
+    assert_eq!(
+        result.fits()[2].dual_certificate(),
+        result.fits()[1].dual_certificate()
+    );
+    assert_eq!(
+        result.fits()[2].duality_gap(),
+        result.fits()[1].duality_gap()
+    );
     for fit in result.fits() {
         assert_eq!(fit.termination(), Termination::Converged);
-        assert!(fit.working_set_diagnostics().full_checks >= 2);
+        let expected = if fit.iterations() == 0 { 1 } else { 2 };
+        assert_eq!(fit.working_set_diagnostics().full_checks, expected);
         assert!(fit.working_set_diagnostics().feature_visits < 32);
+    }
+}
+
+#[test]
+fn buffered_warm_starts_rebuild_certificates_after_zero_penalty() {
+    use shrinkage::experimental::{BufferedPath, fit_buffered_lasso_path};
+    use shrinkage::{CoordinateDescent, L1};
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/buffered/bigmemory.bin");
+    let reader = BinaryMatrix::<f64>::open_with_options(
+        file,
+        [11, 3],
+        BinaryLayout::ColumnMajor,
+        ByteOrder::LittleEndian,
+        0,
+    )
+    .unwrap();
+    // The null iterate meets the KKT tolerance at all three strengths.
+    // The first certificate is zero, so scaling it back cannot recover the
+    // correlations needed by the two subsequent penalties.
+    let y: Vec<_> = (0..11).map(|i| ((i + 1) * 3 % 13) as f64 * 1e-8).collect();
+    for intercept in [false, true] {
+        let problem = PenalizedProblem::new(
+            &reader,
+            Gaussian::new(&y).fit_intercept(intercept),
+            L1::new(1.),
+        );
+        let fit = |points| {
+            fit_buffered_lasso_path(
+                &problem,
+                &CoordinateDescent::new().tolerance(1e-6),
+                BufferedPath::Explicit(points),
+                [4, 2],
+                &mut [0.; 8],
+            )
+            .unwrap()
+        };
+        let penalties = [L1::new(0.), L1::new(1e-9), L1::new(1.)];
+        let path = fit(penalties.to_vec());
+        assert!(path.fits()[0].dual_certificate().iter().all(|&d| d == 0.));
+        for (warm, penalty) in path.fits().iter().zip(penalties).skip(1) {
+            let cold = fit(vec![penalty]);
+            let cold = &cold.fits()[0];
+            assert_eq!(warm.iterations(), 0);
+            assert!(warm.dual_certificate().iter().any(|&d| d != 0.));
+            assert_eq!(warm.dual_certificate(), cold.dual_certificate());
+            assert_eq!(warm.kkt_violation(), cold.kkt_violation());
+            assert_eq!(warm.duality_gap(), cold.duality_gap());
+        }
     }
 }

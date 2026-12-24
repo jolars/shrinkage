@@ -8,8 +8,11 @@ use lazymatrix::{BufferedMatrix, MatTransposeVecInto, MatrixShape, ReadBlock};
 
 /// Fit a Gaussian lasso path with serial, file-backed coordinate descent.
 ///
-/// Sweeps reuse one extra column of length `nrows`. Full optimality checks
-/// stream the design in blocks. Gram precomputation is disabled. Prefer
+/// Sweeps reuse one extra column of length `nrows`. After a path point
+/// converges, the next initial check reuses its full correlations and
+/// recomputes the certificate for the new penalty. Checks after updates
+/// stream the design in blocks. Keep the matrix unchanged throughout the
+/// path. Gram precomputation is disabled. Prefer
 /// column-major storage because each coordinate reads one column.
 ///
 /// # Errors

@@ -236,7 +236,7 @@ impl Gram {
         rows: usize,
         tolerance: f64,
         iteration: usize,
-    ) -> Option<(Diagnostics, f64)> {
+    ) -> Option<Diagnostics> {
         if self.cached_checks >= MAX_CACHED_CHECKS || lambda <= 0.0 || !reference_loss.is_normal() {
             return None;
         }
@@ -287,16 +287,14 @@ impl Gram {
             return None;
         }
         self.cached_checks += 1;
-        Some((
-            Diagnostics {
-                objective,
-                residual_loss: self.loss,
-                kkt_violation: kkt,
-                dual_objective: objective - gap,
-                duality_gap: gap,
-            },
-            scale,
-        ))
+        Some(Diagnostics {
+            dual_scale: scale,
+            objective,
+            residual_loss: self.loss,
+            kkt_violation: kkt,
+            dual_objective: objective - gap,
+            duality_gap: gap,
+        })
     }
 
     // This inexpensive estimate only guides working-set updates.

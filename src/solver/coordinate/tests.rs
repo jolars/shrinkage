@@ -273,7 +273,7 @@ fn fixed_intercept_diagnostics_share_one_correlation_pass() {
                     .unwrap();
                 raw.visits.set(0);
                 let check = diagnostics(
-                    &matrix,
+                    Some(&matrix),
                     &y,
                     (
                         &work.coefficients,
@@ -337,7 +337,7 @@ fn fixed_intercept_diagnostics_share_one_correlation_pass() {
                         .map(|(value, theta)| value * theta)
                         .sum();
                     close(work.correlations[j], primal);
-                    close(work.dual_correlations[j], dual);
+                    close(work.dual_correlations[j] * check.dual_scale, dual);
                     assert!(dual.abs() <= lambda + 1e-12);
                     violation =
                         violation.max(coordinate_violation(work.coefficients[j], primal, lambda));
@@ -759,7 +759,7 @@ fn full_checks_include_iteration_limits_between_ten_sweep_boundaries() {
         work.coefficients.copy_from_slice(&fit.coefficients);
         let final_check = work
             .diagnose(
-                &matrix,
+                Some(&matrix),
                 Gaussian::new(&[-1.0, 1.0]).fit_intercept(false),
                 L1::new(0.0),
                 limit,

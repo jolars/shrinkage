@@ -2,6 +2,9 @@
 use super::*;
 
 pub(crate) trait Design {
+    // Only serial buffered paths guarantee that a converged predecessor
+    // left its exact residual and both correlation vectors in this workspace.
+    const REUSE_PATH_CORRELATIONS: bool = false;
     type Error: From<NumericalFailure>;
     type Raw<'a>: RawColumn<f64>
     where
@@ -81,6 +84,7 @@ mod buffered {
     );
 
     impl<M: ReadBlock<f64> + ?Sized> Design for FileColumns<'_, '_, M> {
+        const REUSE_PATH_CORRELATIONS: bool = true;
         type Error = FitError<M::Error>;
         type Raw<'a>
             = faer::ColRef<'a, f64>
