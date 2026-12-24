@@ -1,6 +1,6 @@
 //! Regularization sequences and reusable path-fitting capabilities.
 
-mod coordinate;
+pub(crate) mod coordinate;
 mod datafit;
 mod irls;
 #[cfg(feature = "parallel")]

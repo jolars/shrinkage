@@ -44,7 +44,8 @@ Gaussian and binomial logit models support single fits, explicit and
 automatic paths, and cross-validation. The solver reads one block at a
 time with a buffer of at most 256 KiB. Cross-validation uses up to
 another 256 KiB to select rows. Observation vectors, row indices and
-fitted paths remain in memory. Keep the file unchanged
+fitted paths remain in memory. Gaussian lasso coordinate descent
+also stores one column as doubles. Keep the file unchanged
 throughout fitting and prediction. A descriptor contains a path and metadata,
 so it does not keep the file open.
 

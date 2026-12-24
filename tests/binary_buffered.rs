@@ -303,3 +303,173 @@ fn streamed_fold_read_failure_retains_context_and_allows_retry() {
     ));
     assert_eq!(run().unwrap().folds().len(), 2);
 }
+
+#[test]
+fn buffered_lasso_matches_dense_fold_paths_and_supplied_normalization() {
+    use shrinkage::experimental::{
+        BufferedPath, cross_validate_buffered_lasso, fit_buffered_lasso_path,
+    };
+    use shrinkage::{CoordinateDescent, CrossValidation, FoldAssignments, L1, PathOptions};
+    let x = faer::Mat::from_fn(11, 3, |i, j| ((i + 1) * (j + 3) % 13) as f64);
+    let y: Vec<_> = (0..11)
+        .map(|i| x[(i, 0)] - 0.7 * x[(i, 1)] + i as f64)
+        .collect();
+    let cv = CrossValidation::new(FoldAssignments::new((0..11).map(|i| i % 3).collect()).unwrap());
+    let solver = CoordinateDescent::new().tolerance(1e-9);
+    let options = PathOptions::new().nlambda(5).lambda_min_ratio(0.1);
+    let template = L1::new(1.);
+    let dense = PenalizedProblem::new(&x, Gaussian::new(&y), template)
+        .cross_validate_regularization_path_with(&solver, &options, &cv)
+        .unwrap();
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/buffered");
+    for (name, layout, order) in [
+        (
+            "array-C.npy",
+            BinaryLayout::RowMajor,
+            ByteOrder::LittleEndian,
+        ),
+        (
+            "array-F.npy",
+            BinaryLayout::ColumnMajor,
+            ByteOrder::BigEndian,
+        ),
+    ] {
+        let reader =
+            BinaryMatrix::<f64>::open_with_options(dir.join(name), [11, 3], layout, order, 128)
+                .unwrap();
+        let problem = PenalizedProblem::new(&reader, Gaussian::new(&y), template);
+        for block in [[1, 1], [4, 2], [11, 3]] {
+            let mut buffer = vec![99.; block[0] * block[1] + 1];
+            let streamed = cross_validate_buffered_lasso(
+                &problem,
+                &solver,
+                BufferedPath::Automatic(options),
+                &cv,
+                block,
+                &mut buffer,
+            )
+            .unwrap();
+            assert_eq!(streamed.selected_index(), dense.selected_index());
+            assert_eq!(buffer.last(), Some(&99.));
+            for (a, b) in streamed.folds().iter().zip(dense.folds()) {
+                for (u, v) in a.scores().iter().zip(b.scores()) {
+                    assert!((u - v).abs() < 1e-7);
+                }
+                for (u, v) in a.path().fits().iter().zip(b.path().fits()) {
+                    assert!((u.objective() - v.objective()).abs() < 1e-9);
+                    assert!(u.kkt_violation() <= 1e-9);
+                    assert!((u.duality_gap() - v.duality_gap()).abs() < 1e-8);
+                }
+            }
+        }
+        let datafit = Gaussian::new(&y).fit_intercept(false);
+        let points = vec![template, L1::new(0.1), L1::new(0.)];
+        let reference = PenalizedProblem::new(&x, datafit, template)
+            .with_centers(vec![1.; 3])
+            .with_scales(vec![2.; 3])
+            .fit_path_with(&solver, points.clone())
+            .unwrap();
+        let problem = PenalizedProblem::new(&reader, datafit, template)
+            .with_centers(vec![1.; 3])
+            .with_scales(vec![2.; 3]);
+        let result = fit_buffered_lasso_path(
+            &problem,
+            &solver,
+            BufferedPath::Explicit(points),
+            [3, 2],
+            &mut [0.; 6],
+        )
+        .unwrap();
+        for (u, v) in result.fits().iter().zip(reference.fits()) {
+            assert_eq!(u.termination(), Termination::Converged);
+            for (a, b) in u.coefficients().iter().zip(v.coefficients()) {
+                assert!((a - b).abs() < 1e-8);
+            }
+        }
+    }
+}
+
+#[test]
+fn buffered_lasso_reads_active_columns_and_retries_failed_sweeps() {
+    use shrinkage::experimental::{BufferedPath, fit_buffered_lasso_path};
+    use shrinkage::lazymatrix::{DenseBlock, MatrixErrorType, MatrixShape};
+    use shrinkage::{CoordinateDescent, L1};
+    use std::{cell::Cell, io, ops::Range};
+    struct Source(Cell<usize>, Cell<bool>);
+    impl MatrixShape for Source {
+        fn nrows(&self) -> usize {
+            64
+        }
+        fn ncols(&self) -> usize {
+            32
+        }
+    }
+    impl MatrixErrorType for Source {
+        type Error = io::Error;
+    }
+    fn value(i: usize, j: usize) -> f64 {
+        if (i & (j + 1)).count_ones() % 2 == 0 {
+            1.
+        } else {
+            -1.
+        }
+    }
+    impl ReadBlock<f64> for Source {
+        fn read_block<'a>(
+            &self,
+            rows: Range<usize>,
+            cols: Range<usize>,
+            buf: &'a mut [f64],
+        ) -> io::Result<DenseBlock<'a, f64>> {
+            assert!(rows.len() * cols.len() <= 128);
+            if cols.len() == 1 {
+                self.0.set(self.0.get() + 1);
+                // After the summaries, only the first column can be active.
+                if self.0.get() > 32 {
+                    assert_eq!(cols, 0..1);
+                }
+                if self.0.get() == 33 && self.1.replace(false) {
+                    return Err(io::Error::other("sweep failed"));
+                }
+            }
+            for (i, r) in rows.clone().enumerate() {
+                for (j, c) in cols.clone().enumerate() {
+                    buf[i * cols.len() + j] = value(r, c);
+                }
+            }
+            Ok(DenseBlock::new(
+                &buf[..rows.len() * cols.len()],
+                rows.len(),
+                cols.len(),
+            ))
+        }
+    }
+    let source = Source(Cell::new(0), Cell::new(true));
+    let y: Vec<_> = (0..64).map(|i| value(i, 0)).collect();
+    let problem = PenalizedProblem::new(&source, Gaussian::new(&y), L1::new(0.8));
+    let mut buf = [0.; 128];
+    let mut run = || {
+        fit_buffered_lasso_path(
+            &problem,
+            &CoordinateDescent::new(),
+            BufferedPath::Explicit(vec![L1::new(0.8), L1::new(0.7)]),
+            [64, 2],
+            &mut buf,
+        )
+    };
+    assert!(matches!(
+        run(),
+        Err(FitError::Backend {
+            operation: "reading a coordinate column",
+            ..
+        })
+    ));
+    source.0.set(0);
+    // Retry with the same read buffer after the injected error.
+    let result = run().unwrap();
+    for fit in result.fits() {
+        assert_eq!(fit.termination(), Termination::Converged);
+        assert!(fit.working_set_diagnostics().full_checks >= 2);
+        assert!(fit.working_set_diagnostics().feature_visits < 32);
+    }
+}

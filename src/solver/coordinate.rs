@@ -13,6 +13,10 @@ use crate::error::{NumericalFailure, finite};
 use crate::{Gaussian, L1, Termination, WorkingSetPolicy};
 use crate::{path::PathPoint, screening::gap_safe_radius};
 
+mod design;
+use design::Design;
+#[cfg(feature = "experimental-block-reader")]
+pub(crate) use design::FileColumns;
 mod gram;
 #[cfg(test)]
 mod tests;
@@ -154,19 +158,24 @@ impl Residual {
         )
     }
 
-    fn refresh<M: RawColumns<f64>>(
+    fn refresh<M: Design>(
         &mut self,
-        matrix: &LazyMatrix<M>,
+        matrix: &M,
         y: &[f64],
         coefficients: &[f64],
         intercept: f64,
-        summaries: &[ColumnSummary],
+        (summaries, column): (&[ColumnSummary], &mut Vec<f64>),
         iteration: usize,
-    ) -> Result<(), NumericalFailure> {
+    ) -> Result<(), M::Error> {
         self.reset(y, intercept, iteration)?;
         for (j, &coefficient) in coefficients.iter().enumerate() {
             if coefficient != 0.0 {
-                self.subtract_column(&matrix.column(j), &summaries[j], coefficient, iteration)?;
+                self.subtract_column(
+                    &matrix.load(j, column)?,
+                    &summaries[j],
+                    coefficient,
+                    iteration,
+                )?;
             }
         }
         // Recompute from the entries rather than carrying the update history
@@ -213,15 +222,15 @@ struct Diagnostics {
     duality_gap: f64,
 }
 
-fn diagnostics<M: RawColumns<f64>>(
-    matrix: &LazyMatrix<M>,
+fn diagnostics<M: Design>(
+    matrix: &M,
     y: &[f64],
-    parameters: (&[f64], f64, &mut [f64], &mut [f64], &mut [f64]),
+    parameters: (&[f64], f64, &mut Vec<f64>, &mut Vec<f64>, &mut Vec<f64>),
     residual: &Residual,
     summaries: &[ColumnSummary],
     components: (Gaussian<'_>, L1),
     iteration: usize,
-) -> Result<Diagnostics, NumericalFailure> {
+) -> Result<Diagnostics, M::Error> {
     let (datafit, penalty) = components;
     let (coefficients, intercept, dual_certificate, correlations, primal_correlations) = parameters;
     let penalty_value = finite(
@@ -276,7 +285,7 @@ fn diagnostics<M: RawColumns<f64>>(
         )?
     };
     let mut max_correlation: f64 = 0.0;
-    column_dots(matrix, dual_certificate, dual_sum, correlations);
+    matrix.dots(dual_certificate, dual_sum, correlations)?;
     for (j, &correlation) in correlations.iter().enumerate() {
         finite(correlation, "checking dual feasibility", iteration)?;
         max_correlation = max_correlation.max(correlation.abs());
@@ -359,15 +368,15 @@ fn stopping_value(diagnostics: &Diagnostics, criterion: StoppingCriterion) -> f6
     }
 }
 
-fn kkt_violation<M: RawColumns<f64>>(
-    matrix: &LazyMatrix<M>,
+fn kkt_violation<M: Design>(
+    matrix: &M,
     coefficients: &[f64],
     residual: &Residual,
     summaries: &[ColumnSummary],
     components: (Gaussian<'_>, L1),
     iteration: usize,
-    correlations: &mut [f64],
-) -> Result<f64, NumericalFailure> {
+    correlations: &mut Vec<f64>,
+) -> Result<f64, M::Error> {
     let (datafit, penalty) = components;
     let mut violation = if datafit.fit_intercept {
         residual.mean(iteration)?.abs()
@@ -375,7 +384,7 @@ fn kkt_violation<M: RawColumns<f64>>(
         0.0
     };
     let n = matrix.nrows() as f64;
-    column_dots(matrix, &residual.base, residual.base_sum, correlations);
+    matrix.dots(&residual.base, residual.base_sum, correlations)?;
     for (j, &coefficient) in coefficients.iter().enumerate() {
         let correlation = residual.add_offset(correlations[j], &summaries[j], iteration)? / n;
         correlations[j] = correlation;
@@ -411,6 +420,7 @@ pub(crate) struct WarmStart {
 
 pub(crate) struct Workspace {
     summaries: ColumnSummaries,
+    column: Vec<f64>,
     coefficients: Vec<f64>,
     intercept: f64,
     residual: Residual,
@@ -461,12 +471,12 @@ impl Workspace {
         )
     }
 
-    pub(crate) fn new<M: RawColumns<f64>>(
-        matrix: &LazyMatrix<M>,
+    pub(crate) fn new<M: Design>(
+        matrix: &M,
         datafit: Gaussian<'_>,
         options: &CoordinateDescent,
         points: usize,
-    ) -> Result<Self, NumericalFailure> {
+    ) -> Result<Self, M::Error> {
         let n = matrix.nrows() as f64;
         let columns = matrix.ncols();
         let pending_gram = match options.precompute_gram {
@@ -485,9 +495,11 @@ impl Workspace {
         };
         let residual = Residual::new(datafit.response, intercept)?;
         let reference_loss = residual.loss(0)?;
-        let summaries: Vec<_> = (0..columns)
-            .map(|j| ColumnSummary::new(&matrix.column(j)))
-            .collect::<Result<_, _>>()?;
+        let mut column = Vec::new();
+        let mut summaries = Vec::with_capacity(columns);
+        for j in 0..columns {
+            summaries.push(ColumnSummary::new(&matrix.load(j, &mut column)?)?);
+        }
         Ok(Self {
             #[cfg(feature = "parallel")]
             summaries: summaries.into(),
@@ -498,6 +510,7 @@ impl Workspace {
             residual,
             gram: None,
             pending_gram,
+            column,
             last_check: 0,
             reference_loss,
             dual_certificate: vec![0.0; matrix.nrows()],
@@ -515,6 +528,7 @@ impl Workspace {
         let n = self.residual.base.len();
         Self {
             summaries: self.summaries.clone(),
+            column: Vec::new(),
             coefficients: vec![0.0; p],
             intercept: self.intercept,
             // The point driver rebuilds the residual before its first update.
@@ -596,27 +610,27 @@ impl Workspace {
         }
         eligible
     }
-    fn diagnose<M: RawColumns<f64>>(
+    fn diagnose<M: Design>(
         &mut self,
-        matrix: &LazyMatrix<M>,
+        matrix: &M,
         datafit: Gaussian<'_>,
         penalty: L1,
         iteration: usize,
         gap_tolerance: Option<f64>,
-    ) -> Result<Diagnostics, NumericalFailure> {
+    ) -> Result<Diagnostics, M::Error> {
         self.residual.refresh(
             matrix,
             datafit.response,
             &self.coefficients,
             self.intercept,
-            &self.summaries,
+            (&self.summaries, &mut self.column),
             iteration,
         )?;
         self.working.diagnostics.full_checks += 1;
         self.last_check = iteration;
         // A free intercept requires centering the actual dual vector.
         // Lazy centering can also amplify cancellation in the raw columns.
-        if !datafit.fit_intercept && matrix.normalization().centers().is_none() {
+        if !datafit.fit_intercept && !matrix.centered() {
             if let Some(check) = gap_tolerance
                 .and_then(|tolerance| self.gram_diagnostics(penalty, tolerance, iteration))
             {
@@ -694,24 +708,25 @@ impl Workspace {
         Ok(())
     }
 
-    fn working_correlation<M: RawColumns<f64>>(
-        &self,
-        matrix: &LazyMatrix<M>,
+    fn working_correlation<M: Design>(
+        &mut self,
+        matrix: &M,
         j: usize,
         n: f64,
         iteration: usize,
-    ) -> Result<f64, NumericalFailure> {
+    ) -> Result<f64, M::Error> {
         if let Some(gram) = &self.gram {
-            finite(
+            Ok(finite(
                 gram.correlations[j],
                 "checking a cached residual correlation",
                 iteration,
-            )
+            )?)
         } else {
-            Ok(self
-                .residual
-                .dot(&matrix.column(j), &self.summaries[j], iteration)?
-                / n)
+            Ok(self.residual.dot(
+                &matrix.load(j, &mut self.column)?,
+                &self.summaries[j],
+                iteration,
+            )? / n)
         }
     }
 }
@@ -753,7 +768,7 @@ pub(crate) fn solve_observed<M: RawColumns<f64>, T: SolverObserver + ?Sized>(
             datafit.response,
             &work.coefficients,
             work.intercept,
-            &work.summaries,
+            (&work.summaries, &mut work.column),
             0,
         )?;
     }
@@ -768,14 +783,14 @@ pub(crate) fn solve_observed<M: RawColumns<f64>, T: SolverObserver + ?Sized>(
     )
 }
 
-pub(crate) fn solve_with_workspace<M: RawColumns<f64>>(
-    matrix: &LazyMatrix<M>,
-    gram_kernel: Option<GramKernel<M>>,
+pub(crate) fn solve_with_workspace<M: Design>(
+    matrix: &M,
+    gram_kernel: Option<M::Kernel>,
     datafit: Gaussian<'_>,
     path_point: PathPoint<'_, L1>,
     options: &CoordinateDescent,
     work: &mut Workspace,
-) -> Result<Solution, NumericalFailure> {
+) -> Result<Solution, M::Error> {
     solve_with_workspace_observed(
         matrix,
         gram_kernel,
@@ -787,15 +802,15 @@ pub(crate) fn solve_with_workspace<M: RawColumns<f64>>(
     )
 }
 
-pub(crate) fn solve_with_workspace_observed<M: RawColumns<f64>, T: SolverObserver + ?Sized>(
-    matrix: &LazyMatrix<M>,
-    gram_kernel: Option<GramKernel<M>>,
+pub(crate) fn solve_with_workspace_observed<M: Design, T: SolverObserver + ?Sized>(
+    matrix: &M,
+    gram_kernel: Option<M::Kernel>,
     datafit: Gaussian<'_>,
     path_point: PathPoint<'_, L1>,
     options: &CoordinateDescent,
     work: &mut Workspace,
     observer: &mut T,
-) -> Result<Solution, NumericalFailure> {
+) -> Result<Solution, M::Error> {
     let (outcome, criterion, threshold) = run_point(
         matrix,
         gram_kernel,
@@ -848,15 +863,17 @@ pub(crate) fn solve_anchor<M: RawColumns<f64>>(
     Ok(outcome.termination)
 }
 
-fn run_point<M: RawColumns<f64>, T: SolverObserver + ?Sized>(
-    matrix: &LazyMatrix<M>,
-    gram_kernel: Option<GramKernel<M>>,
+type PointResult = (point::Outcome<Option<Diagnostics>>, StoppingCriterion, f64);
+
+fn run_point<M: Design, T: SolverObserver + ?Sized>(
+    matrix: &M,
+    gram_kernel: Option<M::Kernel>,
     datafit: Gaussian<'_>,
     path_point: PathPoint<'_, L1>,
     options: &CoordinateDescent,
     work: &mut Workspace,
     observer: &mut T,
-) -> Result<(point::Outcome<Option<Diagnostics>>, StoppingCriterion, f64), NumericalFailure> {
+) -> Result<PointResult, M::Error> {
     let penalty = *path_point.penalty;
     let criterion = options.criterion(penalty);
     let n = matrix.nrows() as f64;
@@ -926,9 +943,9 @@ fn run_point<M: RawColumns<f64>, T: SolverObserver + ?Sized>(
     Ok((outcome, criterion, threshold))
 }
 
-struct CoordinateKernel<'s, 'a, M, T: ?Sized> {
-    matrix: &'s LazyMatrix<M>,
-    gram_kernel: Option<GramKernel<M>>,
+struct CoordinateKernel<'s, 'a, M: Design, T: ?Sized> {
+    matrix: &'s M,
+    gram_kernel: Option<M::Kernel>,
     datafit: Gaussian<'a>,
     penalty: L1,
     options: &'s CoordinateDescent,
@@ -941,7 +958,7 @@ struct CoordinateKernel<'s, 'a, M, T: ?Sized> {
     eligible: usize,
 }
 
-impl<M: RawColumns<f64>, T: SolverObserver + ?Sized> CoordinateKernel<'_, '_, M, T> {
+impl<M: Design, T: SolverObserver + ?Sized> CoordinateKernel<'_, '_, M, T> {
     fn check_interval(&self) -> usize {
         // A cached check needs no training-row pass. Check sooner when
         // each coordinate change updates a long vector of correlations.
@@ -958,8 +975,8 @@ impl<M: RawColumns<f64>, T: SolverObserver + ?Sized> CoordinateKernel<'_, '_, M,
     }
 }
 
-impl<M: RawColumns<f64>, T: SolverObserver + ?Sized> Kernel for CoordinateKernel<'_, '_, M, T> {
-    type Error = NumericalFailure;
+impl<M: Design, T: SolverObserver + ?Sized> Kernel for CoordinateKernel<'_, '_, M, T> {
+    type Error = M::Error;
     type Diagnostics = Option<Diagnostics>;
 
     const RESTRICTED_PROGRESS_FRACTION: f64 = point::COORDINATE_PROGRESS_FRACTION;
@@ -1073,7 +1090,8 @@ impl<M: RawColumns<f64>, T: SolverObserver + ?Sized> Kernel for CoordinateKernel
         } else {
             0.0
         };
-        for &j in &work.working.active {
+        for index in 0..work.working.active.len() {
+            let j = work.working.active[index];
             let correlation = work.working_correlation(self.matrix, j, self.n, iteration)?;
             violation = violation.max(coordinate_violation(
                 work.coefficients[j],
@@ -1094,7 +1112,8 @@ impl<M: RawColumns<f64>, T: SolverObserver + ?Sized> Kernel for CoordinateKernel
             return Ok(None);
         }
         let mut violation: f64 = 0.0;
-        for &j in &work.strong.active {
+        for index in 0..work.strong.active.len() {
+            let j = work.strong.active[index];
             let correlation = work.working_correlation(self.matrix, j, self.n, iteration)?;
             let score =
                 coordinate_violation(work.coefficients[j], correlation, self.penalty.lambda);
@@ -1113,13 +1132,8 @@ impl<M: RawColumns<f64>, T: SolverObserver + ?Sized> Kernel for CoordinateKernel
         if let Some(pending) = &mut work.pending_gram {
             // A full check provides the residual and correlations for the switch.
             if work.last_check == iteration && pending.ready() {
-                work.gram = Gram::new(
-                    pending,
-                    self.matrix,
-                    &work.summaries,
-                    self.datafit.fit_intercept,
-                    self.gram_kernel,
-                );
+                self.matrix
+                    .build_gram(work, self.datafit.fit_intercept, self.gram_kernel);
                 work.pending_gram = None;
                 if work.gram.is_some() {
                     let loss = work.residual.loss(iteration)?;
@@ -1137,11 +1151,8 @@ impl<M: RawColumns<f64>, T: SolverObserver + ?Sized> Kernel for CoordinateKernel
     }
 }
 
-impl<M: RawColumns<f64>, T: SolverObserver + ?Sized> CoordinateKernel<'_, '_, M, T> {
-    fn advance_sweep<const GRAM: bool>(
-        &mut self,
-        iteration: usize,
-    ) -> Result<bool, NumericalFailure> {
+impl<M: Design, T: SolverObserver + ?Sized> CoordinateKernel<'_, '_, M, T> {
+    fn advance_sweep<const GRAM: bool>(&mut self, iteration: usize) -> Result<bool, M::Error> {
         let work = &mut *self.work;
         let matrix = self.matrix;
         let penalty = self.penalty;
@@ -1157,7 +1168,9 @@ impl<M: RawColumns<f64>, T: SolverObserver + ?Sized> CoordinateKernel<'_, '_, M,
             if summary.norm_squared == 0.0 {
                 continue;
             }
-            let column = (!GRAM).then(|| matrix.column(j));
+            let column = (!GRAM)
+                .then(|| matrix.load(j, &mut work.column))
+                .transpose()?;
             let correlation = if GRAM {
                 work.gram.as_ref().unwrap().correlations[j]
             } else {

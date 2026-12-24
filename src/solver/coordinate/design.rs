@@ -1,0 +1,133 @@
+//! Coordinate sweeps load one column. Full checks can use a native matrix product.
+use super::*;
+
+pub(crate) trait Design {
+    type Error: From<NumericalFailure>;
+    type Raw<'a>: RawColumn<f64>
+    where
+        Self: 'a;
+    type Kernel: Copy;
+    fn nrows(&self) -> usize;
+    fn ncols(&self) -> usize;
+    fn centered(&self) -> bool;
+    fn load<'a>(
+        &'a self,
+        j: usize,
+        scratch: &'a mut Vec<f64>,
+    ) -> Result<LazyColumn<Self::Raw<'a>, f64>, Self::Error>;
+    // LazyMatrix implements normalized transpose products for Vec. Keep
+    // both workspace vectors intact to avoid copies during full checks.
+    #[allow(clippy::ptr_arg)]
+    fn dots(&self, x: &Vec<f64>, sum: f64, out: &mut Vec<f64>) -> Result<(), Self::Error>;
+    fn build_gram(&self, work: &mut Workspace, intercept: bool, kernel: Option<Self::Kernel>);
+}
+
+impl<M: RawColumns<f64>> Design for LazyMatrix<M> {
+    type Error = NumericalFailure;
+    type Raw<'a>
+        = M::Column<'a>
+    where
+        Self: 'a;
+    type Kernel = GramKernel<M>;
+    fn nrows(&self) -> usize {
+        self.nrows()
+    }
+    fn ncols(&self) -> usize {
+        self.ncols()
+    }
+    fn centered(&self) -> bool {
+        self.normalization().centers().is_some()
+    }
+    fn load<'a>(
+        &'a self,
+        j: usize,
+        _: &'a mut Vec<f64>,
+    ) -> Result<LazyColumn<Self::Raw<'a>, f64>, Self::Error> {
+        Ok(self.column(j))
+    }
+    fn dots(&self, x: &Vec<f64>, sum: f64, out: &mut Vec<f64>) -> Result<(), Self::Error> {
+        column_dots(self, x, sum, out);
+        Ok(())
+    }
+    fn build_gram(&self, work: &mut Workspace, intercept: bool, kernel: Option<Self::Kernel>) {
+        work.gram = Gram::new(
+            work.pending_gram.as_ref().unwrap(),
+            self,
+            &work.summaries,
+            intercept,
+            kernel,
+        );
+    }
+}
+
+#[cfg(feature = "experimental-block-reader")]
+mod buffered {
+    use super::*;
+    use crate::FitError;
+    use lazymatrix::{BufferedMatrix, MatTransposeVecInto, MatrixShape, ReadBlock};
+
+    pub(crate) struct FileColumns<'a, 'b, M: ?Sized>(
+        pub(crate) &'a LazyMatrix<&'a BufferedMatrix<&'a M, f64, &'b mut [f64]>>,
+    );
+
+    impl<M: ReadBlock<f64> + ?Sized> Design for FileColumns<'_, '_, M> {
+        type Error = FitError<M::Error>;
+        type Raw<'a>
+            = faer::ColRef<'a, f64>
+        where
+            Self: 'a;
+        type Kernel = ();
+        fn nrows(&self) -> usize {
+            self.0.nrows()
+        }
+        fn ncols(&self) -> usize {
+            self.0.ncols()
+        }
+        fn centered(&self) -> bool {
+            self.0.normalization().centers().is_some()
+        }
+        fn load<'a>(
+            &'a self,
+            j: usize,
+            scratch: &'a mut Vec<f64>,
+        ) -> Result<LazyColumn<Self::Raw<'a>, f64>, Self::Error> {
+            scratch.resize(self.nrows(), 0.);
+            let matrix = self.0.data();
+            let [height, width] = matrix.block_shape();
+            // The column is contiguous in either layout. Keep individual reads
+            // within the block budget even for columns longer than the buffer.
+            for (k, chunk) in scratch.chunks_mut(height * width).enumerate() {
+                let first = k * height * width;
+                let len = chunk.len();
+                let block = matrix
+                    .reader()
+                    .read_block(first..first + len, j..j + 1, chunk)
+                    .map_err(|source| FitError::Backend {
+                        operation: "reading a coordinate column",
+                        source,
+                    })?;
+                assert_eq!(
+                    (block.nrows(), block.ncols()),
+                    (len, 1),
+                    "invalid block shape"
+                );
+            }
+            Ok(self
+                .0
+                .normalize_column(j, faer::ColRef::from_slice(scratch)))
+        }
+        fn dots(&self, x: &Vec<f64>, _: f64, out: &mut Vec<f64>) -> Result<(), Self::Error> {
+            self.0
+                .mat_transpose_vec_into(x, out)
+                .map_err(|source| FitError::Backend {
+                    operation: "computing buffered column correlations",
+                    source,
+                })
+        }
+        fn build_gram(&self, _: &mut Workspace, _: bool, _: Option<()>) {
+            unreachable!("buffered fits always use residual updates")
+        }
+    }
+}
+#[cfg(feature = "experimental-block-reader")]
+pub(crate) use buffered::FileColumns;

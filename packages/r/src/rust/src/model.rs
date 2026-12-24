@@ -190,9 +190,53 @@ impl Request {
             BufferedPath, cross_validate_buffered, fit_buffered, fit_buffered_path,
         };
 
+        if self.solver == "coordinate_descent" {
+            use shrinkage_core::experimental::{
+                cross_validate_buffered_lasso, fit_buffered_lasso_path,
+            };
+            let points = self.points(|spec| {
+                if self.loss != Loss::Gaussian || string(spec, "name")? != "l1" {
+                    return Err(error(
+                        "file-backed coordinate descent requires Gaussian loss and L1 penalties",
+                    ));
+                }
+                penalty::l1(spec)
+            })?;
+            let solver = configure_solver!(self, CoordinateDescent::new());
+            let problem = PenalizedProblem::new(
+                file.reader.as_ref(),
+                Gaussian::new(y).fit_intercept(self.intercept),
+                points[0],
+            )
+            .normalize(self.normalization);
+            let path = match self.operation {
+                Operation::Automatic(options) => BufferedPath::Automatic(options),
+                _ => BufferedPath::Explicit(points),
+            };
+            let mut buffer = file.buffer();
+            if let Some(cv) = &self.cv {
+                let result = cross_validate_buffered_lasso(
+                    &problem,
+                    &solver,
+                    path,
+                    cv,
+                    file.block,
+                    &mut buffer,
+                )
+                .map_err(error)?;
+                return Ok(cv_result(&result));
+            }
+            let result = fit_buffered_lasso_path(&problem, &solver, path, file.block, &mut buffer)
+                .map_err(error)?;
+            if matches!(self.operation, Operation::Single) {
+                let penalty = &result.penalties()[0];
+                return Ok(result.fits()[0].record(penalty.record(), Some(penalty.lambda())));
+            }
+            return Ok(path_result(&result));
+        }
         if !matches!(self.solver.as_str(), "auto" | "proximal_gradient") {
             return Err(error(
-                "file-backed fitting requires solver = 'proximal_gradient' or 'auto'",
+                "file-backed fitting requires 'proximal_gradient', 'auto' or Gaussian L1 'coordinate_descent'",
             ));
         }
         let points = self

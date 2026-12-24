@@ -1,3 +1,5 @@
+#[cfg(feature = "experimental-block-reader")]
+pub(crate) mod buffered;
 use lazymatrix::{ColumnStats, RawColumns};
 
 use super::PathPlan;
@@ -137,15 +139,7 @@ pub(super) fn null_gradient<M: RawColumns<f64>, E>(
     matrix: &lazymatrix::LazyMatrix<M>,
     datafit: Gaussian<'_>,
 ) -> Result<Vec<f64>, FitError<E>> {
-    let intercept = datafit
-        .null_intercepts()
-        .map_err(|e| FitError::from_component(e, 0))?[0];
-    let n = matrix.nrows() as f64;
-    let derivative = datafit
-        .response()
-        .iter()
-        .map(|y| finite((intercept - y) / n, "computing the null gradient", 0))
-        .collect::<Result<Vec<_>, _>>()?;
+    let derivative = null_derivative(datafit)?;
     let sum = finite(derivative.iter().sum(), "summing the null gradient", 0)?;
     (0..matrix.ncols())
         .map(|j| {
@@ -206,4 +200,17 @@ fn runtime_unsupported<E>() -> FitError<E> {
         "runtime proximal oracles do not expose Gaussian/L1 coordinate updates or a dual certificate",
         "use ProximalGradient for runtime paths, or a typed Gaussian/L1 problem",
     )
+}
+
+fn null_derivative<E>(datafit: Gaussian<'_>) -> Result<Vec<f64>, FitError<E>> {
+    let intercept = datafit
+        .null_intercepts()
+        .map_err(|e| FitError::from_component(e, 0))?[0];
+    let n = datafit.response().len() as f64;
+    let derivative = datafit
+        .response()
+        .iter()
+        .map(|y| finite((intercept - y) / n, "computing the null gradient", 0))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(derivative)
 }

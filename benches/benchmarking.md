@@ -278,8 +278,48 @@ package, selected index and the seven error columns in TSV order.
 
 These small, warm files and three-signal models favor methods that can skip
 inactive columns. The ratios include solver, screening and storage access costs.
-A file-backed working set would let Shrinkage skip columns between full
-optimality checks.
+
+### File-backed Gaussian lasso working sets
+
+The [coordinate descent runs](biglasso_cv_coordinate.tsv) use LazyMatrix
+`84e7599` and the same Gaussian workloads, warmup, hardware and biglasso
+settings as above. Shrinkage uses a KKT tolerance of `1e-6` and reads one column
+per coordinate update. Each full check refreshes the residual and checks all
+features. There is no Gram or active-column cache.
+
+  | Shape       | Proximal gradient (previous run) | Coordinate descent | biglasso (paired run) |
+  | ----------- | -------------------------------: | -----------------: | --------------------: |
+  | 8190 by 128 |                            1.851 |              0.217 |                 0.576 |
+  | 2045 by 512 |                            0.972 |              0.248 |                 0.560 |
+
+The table shows median elapsed seconds over six rounds. Both coordinate solvers
+chose the last penalty. Maximum absolute differences were below `5.1e-8` for
+mean CV scores, `3.6e-10` for coefficients and `2.3e-16` for full-data
+objectives. These small warm-cache cases include R overhead. Dense solutions,
+cold storage or row-major files can change the ranking.
+
+To repeat the comparison, pass the solver name as the final argument. The second
+loop measures reads on the original automatic paths.
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for workload in '8190 128 gaussian' '2045 512 gaussian'
+do
+  taskset -c 4 Rscript benches/biglasso_cv.R $workload 6 coordinate_descent
+done
+for workload in '8192 128 gaussian' '2048 512 gaussian'
+do
+  taskset -c 4 Rscript benches/buffered_cv.R $workload 0 column coordinate_descent
+done
+```
+
+For the two automatic paths, Linux reported 20,592 and 66,620 reads returning
+2.08 and 2.09 GiB respectively, down from 8.91 and 10.50 GiB with proximal
+gradient. Both runs charged zero storage bytes. A separate 500 Hz profile of the
+taller case with one warmup and ten fits recorded 853 of 1,212 native CV samples
+(70%) inside `check_full`. Use the profiler command above with
+`8192 128 gaussian 10 column coordinate_descent` and filter stacks to
+`cross_validation::buffered::run`.
 
 ## File-backed proximal fits
 

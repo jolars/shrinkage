@@ -1,4 +1,4 @@
-//! Experimental buffered input for proximal gradient.
+//! Experimental buffered input for proximal gradient and Gaussian lasso.
 //!
 //! Use [`lazymatrix::BinaryMatrix`] for packed floating-point files or a
 //! [`ReadBlock`] implementation for other storage formats.
@@ -152,4 +152,6 @@ pub(crate) fn validate_buffered<M: ReadBlock<f64>, B: AsMut<[f64]>>(
 }
 
 pub use crate::cross_validation::buffered::cross_validate_buffered;
+pub use crate::cross_validation::buffered::cross_validate_buffered_lasso;
+pub use crate::path::coordinate::buffered::fit_buffered_lasso_path;
 pub use crate::path::proximal::{BufferedPath, fit_buffered_path};

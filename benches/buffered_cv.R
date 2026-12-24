@@ -25,7 +25,7 @@ check_refit <- function(result, x, y, family) {
   c(error, kkt, max(quality["gap", ]))
 }
 
-run <- function(n, p, family, rounds, only) {
+run <- function(n, p, family, rounds, only, solver) {
   stopifnot(n >= 5, p >= 3, family %in% c("gaussian", "binomial"), rounds >= 0,
             only %in% c("all", "column", "row", "dense"))
   set.seed(42)
@@ -43,7 +43,7 @@ run <- function(n, p, family, rounds, only) {
                  row = file_matrix(files[2], n, p, "row-major"))
   fit <- function(kind) {
     shrinkage(inputs[[kind]], y, loss, penalty, cv,
-              solver = "proximal_gradient", tolerance = 1e-6, n_threads = 1L)
+              solver = solver, tolerance = 1e-6, n_threads = 1L)
   }
   kinds <- if (only == "all") names(inputs) else only
   baseline <- fit(kinds[1])
@@ -93,5 +93,6 @@ run <- function(n, p, family, rounds, only) {
   }
 }
 args <- commandArgs(TRUE)
-if (length(args) != 5L) stop("expected rows, columns, family, rounds and layout")
-run(as.integer(args[1]), as.integer(args[2]), args[3], as.integer(args[4]), args[5])
+if (!length(args) %in% 5:6) stop("expected rows, columns, family, rounds, layout and optional solver")
+run(as.integer(args[1]), as.integer(args[2]), args[3], as.integer(args[4]), args[5],
+    if (length(args) == 6L) args[6] else "proximal_gradient")

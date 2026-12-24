@@ -62,7 +62,8 @@ cv <- shrinkage(
   design,
   mtcars$mpg,
   penalty = path_auto(nlambda = 5),
-  cv = cv_options(nfolds = 3)
+  cv = cv_options(nfolds = 3),
+  solver = "coordinate_descent"
 )
 unlink(path)
 ```
@@ -72,11 +73,16 @@ For `bigstatsr::FBM.code256`, pass the object directly to `shrinkage()` and
 lookup table. Only codes that occur in the matrix need finite values. Two
 objects can share a backing file and use different tables.
 
-The solver uses serial proximal gradient for single fits, explicit and automatic
-paths, and cross-validation. Each fold estimates preprocessing and automatic
-penalty strengths from its training rows. The file buffer uses at most 256 KiB.
-Cross-validation uses up to another 256 KiB to select rows. Observation vectors,
-row indices and fitted paths stay in memory.
+The default solver uses serial proximal gradient for single fits, explicit and
+automatic paths, and cross-validation. Each fold estimates preprocessing and
+automatic penalty strengths from its training rows. The file buffer uses at most
+256 KiB. Cross-validation uses up to another 256 KiB to select rows. Observation
+vectors, row indices and fitted paths stay in memory.
+
+For Gaussian lasso models, use `solver = "coordinate_descent"` to update
+selected columns between full optimality checks. This solver reads one column at
+a time during updates and keeps one additional column of doubles in memory.
+Prefer column-major files for contiguous reads.
 
 ### Other losses and paths
 

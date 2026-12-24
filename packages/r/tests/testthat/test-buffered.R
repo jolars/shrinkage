@@ -235,3 +235,33 @@ test_that("file-backed paths and cross-validation match fold-specific dense fits
     expect_equal(predict(path, input), predict(reference, x), tolerance = 1e-6)
   }
 })
+
+test_that("file-backed Gaussian coordinate descent handles single fits, paths and folds", {
+  x <- matrix((1:123 * 7) %% 17, 41)
+  y <- x[, 1] - 0.4 * x[, 2] + sin(1:41)
+  file <- withr::local_tempfile()
+  writeBin(as.integer(x), file)
+  input <- file_matrix(file, 41, 3, type = "integer")
+  fit <- function(x, penalty, cv = NULL) {
+    shrinkage(x, y, penalty = penalty, cv = cv, solver = "coordinate_descent",
+              tolerance = 1e-8)
+  }
+  single <- fit(input, penalty_l1(0.1))
+  expect_identical(single$solver, "coordinate_descent")
+  expect_equal(coef(single), coef(fit(x, penalty_l1(0.1))), tolerance = 1e-7)
+  expect_lte(single$diagnostics$kkt_violation, 1e-8)
+  folds <- cv_options(foldid = (1:41) %% 3 + 1L)
+  for (p in list(path_explicit(list(penalty_l1(0.3), penalty_l1(0.1))),
+                 path_auto(nlambda = 5, lambda_min_ratio = 0.1))) {
+    expect_equal(coef(fit(input, p)), coef(fit(x, p)), tolerance = 1e-7)
+    a <- fit(input, p, folds)
+    b <- fit(x, p, folds)
+    expect_equal(a$fold_scores, b$fold_scores, tolerance = 1e-7)
+    expect_equal(a$fold_lambdas, b$fold_lambdas, tolerance = 1e-7)
+    expect_equal(predict(a, input), predict(b, x), tolerance = 1e-7)
+  }
+  expect_error(fit(input, path_explicit(list(penalty_l1(1), penalty_ridge(0.1)))),
+               "Gaussian loss and L1")
+  expect_error(shrinkage(input, as.double(y > 0), loss_binomial(), penalty_l1(0.1),
+                         solver = "coordinate_descent"), "Gaussian loss and L1")
+})

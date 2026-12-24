@@ -2,7 +2,7 @@ use super::*;
 use crate::{PenalizedProblem, experimental::validate_buffered};
 use lazymatrix::{BufferedMatrix, MatrixShape, ReadBlock};
 
-/// Candidates for a streamed proximal-gradient path.
+/// Candidates for a streamed regularization path.
 pub enum BufferedPath<P> {
     /// Complete penalties in fitting order.
     Explicit(Vec<P>),

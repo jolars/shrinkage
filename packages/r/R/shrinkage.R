@@ -35,7 +35,10 @@
 #'
 #' File-backed Gaussian and binomial logit models support single fits,
 #' paths and cross-validation. Both `"auto"` and `"proximal_gradient"`
-#' select serial buffered proximal gradient for these inputs.
+#' select serial buffered proximal gradient for these inputs. For Gaussian
+#' models with L1 penalties, set `solver = "coordinate_descent"` to update
+#' selected columns between full optimality checks. This solver uses one
+#' additional column of memory and works best with column-major files.
 #'
 #' Paths retain the complete penalties in fitting order. A `lambda` vector is
 #' available for automatic paths and when every explicit point has a scalar L1

@@ -267,7 +267,7 @@ fn fixed_intercept_diagnostics_share_one_correlation_pass() {
                         &y,
                         &work.coefficients,
                         work.intercept,
-                        &work.summaries,
+                        (&work.summaries, &mut work.column),
                         1,
                     )
                     .unwrap();
@@ -478,7 +478,14 @@ fn repeated_updates_and_refresh_match_materialized_residuals() {
         residual.offset -= 0.003;
         if iteration % CHECK_INTERVAL == 0 {
             residual
-                .refresh(&matrix, &y, &coefficients, intercept, &summaries, iteration)
+                .refresh(
+                    &matrix,
+                    &y,
+                    &coefficients,
+                    intercept,
+                    (&summaries, &mut Vec::new()),
+                    iteration,
+                )
                 .unwrap();
         }
         let reference: Vec<_> = explicit
@@ -517,7 +524,14 @@ fn repeated_updates_and_refresh_match_materialized_residuals() {
     residual.offset += 0.1;
     residual.base[0] += 0.2;
     residual
-        .refresh(&matrix, &y, &coefficients, intercept, &summaries, 250)
+        .refresh(
+            &matrix,
+            &y,
+            &coefficients,
+            intercept,
+            (&summaries, &mut Vec::new()),
+            250,
+        )
         .unwrap();
     for (i, row) in explicit.iter().enumerate() {
         close(

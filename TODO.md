@@ -450,7 +450,7 @@
 - [ ] **I/O diagnostics:** Instrument data passes, block reads, and bytes where
   measurable. Distinguish backend-reported I/O from estimates, and verify
   counters on deterministic small fits.
-- [ ] **File-backed working sets:** Adapt Gaussian lasso working-set fitting to
+- [x] **File-backed working sets:** Adapt Gaussian lasso working-set fitting to
   single-column `ReadBlock` requests with bounded storage. Reuse the
   existing numerical updates, verify read failures, and compare with
   in-memory fits before adding a cache.

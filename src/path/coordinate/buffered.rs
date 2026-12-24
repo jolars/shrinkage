@@ -1,0 +1,89 @@
+use super::*;
+use crate::{
+    PenalizedProblem,
+    experimental::{BufferedPath, validate_buffered},
+    solver::coordinate::FileColumns,
+};
+use lazymatrix::{BufferedMatrix, MatTransposeVecInto, MatrixShape, ReadBlock};
+
+/// Fit a Gaussian lasso path with serial, file-backed coordinate descent.
+///
+/// Sweeps reuse one extra column of length `nrows`. Full optimality checks
+/// stream the design in blocks. Gram precomputation is disabled. Prefer
+/// column-major storage because each coordinate reads one column.
+///
+/// # Errors
+/// Returns input, read or solver errors without a partial path.
+///
+/// # Panics
+/// Panics for invalid block dimensions or insufficient buffer space.
+pub fn fit_buffered_lasso_path<M: ReadBlock<f64> + ?Sized>(
+    problem: &PenalizedProblem<&M, Gaussian<'_>, L1>,
+    solver: &CoordinateDescent,
+    path: BufferedPath<L1>,
+    block: [usize; 2],
+    buffer: &mut [f64],
+) -> Result<PathFit<LassoFit, L1>, FitError<M::Error>> {
+    let matrix = BufferedMatrix::with_buffer(*problem.design(), block, buffer);
+    validate_buffered(&matrix)?;
+    solve(problem, solver, &path, &matrix)
+}
+
+pub(crate) fn solve<M: ReadBlock<f64> + ?Sized>(
+    problem: &PenalizedProblem<&M, Gaussian<'_>, L1>,
+    solver: &CoordinateDescent,
+    path: &BufferedPath<L1>,
+    matrix: &BufferedMatrix<&M, f64, &mut [f64]>,
+) -> Result<PathFit<LassoFit, L1>, FitError<M::Error>> {
+    let datafit = *problem.datafit();
+    datafit.validate(matrix.nrows())?;
+    let solver = solver.precompute_gram(false);
+    solver.validate(solver.criterion(L1::new(1.)))?;
+    match path {
+        BufferedPath::Explicit(points) if points.is_empty() => {
+            return Ok(PathFit::explicit(Vec::new(), Vec::new()));
+        }
+        BufferedPath::Explicit(points) => validate_penalties(&solver, points)?,
+        BufferedPath::Automatic(options) => options.validate()?,
+    }
+    let prepared = crate::problem::prepare_normalization(
+        matrix,
+        problem.normalization(),
+        problem.centers(),
+        problem.scales(),
+        datafit.fits_intercept(),
+    )?;
+    let plan = match path {
+        BufferedPath::Explicit(points) => PathPlan::Explicit(points.clone()),
+        BufferedPath::Automatic(options) => {
+            let derivative = null_derivative(datafit)?;
+            let mut gradient = vec![0.; matrix.ncols()];
+            prepared
+                .matrix
+                .mat_transpose_vec_into(&derivative, &mut gradient)
+                .map_err(|source| FitError::Backend {
+                    operation: "computing the null gradient",
+                    source,
+                })?;
+            let sequence = options
+                .sequence(problem.penalty(), &gradient, matrix.nrows(), matrix.ncols())
+                .map_err(|e| FitError::from_component(e, 0))?;
+            validate_penalties(&solver, &sequence.penalties)?;
+            PathPlan::Automatic {
+                sequence,
+                options: *options,
+                null_deviance: crate::path::null_deviance(&datafit, matrix.nrows())?,
+            }
+        }
+    };
+    let design = FileColumns(&prepared.matrix);
+    let mut work = Workspace::new(&design, datafit, &solver, plan.penalties().len())?;
+    let path = plan.fit(|point, measure_deviance| {
+        let solution = solve_with_workspace(&design, None, datafit, point, &solver, &mut work)?;
+        let deviance = measure_deviance.then(|| work.deviance()).transpose()?;
+        let termination = solution.termination;
+        Ok((solution, deviance, termination))
+    })?;
+    let preprocessing = prepared.into_preprocessing();
+    path.try_map_fits(|solution| LassoFit::from_solution(solution, preprocessing.clone()))
+}

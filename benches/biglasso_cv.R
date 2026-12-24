@@ -3,7 +3,7 @@ library(shrinkage)
 library(biglasso)
 source("benches/common/cv_quality.R")
 
-compare <- function(n, p, family, rounds) {
+compare <- function(n, p, family, rounds, solver = "proximal_gradient") {
   stopifnot(n %% 5 == 0, n >= 10, p >= 3, rounds >= 1,
             family %in% c("gaussian", "binomial"))
   set.seed(42)
@@ -28,7 +28,7 @@ compare <- function(n, p, family, rounds) {
       cv.biglasso(file, y, family = family, lambda = lambda, cv.ind = ids,
                   nfolds = 5, ncores = 1, screen = "SSR", eps = 1e-12)
     } else {
-      shrinkage(file, y, loss, path, cv, solver = "proximal_gradient",
+      shrinkage(file, y, loss, path, cv, solver = solver,
                 tolerance = 1e-6, n_threads = 1L)
     }
   }
@@ -67,4 +67,5 @@ compare <- function(n, p, family, rounds) {
 }
 
 args <- commandArgs(TRUE)
-compare(as.integer(args[1]), as.integer(args[2]), args[3], as.integer(args[4]))
+compare(as.integer(args[1]), as.integer(args[2]), args[3], as.integer(args[4]),
+        if (length(args) >= 5) args[5] else "proximal_gradient")
