@@ -2,7 +2,7 @@
 % Please edit documentation in R/file-matrix.R
 \name{file_matrix}
 \alias{file_matrix}
-\title{Describe a file of packed doubles}
+\title{Describe a file of packed floating-point values}
 \usage{
 file_matrix(
   path,
@@ -10,11 +10,12 @@ file_matrix(
   ncol,
   layout = c("column-major", "row-major"),
   endian = .Platform$endian,
-  offset = 0
+  offset = 0,
+  type = c("double", "float")
 )
 }
 \arguments{
-\item{path}{Path to a binary file of consecutive 64-bit floating-point values.}
+\item{path}{Path to a binary file of consecutive floating-point values.}
 
 \item{nrow, ncol}{Numbers of observations and features.}
 
@@ -23,12 +24,15 @@ file_matrix(
 \item{endian}{Byte order of the stored values. Defaults to the host byte order.}
 
 \item{offset}{Number of header bytes before the first value.}
+
+\item{type}{Storage precision. Use \code{"double"} for 64-bit values and \code{"float"}
+for 32-bit values. Both use double precision for fitting and prediction.}
 }
 \value{
 A file descriptor for \code{\link[=shrinkage]{shrinkage()}} and \code{predict()}.
 }
 \description{
-Describe a file of packed doubles
+Describe a file of packed floating-point values
 }
 \details{
 For a single Gaussian or binomial logit fit, supply a complete penalty.
@@ -37,8 +41,10 @@ Observation and coefficient vectors remain in memory. Keep the file unchanged
 throughout fitting and prediction. A descriptor contains a path and metadata,
 so it does not keep the file open.
 
-You can also pass a double \code{bigstatsr::FBM} or a complete double
-\code{bigmemory::big.matrix} backed by one file directly. Flush pending writes
+You can also pass a \code{bigstatsr::FBM} or a complete \code{bigmemory::big.matrix}
+backed by one file with float or double storage. For these objects the
+float missing-value code (\code{2^-126}) is rejected. Raw files preserve this
+value. Missing and nonfinite entries are unsupported. Flush pending writes
 before fitting. Submatrices and separated columns are unsupported.
 }
 \examples{

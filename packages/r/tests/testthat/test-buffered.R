@@ -48,7 +48,7 @@ test_that("file-backed requests reject incompatible operations and invalid data"
   expect_error(predict(fit, file), "shorter")
 })
 
-test_that("bigmemory uses only complete single-file double matrices", {
+test_that("bigmemory uses complete single-file floating-point matrices", {
   skip_if_not_installed("bigmemory")
   x <- matrix(as.double((1:33 * 7) %% 13), 11)
   bm <- bigmemory::filebacked.big.matrix(
@@ -65,14 +65,28 @@ test_that("bigmemory uses only complete single-file double matrices", {
     descriptorfile = "sep.desc", type = "double", separated = TRUE
   )
   expect_error(design(separated), "one file")
+  single <- bigmemory::filebacked.big.matrix(
+    11, 3, backingpath = withr::local_tempdir(), backingfile = "float.bin",
+    descriptorfile = "float.desc", type = "float"
+  )
+  suppressWarnings(single[,] <- x)
+  bigmemory::flush(single)
+  check_buffered(single, x)
+  suppressWarnings(single[1, 1] <- 2^-126)
+  bigmemory::flush(single)
+  expect_error(shrinkage(single, 1:11, penalty = penalty_ridge(0.1)), "finite")
 })
 
-test_that("bigstatsr supports double FBMs without materialization", {
+test_that("bigstatsr supports double and float FBMs without materialization", {
   skip_if_not_installed("bigstatsr")
   x <- matrix(as.double((1:33 * 7) %% 13), 11)
   fbm <- bigstatsr::FBM(11, 3, init = x)
   check_buffered(fbm, x)
-  expect_error(design(bigstatsr::FBM(11, 3, type = "float")), "double")
+  single <- bigstatsr::FBM(11, 3, type = "float", init = x)
+  check_buffered(single, x)
+  single[1, 1] <- NA_real_
+  expect_error(shrinkage(single, 1:11, penalty = penalty_ridge(0.1)), "finite")
+  expect_error(design(bigstatsr::FBM(11, 3, type = "integer")), "double")
   encoded <- bigstatsr::FBM.code256(11, 3, code = as.double(0:255))
   expect_error(design(encoded), "double")
 })
@@ -110,4 +124,13 @@ test_that("a path fitted in memory predicts each point from a file", {
   penalties <- path_explicit(list(penalty_l1(0.1), penalty_l1(0.2)))
   fit <- shrinkage(x, 1:11, penalty = penalties)
   expect_equal(predict(fit, input), predict(fit, x), tolerance = 1e-8)
+})
+
+test_that("single precision files preserve their stored values in double arithmetic", {
+  x <- matrix((1:33 * 7) %% 13 / 3, 11)
+  x[1, 1] <- 2^-126
+  path <- withr::local_tempfile()
+  writeBin(as.double(x), path, size = 4, endian = "big")
+  stored <- matrix(readBin(path, "double", 33, size = 4, endian = "big"), 11)
+  check_buffered(file_matrix(path, 11, 3, endian = "big", type = "float"), stored)
 })

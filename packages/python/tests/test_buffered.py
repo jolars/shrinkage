@@ -56,7 +56,7 @@ class BufferedTests(unittest.TestCase):
                 fit.predict(view)
             with self.assertRaisesRegex(ValueError, "memmap"):
                 Problem(view, Gaussian(y), PENALTY).fit_with(ProximalGradient())
-        np.save(path.parent / "float.npy", np.ones((20, 3), dtype="f4"))
+        np.save(path.parent / "float.npy", np.ones((20, 3), dtype="f2"))
         with self.assertRaisesRegex(TypeError, "float64"):
             fit.predict(np.load(path.parent / "float.npy", mmap_mode="r"))
 
@@ -93,6 +93,26 @@ class BufferedTests(unittest.TestCase):
                     np.testing.assert_allclose(
                         dense.predict(design), dense.predict(x), atol=1e-12
                     )
+
+    def test_float32_matches_widened_values(self) -> None:
+        x = np.random.default_rng(42).normal(size=(32771, 3)).astype(np.float32)
+        x[0, 0] = np.finfo(np.float32).tiny
+        dense = x.astype(np.float64)
+        y = dense[:, 0] - dense[:, 2]
+        solver = ProximalGradient()
+        reference = Problem(dense, Gaussian(y), PENALTY).fit_with(solver)
+        for order in ("C", "F"):
+            for index, dtype in enumerate(("<f4", ">f4")):
+                path = self.directory / f"float-{order}-{index}.npy"
+                np.save(path, x.astype(dtype, order=order))
+                mapped = np.load(path, mmap_mode="r")
+                fit = Problem(mapped, Gaussian(y), PENALTY).fit_with(solver)
+                np.testing.assert_allclose(
+                    fit.coefficients, reference.coefficients, atol=1e-10
+                )
+                np.testing.assert_allclose(
+                    fit.predict(mapped), reference.predict(dense), atol=1e-10
+                )
 
     def test_structured_penalties_and_path_prediction(self) -> None:
         x = np.random.default_rng(42).normal(size=(41, 3))

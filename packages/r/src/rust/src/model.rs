@@ -187,7 +187,6 @@ impl Request {
         y: &[f64],
     ) -> Result<List> {
         use shrinkage_core::experimental::fit_buffered;
-        use shrinkage_core::lazymatrix::MatrixShape;
 
         if self.cv.is_some() {
             return Err(error(
@@ -212,7 +211,7 @@ impl Request {
         macro_rules! fit {
             ($loss:expr) => {{
                 let problem = PenalizedProblem::new(
-                    &file.reader,
+                    file.reader.as_ref(),
                     $loss.fit_intercept(self.intercept),
                     penalty,
                 )

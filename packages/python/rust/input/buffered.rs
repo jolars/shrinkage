@@ -4,14 +4,17 @@ use pyo3::exceptions::{PyFloatingPointError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use shrinkage::experimental::{DEFAULT_BLOCK_ELEMENTS, buffered_block_shape};
 use shrinkage::lazymatrix::{
-    BinaryLayout, BinaryMatrix, BufferedMatrix, ByteOrder, MatVecInto, MatrixShape,
+    BinaryLayout, BinaryMatrix, BufferedMatrix, ByteOrder, MatVecInto, MatrixShape, ReadBlock,
+    WidenF32,
 };
 use std::path::PathBuf;
 
-type Metadata = (PathBuf, u64, usize, usize, bool, bool);
+type Metadata = (PathBuf, u64, usize, usize, bool, bool, bool);
+
+type Reader = dyn ReadBlock<f64, Error = std::io::Error> + Send + Sync;
 
 pub(crate) struct FileDesign {
-    pub(crate) reader: BinaryMatrix<f64>,
+    pub(crate) reader: Box<Reader>,
     pub(crate) block: [usize; 2],
 }
 
@@ -23,7 +26,7 @@ impl FileDesign {
             .import("shrinkage._buffered")?
             .call_method1("metadata", (x,))?
             .extract()?;
-        let Some((path, offset, rows, cols, fortran, little)) = metadata else {
+        let Some((path, offset, rows, cols, fortran, little, single)) = metadata else {
             return Ok(None);
         };
         let endian = if little {
@@ -36,9 +39,18 @@ impl FileDesign {
         } else {
             BinaryLayout::RowMajor
         };
-        let reader = BinaryMatrix::open_with_options(path, [rows, cols], layout, endian, offset)
-            .map_err(|e| PyValueError::new_err(e.to_string()))?;
-        let block = buffered_block_shape(&reader, DEFAULT_BLOCK_ELEMENTS);
+        let reader: Box<Reader> = if single {
+            let file =
+                BinaryMatrix::<f32>::open_with_options(path, [rows, cols], layout, endian, offset)
+                    .map_err(|e| PyValueError::new_err(e.to_string()))?;
+            Box::new(WidenF32::new(file))
+        } else {
+            Box::new(
+                BinaryMatrix::<f64>::open_with_options(path, [rows, cols], layout, endian, offset)
+                    .map_err(|e| PyValueError::new_err(e.to_string()))?,
+            )
+        };
+        let block = buffered_block_shape(reader.as_ref(), DEFAULT_BLOCK_ELEMENTS);
         Ok(Some(Self { reader, block }))
     }
 
@@ -50,7 +62,7 @@ impl FileDesign {
                 coefficients.len()
             )));
         }
-        let matrix = BufferedMatrix::new(&self.reader, self.block);
+        let matrix = BufferedMatrix::new(self.reader.as_ref(), self.block);
         let mut result = vec![0.; matrix.nrows()];
         matrix
             .matvec_into(&faer::ColRef::from_slice(coefficients), &mut result)

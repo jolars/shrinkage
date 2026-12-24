@@ -3,13 +3,16 @@
 use extendr_api::{Result, prelude::*};
 use shrinkage_core::experimental::{DEFAULT_BLOCK_ELEMENTS, buffered_block_shape};
 use shrinkage_core::lazymatrix::{
-    BinaryLayout, BinaryMatrix, BufferedMatrix, ByteOrder, MatVecInto, MatrixShape,
+    BinaryLayout, BinaryMatrix, BufferedMatrix, ByteOrder, MatVecInto, MatrixShape, ReadBlock,
+    WidenF32,
 };
 
 use crate::{error, field, penalty::string};
 
+type Reader = dyn ReadBlock<f64, Error = std::io::Error> + Send + Sync;
+
 pub(crate) struct FileDesign {
-    pub(crate) reader: BinaryMatrix<f64>,
+    pub(crate) reader: Box<Reader>,
     pub(crate) block: [usize; 2],
 }
 
@@ -36,11 +39,38 @@ impl FileDesign {
             return Err(error("invalid file offset"));
         }
         let path = string(design, "path")?;
-        let reader =
-            BinaryMatrix::open_with_options(path, [rows, cols], layout, endian, offset as u64)
+        let storage = string(design, "type")?;
+        let reader: Box<Reader> = match storage.as_str() {
+            "double" => Box::new(
+                BinaryMatrix::<f64>::open_with_options(
+                    path,
+                    [rows, cols],
+                    layout,
+                    endian,
+                    offset as u64,
+                )
+                .map_err(error)?,
+            ),
+            "float" | "float_na" => {
+                let file = BinaryMatrix::<f32>::open_with_options(
+                    path,
+                    [rows, cols],
+                    layout,
+                    endian,
+                    offset as u64,
+                )
                 .map_err(error)?;
-
-        let block = buffered_block_shape(&reader, DEFAULT_BLOCK_ELEMENTS);
+                let reader = WidenF32::new(file);
+                // Both R packages reserve FLT_MIN for NA. Raw IEEE files do not.
+                Box::new(if storage == "float_na" {
+                    reader.with_missing_value(f32::MIN_POSITIVE)
+                } else {
+                    reader
+                })
+            }
+            _ => return Err(error("invalid file storage type")),
+        };
+        let block = buffered_block_shape(reader.as_ref(), DEFAULT_BLOCK_ELEMENTS);
         Ok(Self { reader, block })
     }
 
@@ -54,7 +84,7 @@ impl FileDesign {
         if coefficients.is_empty() || coefficients.len() % stride != 0 {
             return Err(error("invalid coefficient dimensions"));
         }
-        let matrix = BufferedMatrix::new(&self.reader, self.block);
+        let matrix = BufferedMatrix::new(self.reader.as_ref(), self.block);
         let mut result = Vec::new();
         let mut prediction = vec![0.; matrix.nrows()];
         for point in coefficients.chunks_exact(stride) {

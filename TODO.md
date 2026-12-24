@@ -422,8 +422,11 @@
 - [x] Choose block shapes using LazyMatrix access hints and the memory budget.
   Prefer complete columns for R backing files and complete rows for C-order
   arrays when they fit. Measure actual reads for each layout.
-- [ ] Support lower-precision storage through LazyMatrix's block conversion when
-  available. Resolve dtype, missing values, and encoding in the bindings.
+- [x] Support single-precision storage in R and Python with double-precision
+  computation. Recognize reserved missing values in float FBM and big.matrix
+  files.
+- [ ] Support integer and encoded storage through LazyMatrix block conversion.
+  Resolve dtype, missing values, and encoding in the bindings.
 - [ ] Stream training and validation rows for file-backed cross-validation. Fit
   normalization on training rows alone and compare fold predictions and
   scores with in-memory designs.

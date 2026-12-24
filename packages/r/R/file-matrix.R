@@ -1,10 +1,12 @@
-#' Describe a file of packed doubles
+#' Describe a file of packed floating-point values
 #'
-#' @param path Path to a binary file of consecutive 64-bit floating-point values.
+#' @param path Path to a binary file of consecutive floating-point values.
 #' @param nrow,ncol Numbers of observations and features.
 #' @param layout Storage order. R writes matrices in column-major order.
 #' @param endian Byte order of the stored values. Defaults to the host byte order.
 #' @param offset Number of header bytes before the first value.
+#' @param type Storage precision. Use `"double"` for 64-bit values and `"float"`
+#'   for 32-bit values. Both use double precision for fitting and prediction.
 #' @return A file descriptor for [shrinkage()] and `predict()`.
 #' @details
 #' For a single Gaussian or binomial logit fit, supply a complete penalty.
@@ -13,8 +15,10 @@
 #' throughout fitting and prediction. A descriptor contains a path and metadata,
 #' so it does not keep the file open.
 #'
-#' You can also pass a double `bigstatsr::FBM` or a complete double
-#' `bigmemory::big.matrix` backed by one file directly. Flush pending writes
+#' You can also pass a `bigstatsr::FBM` or a complete `bigmemory::big.matrix`
+#' backed by one file with float or double storage. For these objects the
+#' float missing-value code (`2^-126`) is rejected. Raw files preserve this
+#' value. Missing and nonfinite entries are unsupported. Flush pending writes
 #' before fitting. Submatrices and separated columns are unsupported.
 #' @examples
 #' path <- tempfile()
@@ -30,7 +34,8 @@ file_matrix <- function(
   path, nrow, ncol,
   layout = c("column-major", "row-major"),
   endian = .Platform$endian,
-  offset = 0
+  offset = 0,
+  type = c("double", "float")
 ) {
   if (!is.character(path) || length(path) != 1L || is.na(path) || !nzchar(path)) {
     stop("path must be a nonempty file name", call. = FALSE)
@@ -45,7 +50,8 @@ file_matrix <- function(
       dim = c(count(nrow, "nrow", 0L), count(ncol, "ncol", 0L)),
       layout = match.arg(layout),
       endian = match.arg(endian, c("little", "big")),
-      offset = as.double(offset)
+      offset = as.double(offset),
+      type = match.arg(type)
     ),
     class = "shrinkage_file_matrix"
   )
@@ -55,7 +61,10 @@ file_matrix <- function(
 dim.shrinkage_file_matrix <- function(x) x$dim
 
 file_design <- function(x) {
-  if (inherits(x, "shrinkage_file_matrix")) return(unclass(x))
+  if (inherits(x, "shrinkage_file_matrix")) {
+    if (is.null(x$type)) x$type <- "double"
+    return(unclass(x))
+  }
   if (inherits(x, "big.matrix")) {
     if (!requireNamespace("bigmemory", quietly = TRUE)) {
       stop("big.matrix input requires bigmemory", call. = FALSE)
@@ -64,19 +73,25 @@ file_design <- function(x) {
     if (!identical(info$sharedType, "FileBacked") || isTRUE(info$separated) ||
         info$nrow != info$totalRows || info$ncol != info$totalCols ||
         info$rowOffset[1L] != 0 || info$colOffset[1L] != 0 ||
-        !identical(info$type, "double")) {
-      stop("expected a complete file-backed double big.matrix in one file", call. = FALSE)
+        !info$type %in% c("double", "float")) {
+      stop("expected a complete file-backed double or float big.matrix in one file", call. = FALSE)
     }
-    return(unclass(file_matrix(
-      file.path(info$dirname, info$filename), info$nrow, info$ncol
-    )))
+    return(package_file(
+      file.path(info$dirname, info$filename), info$nrow, info$ncol, info$type
+    ))
   }
   if (inherits(x, "FBM") || inherits(x, "FBM.code256")) {
     if (!requireNamespace("bigstatsr", quietly = TRUE) ||
-        class(x)[1L] != "FBM" || !identical(x$type_chr, "double")) {
-      stop("expected a double bigstatsr FBM", call. = FALSE)
+        class(x)[1L] != "FBM" || !x$type_chr %in% c("double", "float")) {
+      stop("expected a double or float bigstatsr FBM", call. = FALSE)
     }
-    return(unclass(file_matrix(x$backingfile, x$nrow, x$ncol)))
+    return(package_file(x$backingfile, x$nrow, x$ncol, x$type_chr))
   }
   NULL
+}
+
+package_file <- function(path, nrow, ncol, type) {
+  descriptor <- unclass(file_matrix(path, nrow, ncol, type = type))
+  if (type == "float") descriptor$type <- "float_na"
+  descriptor
 }

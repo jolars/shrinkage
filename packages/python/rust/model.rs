@@ -290,14 +290,13 @@ fn solve_file(
     normalization: Normalization,
     penalty: Penalty,
 ) -> Result<NativeFit, DetachedError> {
-    use shrinkage::lazymatrix::MatrixShape;
     let nfeatures = file.reader.ncols();
     let gaussian = Gaussian::new(response).fit_intercept(fit_intercept);
     let mut buffer = vec![0.; file.block[0] * file.block[1]];
     macro_rules! solve {
         ($datafit:expr, $penalty:expr) => {{
-            let problem =
-                PenalizedProblem::new(&file.reader, $datafit, $penalty).normalize(normalization);
+            let problem = PenalizedProblem::new(file.reader.as_ref(), $datafit, $penalty)
+                .normalize(normalization);
             shrinkage::experimental::fit_buffered(&problem, solver, file.block, &mut buffer)
                 .map(|fit| NativeFit::Proximal(Box::new(fit)))
                 .map_err(DetachedError::from)
@@ -468,7 +467,6 @@ impl PySolver {
         let penalty = Penalty::parse(penalty, family)?;
         let method = self.method.clone();
         if let Some(file) = FileDesign::from_python(x, copy)? {
-            use shrinkage::lazymatrix::MatrixShape;
             let Method::Proximal(solver) = method else {
                 return Err(PyValueError::new_err(
                     "memmap fitting requires ProximalGradient",
