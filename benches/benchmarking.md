@@ -592,11 +592,33 @@ Python package checks overlapped the start of the standard run.
 
 For both builds, the serialized fold scores, fold penalties, mean scores,
 selected index and full-data coefficients matched the earlier serial mapped
-build byte for byte at every budget. The standard reader shares a locked file
-cursor across folds. Computation can overlap, but the reads serialize. The
-mapped prototype can read the same immutable columns concurrently. With only two
-timed calls per setting, treat the differences as indicative. The two standard
-calls at the largest budget took 8.54 and 9.76 seconds.
+build byte for byte at every budget. The standard reader in this run shared a
+locked file cursor across folds. Computation could overlap, but the reads
+serialized. The mapped prototype can read the same immutable columns
+concurrently. With only two timed calls per setting, treat the differences as
+indicative. The two standard calls at the largest budget took 8.54 and 9.76
+seconds.
+
+### Concurrent reads on Unix
+
+Repeat the standard R run above with Shrinkage `a00918a` and LazyMatrix
+`6e1298e`. The binary reader uses `read_exact_at` on Unix so each fold can read
+at its own offset on the shared file. The table compares median elapsed seconds
+with the previous run using a locked cursor.
+
+  | Requested threads | Locked cursor | Positioned reads |
+  | ----------------: | ------------: | ---------------: |
+  |                 1 |         17.63 |            16.17 |
+  |                 2 |         12.25 |            10.54 |
+  |                 4 |         10.65 |             8.10 |
+  |                 8 |          9.15 |             5.50 |
+
+With five active folds, the two calls took 5.416 and 5.589 seconds, a 40%
+reduction in median time. Each timed call issued about 718,000 reads covering
+114.83 GB. Linux reported zero physical read bytes in `/proc/self/io`, so these
+results describe warm-cache performance. Fold scores, fold penalties, mean
+scores, the selected index and full-data coefficients matched the serial mapped
+reference byte for byte in every run.
 
 ## File-backed proximal fits
 
