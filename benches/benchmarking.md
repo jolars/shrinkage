@@ -62,8 +62,10 @@ automatic dispatch independently of the input policy.
 
 ## File-backed proximal fits
 
-Check out the LazyMatrix revision for each comparison beside Shrinkage and use a
-command-local Cargo override until the buffered reader is released.
+Use LazyMatrix `8aa824f` beside Shrinkage `101417a` for native column-major
+blocks. Earlier comparisons use Shrinkage `29eb1c4` and the LazyMatrix revision
+listed with each result. Use a command-local Cargo override until the buffered
+reader is released.
 
 ```sh
 devenv shell -- cargo --config 'paths=["../lazymatrix"]' bench --locked \
@@ -136,6 +138,26 @@ centered products and 769 in the reader. The forward product groups four
 independent terms and adds them in column order. The binary reader fills
 row-major blocks directly and copies column-major data one column segment at a
 time.
+
+### Native column-major blocks
+
+[Paired timings](buffered_layout.tsv) compare LazyMatrix `5e271d8` with
+Shrinkage `108ab6a` against LazyMatrix `8aa824f` with Shrinkage `101417a`. The
+latter reads column-major data directly into the block buffer, preserving the
+order R writes with `writeBin(as.double(x), "design.bin", endian = "little")`.
+Choose a block spanning all rows and as many complete columns as fit.
+
+Both builds used the same storage comparison settings and Zarr 0.22.10. The
+default run measured the baseline first. The reverse run and a repeat of the
+default matrix order measured the native layout first. Each process took nine
+samples per case. Both builds converged in 22 and 49 iterations with the same
+reported objectives and stationarity residuals.
+
+Median column-major fit times fell from 94.40 to 51.63 ms for 8,192 by 128 and
+from 184.28 to 95.98 ms for 2,048 by 512 in the default run. Across all three
+runs the reductions were 34–47% and 47–48%, respectively. The tall design took
+62.57 ms when run second. Its Zarr median rose from 246 to 271 ms in the first
+comparison, then measured 243 and 244 ms in the repeat.
 
 ## Proximal gradient storage layouts
 
