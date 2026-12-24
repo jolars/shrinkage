@@ -62,9 +62,8 @@ automatic dispatch independently of the input policy.
 
 ## File-backed proximal fits
 
-The prototype uses LazyMatrix commit `87e35c4` on `buffered-matrix`. Check out
-that revision beside Shrinkage and use a command-local Cargo override until the
-buffered reader is released.
+Check out the LazyMatrix revision for each comparison beside Shrinkage and use a
+command-local Cargo override until the buffered reader is released.
 
 ```sh
 devenv shell -- cargo --config 'paths=["../lazymatrix"]' bench --locked \
@@ -94,11 +93,12 @@ cache.
 
 ### Storage comparison
 
-[Recorded timings](buffered_results.tsv) use the Rust 1.100.1 bench profile on a
-Ryzen 7 8700G, Linux ext4 on NVMe, CPU 4 (`taskset -c 4`), and one Rayon and
-OpenBLAS thread. Each matrix occupies 8 MiB. The harness runs 8,192 by 128 first
-by default. Append `-- --reverse` to run 2,048 by 512 first in a fresh process.
-Both orders use the same warmup within each case.
+[Recorded timings](buffered_results.tsv) use LazyMatrix `87e35c4` and the Rust
+1.100.1 bench profile on a Ryzen 7 8700G, Linux ext4 on NVMe, CPU 4
+(`taskset -c 4`), and one Rayon and OpenBLAS thread. Each matrix occupies 8 MiB.
+The harness runs 8,192 by 128 first by default. Append `-- --reverse` to run
+2,048 by 512 first in a fresh process. Both orders use the same warmup within
+each case.
 
 On this host, running a design second reduced the Zarr 0.22 median from 233 to
 54 ms for the tall design and from 471 to 106 ms for the wider design. Zarr 0.23
@@ -114,6 +114,28 @@ required 32. The sweep overlapped other builds on separate cores, so use it to
 identify large effects. All readers took 22 and 49 iterations on the tall and
 wider designs respectively. Maximum absolute stationarity residuals were below
 `9e-7`.
+
+### Centered products and binary reads
+
+[Paired timings](buffered_optimization.tsv) compare LazyMatrix `a65972d` and
+`5e271d8` with Shrinkage `29eb1c4` and Zarr 0.22.10. Both revisions center and
+divide each entry before multiplying it by the coefficient. Use the command
+above with each LazyMatrix revision and the same host and thread settings as the
+storage comparison. The default order ran the baseline first. The reverse order
+ran the optimized build first.
+
+Across both orders, median fit time fell by 43–45% for row-major files and
+19–20% for column-major files. Zarr fits took 4–16% less time, depending on the
+design and its position in the process. Both builds took 22 and 49 iterations
+respectively, with maximum stationarity residuals below `9e-7`.
+
+Separate CPU timer profiles of the default order included setup and validation.
+Of 10,524 baseline samples, 3,747 landed in centered products and 1,241 in the
+binary reader. Of 8,197 samples from the optimized build, 2,594 landed in
+centered products and 769 in the reader. The forward product groups four
+independent terms and adds them in column order. The binary reader fills
+row-major blocks directly and copies column-major data one column segment at a
+time.
 
 ## Proximal gradient storage layouts
 
