@@ -440,6 +440,51 @@ on the grid. Across all paths, the largest absolute differences were 2.07e-7 in
 mean CV error, 8.92e-7 in coefficients and 1.45e-11 in objective value (rounded
 up).
 
+### CPU profiles of the 40000 by 1024 case
+
+On Linux, set `PROFILER_LIB` to gperftools' `libprofiler.so` and use the same
+release builds and thread settings as above. Profiling requires one round. The
+script writes separate profiles after warmup and reports process times and Linux
+I/O counters on stderr. Use the unprofiled runs above for timings.
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+profiles=$(mktemp -d)
+BIGLASSO_CV_PROFILE_DIR="$profiles" CPUPROFILE_FREQUENCY=500 \
+  taskset -c 4 Rscript benches/biglasso_cv.R 40000 1024 gaussian 1 coordinate_descent 102
+```
+
+Read `shrinkage.prof` and `biglasso.prof` in that directory with a
+gperftools-compatible reader and the matching package symbols. The table uses
+all samples in each profile. Inclusive counts combine the training folds and
+full-data refit. Nested rows overlap.
+
+  | Solver    | Operation                                               | Samples | Share |
+  | --------- | ------------------------------------------------------- | ------: | ----: |
+  | Shrinkage | Coordinate sweeps (`advance`)                           |    4425 | 53.6% |
+  | Shrinkage | Column loads inside sweeps                              |    3760 | 45.5% |
+  | Shrinkage | Full checks (`check_full`)                              |    1785 | 21.6% |
+  | Shrinkage | Paired correlations (`paired_dots`)                     |    1622 | 19.6% |
+  | Shrinkage | Residual updates (`add_scaled_checked_avx2`)            |     281 |  3.4% |
+  | biglasso  | Gaussian path inner loop (`cdfit_gaussian_lambda_core`) |    2737 | 52.5% |
+  | biglasso  | Residual updates (`update_resid`)                       |     907 | 17.4% |
+  | biglasso  | Residual correlations (`crossprod_resid`)               |     649 | 12.4% |
+  | biglasso  | KKT scans (`check_kkt_set`)                             |     599 | 11.5% |
+
+All 8258 Shrinkage samples and 4976 of 5215 biglasso samples reached the
+respective native extension. Shrinkage used 11.513 s of user CPU and 5.003 s of
+system CPU. biglasso used 10.427 s and 0.005 s. Neither process incurred storage
+reads. Shrinkage read 106.94 GiB through read calls. Linux's read-call counters
+exclude biglasso's memory-mapped matrix accesses.
+
+Each buffered coordinate visit loads a contiguous column before computing its
+dot product and any residual update. Of the 3760 column-load samples inside
+sweeps, 2264 were directly in `SelectedRows::read_block` and 1424 were in stacks
+containing `File::read`. The former includes gathering the training rows into
+the column buffer. biglasso indexes the mapped column directly in both
+operations. The largest measured cost within Shrinkage's sweeps was repeatedly
+loading those columns, at 85% of sweep samples.
+
 ## File-backed proximal fits
 
 Use the `buffered-matrix` branch of both repositories for access hints. The

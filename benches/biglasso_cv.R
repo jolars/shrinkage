@@ -3,9 +3,36 @@ library(shrinkage)
 library(biglasso)
 source("benches/common/cv_quality.R")
 
+# Profile only the public call after warmup. Keep diagnostics off TSV stdout.
+profile_fit <- function(method, fit, directory) {
+  path <- file.path(directory, paste0(method, ".prof"))
+  invisible(io())
+  a <- io()
+  overhead <- io()["calls"] - a["calls"]
+  invisible(.C("ProfilerStart", c(charToRaw(path), as.raw(0))))
+  on.exit(.C("ProfilerStop"))
+  before <- io()
+  start <- proc.time()
+  result <- fit(method)
+  elapsed <- proc.time() - start
+  delta <- io() - before
+  message(sprintf(
+    "%s user=%.3f system=%.3f elapsed=%.3f calls=%.0f bytes=%.0f disk=%.0f",
+    method, elapsed[1], elapsed[2], elapsed[3], delta["calls"] - overhead,
+    delta["bytes"] - before["length"], delta["disk"]
+  ))
+  result
+}
+
 compare <- function(n, p, family, rounds, solver = "proximal_gradient", signals = NULL) {
   stopifnot(n %% 5 == 0, n >= 10, p >= 3, rounds >= 1,
             family %in% c("gaussian", "binomial"))
+  directory <- Sys.getenv("BIGLASSO_CV_PROFILE_DIR")
+  if (nzchar(directory)) {
+    stopifnot(rounds == 1, dir.exists(directory))
+    source("benches/common/io.R")
+    dyn.load(Sys.getenv("PROFILER_LIB"))
+  }
   set.seed(42)
   x <- matrix(rnorm(n * p), n)
   if (is.null(signals)) {
@@ -76,7 +103,11 @@ compare <- function(n, p, family, rounds, solver = "proximal_gradient", signals 
     for (method in if (i %% 2) methods else rev(methods)) {
       gc()
       start <- proc.time()
-      results[[method]] <- fit(method)
+      results[[method]] <- if (nzchar(directory)) {
+        profile_fit(method, fit, directory)
+      } else {
+        fit(method)
+      }
       times[method] <- (proc.time() - start)[[3]]
     }
     # Avoid repeated dense quality scans for identical solver outputs.
