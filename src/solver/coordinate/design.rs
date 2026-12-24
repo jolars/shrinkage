@@ -77,7 +77,7 @@ impl<M: RawColumns<f64>> Design for LazyMatrix<M> {
 mod buffered {
     use super::*;
     use crate::FitError;
-    use lazymatrix::{BufferedMatrix, MatTransposeVecInto, MatrixShape, ReadBlock};
+    use lazymatrix::{BlockColumn, BufferedMatrix, MatTransposeVecInto, MatrixShape, ReadBlock};
 
     pub(crate) struct FileColumns<'a, 'b, M: ?Sized>(
         pub(crate) &'a LazyMatrix<&'a BufferedMatrix<&'a M, f64, &'b mut [f64]>>,
@@ -87,7 +87,7 @@ mod buffered {
         const REUSE_PATH_CORRELATIONS: bool = true;
         type Error = FitError<M::Error>;
         type Raw<'a>
-            = faer::ColRef<'a, f64>
+            = BlockColumn<'a, f64>
         where
             Self: 'a;
         type Kernel = ();
@@ -105,8 +105,11 @@ mod buffered {
             j: usize,
             scratch: &'a mut Vec<f64>,
         ) -> Result<LazyColumn<Self::Raw<'a>, f64>, Self::Error> {
-            scratch.resize(self.nrows(), 0.);
             let matrix = self.0.data();
+            if let Some(column) = matrix.reader().borrow_column(j) {
+                return Ok(self.0.normalize_column(j, column));
+            }
+            scratch.resize(self.nrows(), 0.);
             let [height, width] = matrix.block_shape();
             // The column is contiguous in either layout. Keep individual reads
             // within the block budget even for columns longer than the buffer.
@@ -126,9 +129,7 @@ mod buffered {
                     "invalid block shape"
                 );
             }
-            Ok(self
-                .0
-                .normalize_column(j, faer::ColRef::from_slice(scratch)))
+            Ok(self.0.normalize_column(j, BlockColumn::new(scratch)))
         }
         fn dots(&self, x: &Vec<f64>, _: f64, out: &mut Vec<f64>) -> Result<(), Self::Error> {
             self.0

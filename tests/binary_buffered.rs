@@ -555,3 +555,90 @@ fn buffered_warm_starts_rebuild_certificates_after_zero_penalty() {
         }
     }
 }
+
+#[test]
+fn buffered_lasso_borrows_training_columns_without_gathering() {
+    use shrinkage::experimental::{BufferedPath, cross_validate_buffered_lasso};
+    use shrinkage::lazymatrix::{BlockColumn, DenseBlock, MatrixErrorType, MatrixShape};
+    use shrinkage::{CoordinateDescent, CrossValidation, FoldAssignments, L1};
+    use std::{cell::Cell, convert::Infallible, ops::Range};
+
+    struct Source {
+        columns: [Vec<f64>; 3],
+        direct: bool,
+        reads: Cell<usize>,
+    }
+    impl MatrixShape for Source {
+        fn nrows(&self) -> usize {
+            self.columns[0].len()
+        }
+        fn ncols(&self) -> usize {
+            self.columns.len()
+        }
+    }
+    impl MatrixErrorType for Source {
+        type Error = Infallible;
+    }
+    impl ReadBlock<f64> for Source {
+        fn borrow_column(&self, j: usize) -> Option<BlockColumn<'_, f64>> {
+            self.direct.then(|| BlockColumn::new(&self.columns[j]))
+        }
+        fn read_block<'a>(
+            &self,
+            rows: Range<usize>,
+            cols: Range<usize>,
+            buf: &'a mut [f64],
+        ) -> Result<DenseBlock<'a, f64>, Infallible> {
+            if cols.len() == 1 {
+                self.reads.set(self.reads.get() + 1);
+            }
+            let len = rows.len() * cols.len();
+            for (dst, i) in buf[..len]
+                .chunks_exact_mut(cols.len().max(1))
+                .zip(rows.clone())
+            {
+                for (value, j) in dst.iter_mut().zip(cols.clone()) {
+                    *value = self.columns[j][i];
+                }
+            }
+            Ok(DenseBlock::new(&buf[..len], rows.len(), cols.len()))
+        }
+    }
+
+    let mut source = Source {
+        columns: std::array::from_fn(|j| {
+            (0..97).map(|i| ((i * (j + 3)) % 23) as f64 / 7.).collect()
+        }),
+        direct: false,
+        reads: Cell::new(0),
+    };
+    let y: Vec<_> = (0..97)
+        .map(|i| source.columns[0][i] - 0.7 * source.columns[2][i])
+        .collect();
+    let cv = CrossValidation::new(FoldAssignments::new((0..97).map(|i| i % 3).collect()).unwrap());
+    let run = |source: &Source| {
+        let problem = PenalizedProblem::new(source, Gaussian::new(&y), L1::new(1.));
+        cross_validate_buffered_lasso(
+            &problem,
+            &CoordinateDescent::new(),
+            BufferedPath::Explicit(vec![L1::new(0.25), L1::new(0.05)]),
+            &cv,
+            [97, 3],
+            &mut [0.; 97 * 3],
+        )
+        .unwrap()
+    };
+    let packed = run(&source);
+    assert!(source.reads.replace(0) > 0);
+    source.direct = true;
+    let borrowed = run(&source);
+    assert_eq!(source.reads.get(), 0);
+    assert_eq!(borrowed.selected_index(), packed.selected_index());
+    for (a, b) in borrowed.folds().iter().zip(packed.folds()) {
+        assert_eq!(a.scores(), b.scores());
+        for (u, v) in a.path().fits().iter().zip(b.path().fits()) {
+            assert_eq!(u.coefficients(), v.coefficients());
+            assert_eq!(u.kkt_violation(), v.kkt_violation());
+        }
+    }
+}
