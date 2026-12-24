@@ -544,6 +544,25 @@ In a separate 500 Hz profile, none of the 2807 coordinate-sweep samples included
 in that function, down from 38%. Full checks accounted for 1596 samples (27%),
 including 1499 in paired correlations.
 
+### Direct indexed columns for paired correlations
+
+Repeat the isolated R mapping experiment above with the same Shrinkage solver
+(`d5b2859`) and LazyMatrix `ea9355e`. Full checks use each borrowed column to
+accumulate both the residual and dual correlations in logical row order. Readers
+without borrowed columns retain the block scan.
+
+On the same 40000 by 1024 design with 102 signals, four alternating rounds took
+a median 10.5485 s (10.486–10.731) for Shrinkage and 10.3185 s (10.313–10.333)
+for biglasso. Compared with the previous 11.4765 s median, direct paired
+products reduced CV time by 8.1%. Serialized fold scores, fold penalties, mean
+scores, selected index and full-data coefficients matched the previous build
+byte for byte.
+
+At 500 Hz, paired correlations accounted for 936 of 5320 CPU samples (17.6%),
+down from 1499 of 5828 (25.7%). No paired correlation sample included a block
+read. Full checks, including these products, accounted for 1028 samples (19.3%).
+Neither solver incurred physical storage reads.
+
 ## File-backed proximal fits
 
 Use the `buffered-matrix` branch of both repositories for access hints. The
