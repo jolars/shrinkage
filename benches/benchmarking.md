@@ -620,6 +620,57 @@ results describe warm-cache performance. Fold scores, fold penalties, mean
 scores, the selected index and full-data coefficients matched the serial mapped
 reference byte for byte in every run.
 
+### Serial file-backed coordinate descent
+
+On the same Gaussian design, the positioned reader with LazyMatrix `6e1298e`
+spent 4430 of 8227 CPU samples in stacks containing a column load. Of the total,
+2841 samples were directly in `SelectedRows::read_block` and 2468 included
+`read_exact_at`. These counts overlap with the load stacks. In particular, the
+40,000-row file column exceeds the 32,768-double read buffer. Finding the end of
+each partial read repeatedly walked the training indices.
+
+LazyMatrix `3f7d4cc` finds the end of sorted read-ahead spans by binary search
+and gathers single columns directly from contiguous values. Shrinkage caches the
+first active columns that fit the budget, checking the feature index on every
+visit. The cache serves coordinate sweeps only. Residual refreshes and full
+optimality checks still use the reader.
+
+The table reports median serial times for the standard R build. Each row uses
+two timed calls after warmup. The first row repeats the positioned baseline. For
+the remaining rows, use the same fixture and call as above with `n_threads = 1`
+and set `cache_bytes` to zero or `128 * 1024^2`.
+
+  | Row selection | Cache   | Seconds | Read calls | GB read |
+  | ------------- | ------: | ------: | ---------: | ------: |
+  | Original      |     Off |   16.17 |     717748 |  114.83 |
+  | Original      | 128 MiB |   11.60 |     395290 |   63.24 |
+  | Optimized     |     Off |   12.86 |     717748 |  114.83 |
+  | Optimized     | 128 MiB |    9.87 |     395290 |   63.24 |
+
+Linux reported zero physical read bytes on every call. The serialized fold
+scores, fold penalties, mean scores, selected index and full-data coefficients
+matched the serial mapped reference byte for byte. At eight requested threads,
+five concurrent folds shared the cache budget. The two calls took 4.043 and
+4.247 seconds.
+
+In a separate 500 Hz profile, 551 of 5047 samples were directly in
+`SelectedRows::read_block` and 1510 included `read_exact_at`. Coordinate sweeps
+accounted for 1681 samples, down from 4303. Full checks accounted for 1658,
+including 1528 in paired correlations.
+
+For a direct comparison, run three alternating rounds after one warmup per
+solver on a single core.
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
+  taskset -c 4 Rscript benches/biglasso_cv.R 40000 1024 gaussian 3 coordinate_descent 102 1
+```
+
+Median elapsed time was 9.734 s (9.698–9.734) for Shrinkage and 10.260 s
+(10.244–10.451) for biglasso. Both selected the eighth penalty and retained 369
+coefficients. The maximum absolute differences were below 2.89e-9 in mean CV
+scores and 2.04e-8 in coefficients across the path.
+
 ## File-backed proximal fits
 
 Use the `buffered-matrix` branch of both repositories for access hints. The

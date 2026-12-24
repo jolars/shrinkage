@@ -53,6 +53,8 @@ pub struct CoordinateDescent {
     max_iterations: usize,
     screening: bool,
     precompute_gram: Option<bool>,
+    #[cfg(feature = "experimental-block-reader")]
+    buffered_cache_bytes: usize,
     working_set_policy: WorkingSetPolicy,
 }
 
@@ -65,6 +67,8 @@ impl CoordinateDescent {
             max_iterations: 10_000,
             screening: true,
             precompute_gram: None,
+            #[cfg(feature = "experimental-block-reader")]
+            buffered_cache_bytes: 0,
             working_set_policy: WorkingSetPolicy::Auto,
         }
     }
@@ -108,6 +112,17 @@ impl CoordinateDescent {
     /// Designs without dense column access use residual updates.
     pub fn precompute_gram(mut self, enabled: bool) -> Self {
         self.precompute_gram = Some(enabled);
+        self
+    }
+
+    /// Limit cached raw column data per buffered Gaussian lasso fit, in bytes.
+    ///
+    /// The default is zero. Each concurrent fold has a separate cache. This
+    /// excludes the read buffer, one scratch column and cache metadata.
+    /// In-memory and borrowed columns do not use the cache.
+    #[cfg(feature = "experimental-block-reader")]
+    pub fn buffered_cache_bytes(mut self, bytes: usize) -> Self {
+        self.buffered_cache_bytes = bytes;
         self
     }
 

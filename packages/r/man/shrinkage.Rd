@@ -17,7 +17,8 @@ shrinkage(
     "l2"),
   tolerance = NULL,
   max_iterations = 10000L,
-  n_threads = NULL
+  n_threads = NULL,
+  cache_bytes = 128 * 1024^2
 )
 }
 \arguments{
@@ -55,6 +56,10 @@ the default uses half the available CPUs, rounded down, with a minimum
 of one and a maximum of eight. CPU availability, a positive
 \code{OMP_THREAD_LIMIT}, and R package check limits apply before the default
 is calculated and also cap explicit requests.}
+
+\item{cache_bytes}{Maximum bytes of raw column data to cache for file-backed
+Gaussian lasso coordinate descent. The default is 128 MiB, divided among
+concurrent folds. Use zero to disable caching. Other solvers ignore it.}
 }
 \value{
 A \code{shrinkage_fit} for one penalty, a \code{shrinkage_path} for a path
@@ -74,9 +79,9 @@ paths and cross-validation. Both \code{"auto"} and \code{"proximal_gradient"}
 select buffered proximal gradient for these inputs. Cross-validation runs
 up to \code{n_threads} folds concurrently. Each path and the final refit run
 serially. For Gaussian models with L1 penalties, set
-\code{solver = "coordinate_descent"} to update
-selected columns between full optimality checks. Each active fit uses one
-additional column of memory and works best with column-major files.
+\code{solver = "coordinate_descent"} to update selected columns between full
+optimality checks. Each active fit uses one scratch column in addition to
+the cache. Column-major files allow contiguous reads.
 
 Paths retain the complete penalties in fitting order. A \code{lambda} vector is
 available for automatic paths and when every explicit point has a scalar L1

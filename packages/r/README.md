@@ -84,8 +84,9 @@ indices and fitted paths stay in memory.
 
 For Gaussian lasso models, use `solver = "coordinate_descent"` to update
 selected columns between full optimality checks. Each active fit keeps one
-additional column of doubles in memory. Prefer column-major files for contiguous
-reads.
+scratch column of doubles in memory. Shrinkage also caches active columns on
+demand, dividing a 128 MiB budget among concurrent folds. Set `cache_bytes = 0`
+to disable the cache. Prefer column-major files for contiguous reads.
 
 ### Other losses and paths
 

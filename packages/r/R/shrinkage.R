@@ -24,6 +24,9 @@
 #'   of one and a maximum of eight. CPU availability, a positive
 #'   `OMP_THREAD_LIMIT`, and R package check limits apply before the default
 #'   is calculated and also cap explicit requests.
+#' @param cache_bytes Maximum bytes of raw column data to cache for file-backed
+#'   Gaussian lasso coordinate descent. The default is 128 MiB, divided among
+#'   concurrent folds. Use zero to disable caching. Other solvers ignore it.
 #' @return
 #' A `shrinkage_fit` for one penalty, a `shrinkage_path` for a path
 #' specification, or a `shrinkage_cv` when requesting cross-validation.
@@ -38,9 +41,9 @@
 #' select buffered proximal gradient for these inputs. Cross-validation runs
 #' up to `n_threads` folds concurrently. Each path and the final refit run
 #' serially. For Gaussian models with L1 penalties, set
-#' `solver = "coordinate_descent"` to update
-#' selected columns between full optimality checks. Each active fit uses one
-#' additional column of memory and works best with column-major files.
+#' `solver = "coordinate_descent"` to update selected columns between full
+#' optimality checks. Each active fit uses one scratch column in addition to
+#' the cache. Column-major files allow contiguous reads.
 #'
 #' Paths retain the complete penalties in fitting order. A `lambda` vector is
 #' available for automatic paths and when every explicit point has a scalar L1
@@ -91,7 +94,8 @@ shrinkage <- function(
   ),
   tolerance = NULL,
   max_iterations = 10000L,
-  n_threads = NULL
+  n_threads = NULL,
+  cache_bytes = 128 * 1024^2
 ) {
   matrix <- design(x)
   rows <- matrix$dim[1L]
@@ -143,6 +147,7 @@ shrinkage <- function(
     tolerance = tolerance,
     max_iterations = count(max_iterations, "max_iterations"),
     n_threads = thread_budget(n_threads),
+    cache_bytes = count(cache_bytes, "cache_bytes", 0L),
     nresponses = if (multivariate) ncol(y) else 1L
   )
   result <- shrinkage_fit_native(

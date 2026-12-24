@@ -275,11 +275,13 @@ test_that("file-backed folds preserve results across thread budgets", {
   for (solver in c("coordinate_descent", "proximal_gradient")) {
     for (p in list(path_explicit(list(penalty_l1(0.3), penalty_l1(0.1))),
                    path_auto(nlambda = 5, lambda_min_ratio = 0.1))) {
-      fit <- function(n) {
+      fit <- function(n, bytes = 128 * 1024^2) {
         shrinkage(input, mtcars$mpg, penalty = p, cv = folds, solver = solver,
-                  n_threads = n)
+                  n_threads = n, cache_bytes = bytes)
       }
       expect_identical(fit(2L), fit(1L))
+      expect_identical(fit(1L, 0), fit(1L))
+      expect_error(fit(1L, -1), "cache_bytes")
     }
   }
 })

@@ -454,7 +454,7 @@
   single-column `ReadBlock` requests with bounded storage. Reuse the
   existing numerical updates, verify read failures, and compare with
   in-memory fits before adding a cache.
-- [ ] **Active-column cache:** Add a policy-bounded cache for a supported
+- [x] **Active-column cache:** Add a policy-bounded cache for a supported
   file-backed coordinate or working-set method. Verify eviction, cached and
   uncached agreement, and periodic full optimality scans.
 - [ ] **File-backed workspace contract:** Choose one `O(n)` workspace to move

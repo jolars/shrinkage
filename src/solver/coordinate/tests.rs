@@ -912,3 +912,29 @@ fn dense_correlations_follow_the_portable_matrix_policy() {
         .unwrap()
         .install(|| check(4097, 64));
 }
+
+#[cfg(feature = "experimental-block-reader")]
+#[test]
+fn active_slot_reloads_when_the_working_set_changes() {
+    use lazymatrix::{BinaryLayout, BinaryMatrix, BufferedMatrix, ByteOrder};
+    let reader = BinaryMatrix::<f64>::open_with_options(
+        "tests/fixtures/buffered/bigmemory.bin",
+        [11, 3],
+        BinaryLayout::ColumnMajor,
+        ByteOrder::LittleEndian,
+        0,
+    )
+    .unwrap();
+    let mut buffer = [0.; 4];
+    let matrix = BufferedMatrix::with_buffer(&reader, [4, 1], &mut buffer[..]);
+    let normalized = LazyMatrix::from_column_parts(&matrix, None, None);
+    let design = FileColumns(&normalized);
+    let mut cache = design::ColumnCache::new(11 * 8, 11, 3);
+    let mut scratch = Vec::new();
+    for j in [0, 2, 2, 1, 0] {
+        let mut reference = Vec::new();
+        let expected = design.load(j, &mut reference).unwrap();
+        let actual = design.load_active(j, 0, &mut scratch, &mut cache).unwrap();
+        assert_eq!(actual.raw().dense_values(), expected.raw().dense_values());
+    }
+}

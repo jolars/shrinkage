@@ -18,6 +18,16 @@ pub(crate) trait Design {
         j: usize,
         scratch: &'a mut Vec<f64>,
     ) -> Result<LazyColumn<Self::Raw<'a>, f64>, Self::Error>;
+    #[cfg(feature = "experimental-block-reader")]
+    fn load_active<'a>(
+        &'a self,
+        j: usize,
+        _index: usize,
+        scratch: &'a mut Vec<f64>,
+        _cache: &'a mut ColumnCache,
+    ) -> Result<LazyColumn<Self::Raw<'a>, f64>, Self::Error> {
+        self.load(j, scratch)
+    }
     // LazyMatrix implements normalized transpose products for Vec. Keep
     // both workspace vectors intact to avoid copies during full checks.
     #[allow(clippy::ptr_arg)]
@@ -79,6 +89,51 @@ mod buffered {
     use crate::FitError;
     use lazymatrix::{BlockColumn, BufferedMatrix, MatTransposeVecInto, MatrixShape, ReadBlock};
 
+    // Repeated sweeps visit the same ordered working set. Cache its prefix
+    // so a sweep larger than the budget cannot evict every previous entry.
+    #[derive(Default)]
+    pub(crate) struct ColumnCache {
+        limit: usize,
+        slots: Vec<(Option<usize>, Vec<f64>)>,
+    }
+
+    impl ColumnCache {
+        pub(crate) fn new(bytes: usize, rows: usize, columns: usize) -> Self {
+            let capacity = bytes / size_of::<f64>() / rows.max(1);
+            Self {
+                limit: capacity.min(columns.saturating_sub(1)),
+                slots: Vec::new(),
+            }
+        }
+    }
+
+    impl<M: ReadBlock<f64> + ?Sized> FileColumns<'_, '_, M> {
+        fn read_column(&self, j: usize, scratch: &mut Vec<f64>) -> Result<(), FitError<M::Error>> {
+            let matrix = self.0.data();
+            scratch.resize(self.nrows(), 0.);
+            let [height, width] = matrix.block_shape();
+            // The column is contiguous in either layout. Keep individual reads
+            // within the block budget even for columns longer than the buffer.
+            for (k, chunk) in scratch.chunks_mut(height * width).enumerate() {
+                let first = k * height * width;
+                let len = chunk.len();
+                let block = matrix
+                    .reader()
+                    .read_block(first..first + len, j..j + 1, chunk)
+                    .map_err(|source| FitError::Backend {
+                        operation: "reading a coordinate column",
+                        source,
+                    })?;
+                assert_eq!(
+                    (block.nrows(), block.ncols()),
+                    (len, 1),
+                    "invalid block shape"
+                );
+            }
+            Ok(())
+        }
+    }
+
     pub(crate) struct FileColumns<'a, 'b, M: ?Sized>(
         pub(crate) &'a LazyMatrix<&'a BufferedMatrix<&'a M, f64, &'b mut [f64]>>,
     );
@@ -109,27 +164,32 @@ mod buffered {
             if let Some(column) = matrix.reader().borrow_column(j) {
                 return Ok(self.0.normalize_column(j, column));
             }
-            scratch.resize(self.nrows(), 0.);
-            let [height, width] = matrix.block_shape();
-            // The column is contiguous in either layout. Keep individual reads
-            // within the block budget even for columns longer than the buffer.
-            for (k, chunk) in scratch.chunks_mut(height * width).enumerate() {
-                let first = k * height * width;
-                let len = chunk.len();
-                let block = matrix
-                    .reader()
-                    .read_block(first..first + len, j..j + 1, chunk)
-                    .map_err(|source| FitError::Backend {
-                        operation: "reading a coordinate column",
-                        source,
-                    })?;
-                assert_eq!(
-                    (block.nrows(), block.ncols()),
-                    (len, 1),
-                    "invalid block shape"
-                );
-            }
+            self.read_column(j, scratch)?;
             Ok(self.0.normalize_column(j, BlockColumn::new(scratch)))
+        }
+        fn load_active<'a>(
+            &'a self,
+            j: usize,
+            index: usize,
+            scratch: &'a mut Vec<f64>,
+            cache: &'a mut ColumnCache,
+        ) -> Result<LazyColumn<Self::Raw<'a>, f64>, Self::Error> {
+            if index >= cache.limit {
+                return self.load(j, scratch);
+            }
+            if let Some(column) = self.0.data().reader().borrow_column(j) {
+                return Ok(self.0.normalize_column(j, column));
+            }
+            if index >= cache.slots.len() {
+                cache.slots.resize_with(index + 1, Default::default);
+            }
+            let (key, values) = &mut cache.slots[index];
+            if *key != Some(j) {
+                *key = None;
+                self.read_column(j, values)?;
+                *key = Some(j);
+            }
+            Ok(self.0.normalize_column(j, BlockColumn::new(values)))
         }
         fn dots(&self, x: &Vec<f64>, _: f64, out: &mut Vec<f64>) -> Result<(), Self::Error> {
             self.0
@@ -158,4 +218,4 @@ mod buffered {
     }
 }
 #[cfg(feature = "experimental-block-reader")]
-pub(crate) use buffered::FileColumns;
+pub(crate) use buffered::{ColumnCache, FileColumns};

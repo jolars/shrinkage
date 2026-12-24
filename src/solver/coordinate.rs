@@ -388,6 +388,8 @@ pub(crate) struct WarmStart {
 pub(crate) struct Workspace {
     summaries: ColumnSummaries,
     column: Vec<f64>,
+    #[cfg(feature = "experimental-block-reader")]
+    cache: design::ColumnCache,
     coefficients: Vec<f64>,
     intercept: f64,
     residual: Residual,
@@ -478,6 +480,8 @@ impl Workspace {
             gram: None,
             pending_gram,
             column,
+            #[cfg(feature = "experimental-block-reader")]
+            cache: design::ColumnCache::new(options.buffered_cache_bytes, matrix.nrows(), columns),
             last_check: 0,
             reference_loss,
             dual_certificate: vec![0.0; matrix.nrows()],
@@ -496,6 +500,8 @@ impl Workspace {
         Self {
             summaries: self.summaries.clone(),
             column: Vec::new(),
+            #[cfg(feature = "experimental-block-reader")]
+            cache: design::ColumnCache::default(),
             coefficients: vec![0.0; p],
             intercept: self.intercept,
             // The point driver rebuilds the residual before its first update.
@@ -1140,7 +1146,16 @@ impl<M: Design, T: SolverObserver + ?Sized> CoordinateKernel<'_, '_, M, T> {
                 continue;
             }
             let column = (!GRAM)
-                .then(|| matrix.load(j, &mut work.column))
+                .then(|| {
+                    #[cfg(feature = "experimental-block-reader")]
+                    {
+                        matrix.load_active(j, index, &mut work.column, &mut work.cache)
+                    }
+                    #[cfg(not(feature = "experimental-block-reader"))]
+                    {
+                        matrix.load(j, &mut work.column)
+                    }
+                })
                 .transpose()?;
             let correlation = if GRAM {
                 work.gram.as_ref().unwrap().correlations[j]

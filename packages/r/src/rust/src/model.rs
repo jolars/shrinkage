@@ -43,6 +43,7 @@ pub(crate) struct Request {
     tolerance: Option<f64>,
     max_iterations: usize,
     n_threads: NonZeroUsize,
+    cache_bytes: usize,
 }
 
 fn cv_options(y: &[f64], cv: List, loss: Loss) -> Result<CrossValidation> {
@@ -176,6 +177,7 @@ impl Request {
             normalization,
             tolerance: field(options, "tolerance")?.as_real(),
             max_iterations: field(options, "max_iterations")?.try_into()?,
+            cache_bytes: field(options, "cache_bytes")?.try_into()?,
             n_threads: NonZeroUsize::new(field(options, "n_threads")?.try_into()?)
                 .ok_or_else(|| error("n_threads must be positive"))?,
         })
@@ -204,7 +206,12 @@ impl Request {
                 }
                 penalty::l1(spec)
             })?;
-            let solver = configure_solver!(self, CoordinateDescent::new());
+            let workers = self
+                .cv
+                .as_ref()
+                .map_or(1, |cv| self.n_threads.get().min(cv.folds().nfolds()));
+            let solver = configure_solver!(self, CoordinateDescent::new())
+                .buffered_cache_bytes(self.cache_bytes / workers);
             let problem = PenalizedProblem::new(
                 file.reader.as_ref(),
                 Gaussian::new(y).fit_intercept(self.intercept),

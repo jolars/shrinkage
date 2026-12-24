@@ -616,11 +616,11 @@ fn buffered_lasso_borrows_training_columns_without_gathering() {
         .map(|i| source.columns[0][i] - 0.7 * source.columns[2][i])
         .collect();
     let cv = CrossValidation::new(FoldAssignments::new((0..97).map(|i| i % 3).collect()).unwrap());
-    let run = |source: &Source| {
+    let run = |source: &Source, bytes| {
         let problem = PenalizedProblem::new(source, Gaussian::new(&y), L1::new(1.));
         cross_validate_buffered_lasso(
             &problem,
-            &CoordinateDescent::new(),
+            &CoordinateDescent::new().buffered_cache_bytes(bytes),
             BufferedPath::Explicit(vec![L1::new(0.25), L1::new(0.05)]),
             &cv,
             [97, 3],
@@ -628,17 +628,35 @@ fn buffered_lasso_borrows_training_columns_without_gathering() {
         )
         .unwrap()
     };
-    let packed = run(&source);
-    assert!(source.reads.replace(0) > 0);
+    let packed = run(&source, 0);
+    let uncached = source.reads.replace(0);
+    // One slot cannot hold both signal columns. A larger budget fits both.
+    let partial = run(&source, 97 * 8);
+    let limited = source.reads.replace(0);
+    let cached = run(&source, 97 * 8 * 2);
+    let full = source.reads.replace(0);
+    assert!(
+        full < limited && limited < uncached,
+        "{full} {limited} {uncached}"
+    );
     source.direct = true;
-    let borrowed = run(&source);
+    let borrowed = run(&source, usize::MAX);
     assert_eq!(source.reads.get(), 0);
-    assert_eq!(borrowed.selected_index(), packed.selected_index());
-    for (a, b) in borrowed.folds().iter().zip(packed.folds()) {
-        assert_eq!(a.scores(), b.scores());
-        for (u, v) in a.path().fits().iter().zip(b.path().fits()) {
-            assert_eq!(u.coefficients(), v.coefficients());
-            assert_eq!(u.kkt_violation(), v.kkt_violation());
+    for actual in [partial, cached, borrowed] {
+        assert_eq!(actual.selected_index(), packed.selected_index());
+        assert_eq!(actual.fit().coefficients(), packed.fit().coefficients());
+        for (a, b) in actual.folds().iter().zip(packed.folds()) {
+            assert_eq!(a.scores(), b.scores());
+            for (u, v) in a.path().fits().iter().zip(b.path().fits()) {
+                assert_eq!(u.coefficients(), v.coefficients());
+                assert_eq!(u.kkt_violation(), v.kkt_violation());
+                assert_eq!(u.duality_gap(), v.duality_gap());
+                assert_eq!(u.iterations(), v.iterations());
+                assert_eq!(
+                    u.working_set_diagnostics().full_checks,
+                    v.working_set_diagnostics().full_checks
+                );
+            }
         }
     }
 }

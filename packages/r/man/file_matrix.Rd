@@ -45,7 +45,8 @@ automatic paths, and cross-validation. The solver reads one block at a
 time with a buffer of at most 256 KiB. Each parallel fold has its own
 buffer and up to 256 KiB of additional space to select rows. Observation
 vectors, row indices and fitted paths remain in memory. Gaussian lasso
-coordinate descent also stores one column of doubles per active fit.
+coordinate descent uses one scratch column per active fit and caches
+active columns up to the \code{cache_bytes} limit in \code{\link[=shrinkage]{shrinkage()}}.
 Keep the file unchanged throughout fitting and prediction. A descriptor
 contains a path and metadata, so it does not keep the file open.
 

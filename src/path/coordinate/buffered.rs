@@ -10,6 +10,8 @@ use lazymatrix::{BufferedMatrix, MatTransposeVecInto, MatrixShape, ReadBlock};
 ///
 /// Sweeps borrow columns when the reader supports it, including indexed
 /// training rows. Otherwise they reuse one extra column of length `nrows`.
+/// Use [`CoordinateDescent::buffered_cache_bytes`] to retain active columns
+/// across sweeps. The cache fills on demand and never holds all columns.
 /// After a path point converges, the next initial check reuses its full
 /// correlations and recomputes the certificate for the new penalty. Checks
 /// after updates stream the design in blocks. Keep the matrix unchanged
