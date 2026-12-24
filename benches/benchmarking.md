@@ -115,6 +115,105 @@ largest worker peak RSS (`VmHWM`) across rounds, including startup and
 verification. It also reports the exact combined size of the block and output
 buffers. Peak RSS stayed below 2.8 MiB, with up to 320 KiB of buffers.
 
+## File-backed cross-validation in R
+
+The [R benchmark](buffered_cv.R) times a complete call to `shrinkage()` with
+five shuffled folds and eight automatic L1 strengths down to 10% of each
+training path's anchor. It includes validation, preprocessing, fold fitting,
+scoring, the full-data refit and R result construction. It excludes data
+generation, file writes, package startup, explicit garbage collection and
+correctness checks. All inputs use double precision, proximal gradient with a
+mapping tolerance of `1e-6`, and one thread. The same seed, responses, folds and
+normalization apply to all layouts within each case.
+
+Build the R package with the local LazyMatrix checkout as described in the [R
+README](../packages/r/README.md#installation). Run from the repository root in
+`devenv shell` with that package on the R library path. Replace CPU 4 with an
+available CPU.
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for workload in '8192 128 gaussian' '2048 512 gaussian' '8192 128 binomial'
+do
+  taskset -c 4 Rscript benches/buffered_cv.R $workload 6 all
+  taskset -c 4 Rscript benches/buffered_cv.R $workload 0 all
+done
+```
+
+The arguments are rows, columns, response family, rounds and layout. Use `all`
+for the dense comparison or isolate `dense`, `column` or `row` for profiling.
+Each layout gets one warmup. Timing rounds rotate the first layout and report
+shape, family, layout, round, elapsed seconds, user and system CPU seconds,
+maximum absolute fold score difference from the first layout, selected index and
+total iterations in the full-data refit.
+
+Setting rounds to zero triggers a separate Linux diagnostic fit per layout.
+After the first four fields it reports read calls, bytes returned, storage bytes
+charged to the process, maximum fold score difference, maximum absolute
+objective error, maximum KKT residual and maximum duality gap. The script
+corrects `/proc/self/io` for the counter reads. Counts include small runtime
+reads, including CPU limits. The dense control made 12 calls for 135 bytes. The
+benchmark independently recomputes the objective, a feasible dual bound and L1
+optimality conditions for every full-data path point using the original matrix
+and population standard deviations.
+
+### Cross-validation results
+
+[Timings and counters](buffered_cv.tsv) use Shrinkage `2c32450`, LazyMatrix
+`ccaf700`, R 4.6.1 and Rust 1.100.1 in the R package's release build on an AMD
+Ryzen 7 8700G, Linux 6.18.66 and ext4. Each file holds 8 MiB. The table shows
+median elapsed seconds over six rounds. The TSV includes the range.
+
+  | Loss     | Shape       | Dense | Column-major | Row-major | Column-major GiB read |
+  | -------- | ----------- | ----: | -----------: | --------: | --------------------: |
+  | Gaussian | 8192 by 128 | 0.684 |        1.385 |     1.518 |                  8.91 |
+  | Gaussian | 2048 by 512 | 0.706 |        1.612 |     1.756 |                 10.50 |
+  | Binomial | 8192 by 128 | 3.051 |        6.041 |     6.675 |                 36.91 |
+
+The files were warm in the page cache. Linux charged zero storage bytes to the
+process. Column-major reads returned the equivalent of about 1,141, 1,344 and
+4,725 full files respectively. A fold selects scattered rows, so bounded
+read-ahead often spans nearly the full file even though only selected
+observations enter the products. The binomial refit took 373 iterations across
+its eight points versus 57 for Gaussian on the same shape. All layouts selected
+the same point in each case. Fold scores differed by at most `4.5e-16`, refit
+objectives agreed with independent evaluations within `3.6e-14`, and all refit
+KKT residuals were below `1e-6`.
+
+### Where the scans occur
+
+A separate gperftools CPU profile of the 8192 by 128 Gaussian case sampled at
+500 Hz for one warmup and two fits per layout. Of 2,241 column-major samples
+with a native cross-validation frame, 2,146 (96%) included
+`iterate_with_workspace`. Forward products accounted for 53% and transpose
+products for 42%. Of 1,287 samples in `read_block`, 1,244 occurred within solver
+iterations. These inclusive shares overlap.
+
+The row-selection reader itself accounted for 843 samples (38%) in column-major
+order and 1,118 of 2,400 (47%) in row-major order, excluding callees. This makes
+gathering selected rows during products a stronger optimization target than
+batching the eight held-out predictions. A useful next comparison would
+accumulate products directly from selected entries of each source block and
+check numerical parity against the current packed selection.
+
+To reproduce the profile, set `PROFILER_LIB` to gperftools' `libprofiler.so` and
+run the following in the same shell. Inspect each profile with a
+gperftools-compatible pprof reader. Filter to stacks containing `cross_validate`
+in the Shrinkage extension to exclude R startup and setup.
+
+```sh
+export CPUPROFILE_FREQUENCY=500
+for layout in column row dense
+do
+  PROFILE_FILE="$layout.prof" taskset -c 4 Rscript -e '
+    dyn.load(Sys.getenv("PROFILER_LIB"))
+    invisible(.C("ProfilerStart", c(charToRaw(Sys.getenv("PROFILE_FILE")), as.raw(0))))
+    source("benches/buffered_cv.R")
+    invisible(.C("ProfilerStop"))
+  ' 8192 128 gaussian 2 "$layout"
+done
+```
+
 ## File-backed proximal fits
 
 Use the `buffered-matrix` branch of both repositories for access hints. The
