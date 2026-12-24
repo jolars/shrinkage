@@ -70,3 +70,20 @@ fn truncated_binary_reports_the_failed_operation() {
     assert_eq!(operation, "validating buffered matrix entries");
     assert_eq!(source.kind(), std::io::ErrorKind::UnexpectedEof);
 }
+
+#[test]
+fn validation_reports_logical_coordinates_in_a_clipped_column_block() {
+    let mut file = tempfile::NamedTempFile::new().unwrap();
+    for j in 0..4 {
+        for i in 0..7 {
+            let v = if (i, j) == (5, 2) { f64::NAN } else { 1. };
+            file.write_all(&v.to_le_bytes()).unwrap();
+        }
+    }
+    let reader = BinaryMatrix::<f64>::open(file.path(), [7, 4], BinaryLayout::ColumnMajor).unwrap();
+    let problem = PenalizedProblem::new(&reader, Gaussian::new(&[1.; 7]), Ridge::new(0.1));
+    let err = fit_buffered(&problem, &ProximalGradient::new(), [4, 2], &mut [0.; 8]).unwrap_err();
+    assert!(
+        matches!(err, FitError::InvalidInput { message } if message.contains("row 5, column 2"))
+    );
+}

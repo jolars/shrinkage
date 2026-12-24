@@ -72,7 +72,8 @@ where
     let validation = design
         .scan(|row, col, block| {
             if let Some(k) = block.values().iter().position(|v| !v.is_finite()) {
-                return ControlFlow::Break((row + k / block.ncols(), col + k % block.ncols()));
+                let (i, j) = block.coordinates(k);
+                return ControlFlow::Break((row + i, col + j));
             }
             ControlFlow::Continue(())
         })
