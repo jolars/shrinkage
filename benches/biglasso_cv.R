@@ -1,0 +1,70 @@
+# Compare the two public CV calls on the same file and explicit L1 path.
+library(shrinkage)
+library(biglasso)
+source("benches/common/cv_quality.R")
+
+compare <- function(n, p, family, rounds) {
+  stopifnot(n %% 5 == 0, n >= 10, p >= 3, rounds >= 1,
+            family %in% c("gaussian", "binomial"))
+  set.seed(42)
+  x <- matrix(rnorm(n * p), n)
+  eta <- x[, 1] - 0.8 * x[, 2] + 0.5 * x[, 3]
+  gaussian <- family == "gaussian"
+  y <- if (gaussian) eta + rnorm(n) else rbinom(n, 1, plogis(eta))
+  ids <- sample(rep_len(1:5, n))
+  cv <- cv_options(foldid = ids, metric = if (gaussian) "mse" else "deviance")
+  loss <- if (gaussian) loss_gaussian() else loss_binomial()
+  lambda <- (if (gaussian) 0.8 else 0.12) * 10^seq(0, -1, length.out = 8)
+  path <- path_explicit(lapply(lambda, penalty_l1))
+  file <- bigmemory::filebacked.big.matrix(
+    n, p, type = "double", backingpath = tempdir(), backingfile = "design.bin",
+    descriptorfile = "design.desc"
+  )
+  file[,] <- x
+  bigmemory::flush(file)
+
+  fit <- function(method) {
+    if (method == "biglasso") {
+      cv.biglasso(file, y, family = family, lambda = lambda, cv.ind = ids,
+                  nfolds = 5, ncores = 1, screen = "SSR", eps = 1e-12)
+    } else {
+      shrinkage(file, y, loss, path, cv, solver = "proximal_gradient",
+                tolerance = 1e-6, n_threads = 1L)
+    }
+  }
+
+  check <- function(a, b) {
+    stopifnot(all(a$foldid == b$cv.ind), length(b$lambda) == length(lambda),
+              max(abs(b$lambda - lambda)) < 1e-12)
+    ca <- coef(a$path)
+    cb <- as.matrix(b$fit$beta)
+    qa <- path_quality(ca, lambda, x, y, family)
+    qb <- path_quality(cb, lambda, x, y, family)
+    errors <- c(max(abs(a$mean_scores - b$cve)), max(abs(ca - cb)),
+                max(abs(qa["objective", ] - qb["objective", ])),
+                max(qa["kkt", ]), max(qb["kkt", ]),
+                max(qa["gap", ]), max(qb["gap", ]))
+    stopifnot(a$selected_index == b$min, errors[1] < 1e-5, errors[2] < 1e-4,
+              errors[3] < 1e-8, max(errors[4:5]) < 2e-6)
+    errors
+  }
+
+  methods <- c("shrinkage", "biglasso")
+  check(fit(methods[1]), fit(methods[2]))
+  for (i in seq_len(rounds)) {
+    results <- list()
+    times <- numeric()
+    for (method in if (i %% 2) methods else rev(methods)) {
+      gc()
+      start <- proc.time()
+      results[[method]] <- fit(method)
+      times[method] <- (proc.time() - start)[[3]]
+    }
+    errors <- check(results$shrinkage, results$biglasso)
+    cat(n, p, family, i, times[methods], results$biglasso$min, errors, sep = "\t")
+    cat("\n")
+  }
+}
+
+args <- commandArgs(TRUE)
+compare(as.integer(args[1]), as.integer(args[2]), args[3], as.integer(args[4]))

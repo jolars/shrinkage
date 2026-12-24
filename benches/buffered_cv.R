@@ -13,53 +13,16 @@ io <- function() {
     disk = field("^read_bytes:"), length = length(data))
 }
 
+source("benches/common/cv_quality.R")
+
 check_refit <- function(result, x, y, family) {
-  # Recompute the objective and L1 optimality residual on the training scale.
-  z <- sweep(x, 2, colMeans(x))
-  scales <- sqrt(colMeans(z^2))
-  z <- sweep(z, 2, scales, "/")
-  errors <- vapply(result$path$fits, function(fit) {
-    beta <- fit$coefficients * scales
-    eta <- drop(x %*% fit$coefficients) + fit$intercept
-    if (family == "gaussian") {
-      residual <- eta - y
-      loss <- mean(residual^2) / 2
-    } else {
-      residual <- plogis(eta) - y
-      loss <- mean(pmax(eta, 0) - y * eta + log1p(exp(-abs(eta))))
-    }
-    gradient <- drop(crossprod(z, residual)) / length(y)
-    violation <- ifelse(beta == 0, pmax(abs(gradient) - fit$lambda, 0),
-                        abs(gradient + fit$lambda * sign(beta)))
-    objective <- loss + fit$lambda * sum(abs(beta))
-    # Balance the intercept constraint by shrinking the larger sign group.
-    # This also keeps binomial dual probabilities in [0, 1].
-    positive <- pmax(residual, 0)
-    negative <- pmax(-residual, 0)
-    mass <- min(sum(positive), sum(negative))
-    u <- if (mass > 0) {
-      positive * (mass / sum(positive)) - negative * (mass / sum(negative))
-    } else {
-      numeric(length(y))
-    }
-    norm <- max(abs(crossprod(z, u))) / length(y)
-    if (norm > fit$lambda) u <- u * (fit$lambda / norm)
-    dual <- if (family == "gaussian") {
-      -mean(u * y + u^2 / 2)
-    } else {
-      prob <- y + u
-      stopifnot(all(prob >= 0 & prob <= 1))
-      inside <- prob > 0 & prob < 1
-      q <- prob[inside]
-      -sum(q * log(q) + (1 - q) * log1p(-q)) / length(y)
-    }
-    gap <- objective - dual
-    stopifnot(abs(mean(u)) < 1e-12, gap >= -1e-10)
-    c(abs(objective - fit$diagnostics$objective), max(abs(mean(residual)), violation), gap)
-  }, numeric(3))
-  maxima <- apply(errors, 1, max)
-  stopifnot(maxima[1] < 1e-9, maxima[2] < 2e-6)
-  maxima
+  path <- result$path
+  quality <- path_quality(coef(path), path$lambda, x, y, family)
+  objectives <- vapply(path$fits, function(f) f$diagnostics$objective, 0)
+  error <- max(abs(quality["objective", ] - objectives))
+  kkt <- max(quality["kkt", ])
+  stopifnot(error < 1e-9, kkt < 2e-6)
+  c(error, kkt, max(quality["gap", ]))
 }
 
 run <- function(n, p, family, rounds, only) {

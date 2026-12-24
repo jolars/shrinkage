@@ -1,0 +1,4 @@
+rows	columns	family	samples	shrinkage_median_s	shrinkage_min_s	shrinkage_max_s	biglasso_median_s	biglasso_min_s	biglasso_max_s	selected_index	max_score_delta	max_coefficient_delta	max_objective_delta	shrinkage_max_kkt	biglasso_max_kkt	shrinkage_max_gap	biglasso_max_gap
+8190	128	gaussian	6	1.8505	1.821	1.871	0.5915	0.588	0.601	8	1.682838e-06	9.020827e-07	8.828493e-13	9.192303e-07	3.593089e-10	4.114309e-07	8.025425e-11
+2045	512	gaussian	6	0.9715	0.923	1.013	0.5735	0.557	0.582	8	1.628486e-06	7.447749e-07	4.756195e-13	7.44877e-07	4.608181e-11	5.612221e-07	4.54532e-11
+8190	128	binomial	6	6.0935	5.636	6.462	0.7075	0.706	0.709	8	1.256281e-06	7.084037e-06	6.464829e-12	9.975672e-07	1.226091e-08	3.202153e-07	9.466774e-09

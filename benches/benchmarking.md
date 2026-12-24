@@ -190,11 +190,7 @@ products for 42%. Of 1,287 samples in `read_block`, 1,244 occurred within solver
 iterations. These inclusive shares overlap.
 
 The row-selection reader itself accounted for 843 samples (38%) in column-major
-order and 1,118 of 2,400 (47%) in row-major order, excluding callees. This makes
-gathering selected rows during products a stronger optimization target than
-batching the eight held-out predictions. A useful next comparison would
-accumulate products directly from selected entries of each source block and
-check numerical parity against the current packed selection.
+order and 1,118 of 2,400 (47%) in row-major order, excluding callees.
 
 To reproduce the profile, set `PROFILER_LIB` to gperftools' `libprofiler.so` and
 run the following in the same shell. Inspect each profile with a
@@ -213,6 +209,77 @@ do
   ' 8192 128 gaussian 2 "$layout"
 done
 ```
+
+### Direct products over selected rows
+
+With LazyMatrix `26ba05a`, products use selected entries of each source block
+directly. The [repeat measurements](buffered_cv_direct.tsv) use the same
+Shrinkage solver, workloads and machine. The table reports median seconds and
+the reduction in elapsed time from the packed baseline. One binomial round
+shared the benchmark CPU with another process. We repeated that round in a fresh
+process after warmup.
+
+  | Loss     | Shape       | Dense | Column-major | Reduction | Row-major | Reduction |
+  | -------- | ----------- | ----: | -----------: | --------: | --------: | --------: |
+  | Gaussian | 8192 by 128 | 0.688 |        1.084 |       22% |     0.991 |       35% |
+  | Gaussian | 2048 by 512 | 0.708 |        1.372 |       15% |     1.171 |       33% |
+  | Binomial | 8192 by 128 | 3.054 |        4.710 |       22% |     4.615 |       31% |
+
+Read counts, bytes, selected indices, refit iterations and reported accuracy
+matched the baseline. In the repeated Gaussian profile, the selection reader's
+`read_block` accounted for 7 of 1,828 column-major samples and 1 of 1,596
+row-major samples excluding callees. No sampled solver iteration called that
+packing method. Forward and transpose products still accounted for 57% and 37%
+of column-major samples respectively.
+
+### Comparing R solvers on the same backing file
+
+The [solver benchmark](biglasso_cv.R) passes the same column-major double
+`bigmemory::filebacked.big.matrix` to both packages. Install bigmemory and
+biglasso alongside Shrinkage. From the repository root, run
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for workload in '8190 128 gaussian' '2045 512 gaussian' '8190 128 binomial'
+do
+  taskset -c 4 Rscript benches/biglasso_cv.R $workload 6
+done
+```
+
+Both calls use the same five equal folds and eight log-spaced L1 penalties from
+0.8 to 0.08 for Gaussian regression and 0.12 to 0.012 for binomial regression.
+These fixed paths differ from the automatic paths above. The scores are mean
+squared error and binomial deviance. The benchmark warms each call once,
+alternates call order and times complete single-threaded CV calls including the
+full-data fit. It checks results outside the timed interval.
+
+Shrinkage uses proximal gradient at tolerance `1e-6`. biglasso uses coordinate
+descent with `eps = 1e-12` and sequential strong rules (`screen = "SSR"`). The
+stopping criteria differ. In a 1020 by 32 Gaussian pilot, the default adaptive
+screen gave a first-point KKT residual of 0.0033. With SSR the maximum over that
+path fell below `6e-10`.
+
+[Results](biglasso_cv.tsv) use bigmemory 4.6.6 and biglasso 1.7.2 on the same
+machine with LazyMatrix `26ba05a`. Times are medians in seconds over six rounds.
+We reran the tall Gaussian case after a CPU scheduling conflict.
+
+  | Loss     | Shape       | Shrinkage | biglasso | Time ratio |
+  | -------- | ----------- | --------: | -------: | ---------: |
+  | Gaussian | 8190 by 128 |     1.851 |    0.592 |        3.1 |
+  | Gaussian | 2045 by 512 |     0.972 |    0.574 |        1.7 |
+  | Binomial | 8190 by 128 |     6.094 |    0.708 |        8.6 |
+
+Both packages chose the last penalty in every case. Maximum absolute differences
+were below `1.7e-6` for mean CV scores, `7.1e-6` for coefficients and `6.5e-12`
+for independently evaluated full-data objectives. Full-data KKT residuals were
+below `1e-6` for both packages. The TSV also reports timing ranges and maximum
+duality gaps. The script prints shape, family, round, elapsed seconds for each
+package, selected index and the seven error columns in TSV order.
+
+These small, warm files and three-signal models favor methods that can skip
+inactive columns. The ratios include solver, screening and storage access costs.
+A file-backed working set would let Shrinkage skip columns between full
+optimality checks.
 
 ## File-backed proximal fits
 
