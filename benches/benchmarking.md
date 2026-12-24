@@ -485,6 +485,44 @@ the column buffer. biglasso indexes the mapped column directly in both
 operations. The largest measured cost within Shrinkage's sweeps was repeatedly
 loading those columns, at 85% of sweep samples.
 
+### Read-only mapping on the tall Gaussian design
+
+This experiment used an isolated build of Shrinkage `061d7fa` with LazyMatrix
+`1eb7f44`. The ordinary R package still uses file reads. The experiment relied
+on exclusive control of the private benchmark file. A writable `big.matrix`
+alias could otherwise change the file during a fit and violate the safety
+contract of the Rust mapping.
+
+To reproduce the experiment, use a temporary source tree and private R library.
+Point the core's LazyMatrix dependency at the local checkout and enable its
+`mmap` feature alongside `faer_v0_24`. In the R binding's `FileDesign::open`,
+convert only the double reader with `into_mapped()` after opening it, before
+boxing it. The benchmark build allowed this single unsafe call in the temporary
+binding. Regenerate its Cargo lockfile, build in release mode and run the
+four-round comparison and separate profile above with the private library first
+on the R library path. The fixture writer finishes before either solver starts.
+No process changes the file during the fits.
+
+The table gives median seconds and ranges for four rounds per build. The
+ordinary result comes from the earlier large-design run. Each comparison
+alternated the order of Shrinkage and biglasso.
+
+  | Reader   | Shrinkage              | biglasso               |
+  | -------- | ---------------------: | ---------------------: |
+  | Ordinary | 16.747 (16.162–17.004) | 10.325 (10.322–10.362) |
+  | Mapped   | 14.406 (14.305–14.527) | 10.287 (10.268–10.305) |
+
+Mapping reduced median CV time by 14%. Serialized fold scores, fold penalties,
+mean scores, selected index and full-data coefficient paths matched byte for
+byte across readers.
+
+In separate 500 Hz profiles, system CPU time fell from 4.728 s to 0.015 s and
+user CPU time rose from 11.522 s to 14.651 s. Neither run incurred physical
+storage reads. Mapping retained the copy into the block buffer and the
+subsequent gather of training rows. Column loads still accounted for 3156 of
+3856 samples inside coordinate sweeps (82%). Across the entire mapped call, 2779
+of 7331 samples (38%) landed directly in `SelectedRows::read_block`.
+
 ## File-backed proximal fits
 
 Use the `buffered-matrix` branch of both repositories for access hints. The
