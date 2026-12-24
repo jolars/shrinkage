@@ -34,8 +34,6 @@ test_that("file-backed requests reject incompatible operations and invalid data"
   writeBin(as.double(x), path)
   file <- file_matrix(path, 11, 3)
   p <- penalty_ridge(0.1)
-  expect_error(shrinkage(file, 1:11), "single penalty")
-  expect_error(shrinkage(file, 1:11, penalty = p, cv = cv_options(nfolds = 2)), "cross-validation")
   expect_error(shrinkage(file, 1:11, penalty = p, solver = "irls"), "proximal_gradient")
   expect_error(shrinkage(file, 1:11, loss_binomial("probit"), p), "logit")
   fit <- shrinkage(file, 1:11, penalty = p)
@@ -164,6 +162,10 @@ test_that("FBM.code256 decodes the final partial block of a long column", {
   reference <- shrinkage(dense, y, penalty = p, solver = "proximal_gradient")
   expect_equal(unname(coef(fit)), unname(coef(reference)), tolerance = 1e-8)
   expect_equal(predict(fit, x), predict(reference, dense), tolerance = 1e-8)
+  folds <- cv_options(foldid = seq_len(n) %% 3L + 1L)
+  cv <- shrinkage(x, y, penalty = p, cv = folds)
+  oracle <- shrinkage(dense, y, penalty = p, cv = folds, solver = "proximal_gradient")
+  expect_equal(cv$fold_scores, oracle$fold_scores, tolerance = 1e-7)
 })
 
 test_that("integer files preserve raw values and recognize R integer NA", {
@@ -211,5 +213,25 @@ test_that("ordinary integer FBMs keep unsigned endpoints and reject signed NA", 
       fbm[1, 1] <- NA_integer_
       expect_error(shrinkage(fbm, 1:11, penalty = penalty_ridge(0.1)), "finite")
     }
+  }
+})
+
+test_that("file-backed paths and cross-validation match fold-specific dense fits", {
+  x <- matrix((1:123 * 7) %% 17, 41)
+  y <- x[, 1] - 0.4 * x[, 2] + sin(1:41)
+  file <- withr::local_tempfile()
+  writeBin(as.integer(x), file)
+  input <- file_matrix(file, 41, 3, type = "integer")
+  folds <- cv_options(foldid = (1:41) %% 3 + 1L)
+  for (p in list(path_explicit(list(penalty_l1(0.3), penalty_l1(0.1))),
+                 path_auto(nlambda = 5, lambda_min_ratio = 0.1))) {
+    dense <- shrinkage(x, y, penalty = p, cv = folds, solver = "proximal_gradient")
+    fit <- shrinkage(input, y, penalty = p, cv = folds)
+    expect_equal(fit$fold_scores, dense$fold_scores, tolerance = 1e-6)
+    expect_equal(fit$selected_index, dense$selected_index)
+    expect_equal(predict(fit, input), predict(dense, x), tolerance = 1e-6)
+    path <- shrinkage(input, y, penalty = p)
+    reference <- shrinkage(x, y, penalty = p, solver = "proximal_gradient")
+    expect_equal(predict(path, input), predict(reference, x), tolerance = 1e-6)
   }
 })

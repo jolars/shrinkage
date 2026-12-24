@@ -33,8 +33,8 @@
 #' linear predictor by default. Use `type = "response"` for binomial
 #' probabilities.
 #'
-#' File-backed fitting supports a single penalty, Gaussian or binomial logit
-#' loss, and no cross-validation. Both `"auto"` and `"proximal_gradient"`
+#' File-backed Gaussian and binomial logit models support single fits,
+#' paths and cross-validation. Both `"auto"` and `"proximal_gradient"`
 #' select serial buffered proximal gradient for these inputs.
 #'
 #' Paths retain the complete penalties in fitting order. A `lambda` vector is

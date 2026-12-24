@@ -40,9 +40,11 @@ A file descriptor for \code{\link[=shrinkage]{shrinkage()}} and \code{predict()}
 Describe a file of packed numeric values
 }
 \details{
-For a single Gaussian or binomial logit fit, supply a complete penalty.
-The solver reads one block at a time with a buffer of at most 256 KiB.
-Observation and coefficient vectors remain in memory. Keep the file unchanged
+Gaussian and binomial logit models support single fits, explicit and
+automatic paths, and cross-validation. The solver reads one block at a
+time with a buffer of at most 256 KiB. Cross-validation uses up to
+another 256 KiB to select rows. Observation vectors, row indices and
+fitted paths remain in memory. Keep the file unchanged
 throughout fitting and prediction. A descriptor contains a path and metadata,
 so it does not keep the file open.
 

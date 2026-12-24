@@ -110,7 +110,7 @@ impl Inputs {
     ) -> PyResult<Self> {
         if FileDesign::from_python(x, copy)?.is_some() {
             return Err(PyValueError::new_err(
-                "memmap fitting requires a single Problem.fit_with(ProximalGradient()) call; paths and cross-validation are unsupported",
+                "memmap fitting requires ProximalGradient",
             ));
         }
         Self::snapshot(x, y, copy, solver)

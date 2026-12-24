@@ -10,12 +10,14 @@ from shrinkage import (
     Binomial,
     ChainFusedLasso,
     ClusteredLasso,
+    CrossValidation,
     Gaussian,
     GraphFusedLasso,
     GroupLinf,
     HybridCoordinateDescent,
     HypergraphTotalVariation,
     Lasso,
+    PathOptions,
     PenalizedRegressor,
     Problem,
     ProximalGradient,
@@ -75,10 +77,6 @@ class BufferedTests(unittest.TestCase):
             problem.fit_with(HybridCoordinateDescent())
         with self.assertRaisesRegex(ValueError, "ProximalGradient"):
             Lasso(0.1).fit(x, y)
-        with self.assertRaisesRegex(ValueError, "single"):
-            problem.fit_path_with(ProximalGradient(), [PENALTY])
-        with self.assertRaisesRegex(ValueError, "cross-validation"):
-            problem.cross_validate_path_with(ProximalGradient(), [PENALTY])
         fit = problem.fit_with(ProximalGradient())
         for view in (
             x[1:],
@@ -94,6 +92,67 @@ class BufferedTests(unittest.TestCase):
         np.save(path.parent / "float.npy", np.ones((20, 3), dtype="f2"))
         with self.assertRaisesRegex(TypeError, "float64"):
             fit.predict(np.load(path.parent / "float.npy", mmap_mode="r"))
+
+    def test_streamed_cross_validation(self) -> None:
+        x = np.random.default_rng(42).normal(size=(61, 4))
+        ids = np.arange(len(x)) % 3
+        x[ids == 0, 0] += 4
+        cv = CrossValidation(fold_ids=ids)
+        solver = ProximalGradient()
+        points = [ClusteredLasso(0.1, 0.03), PENALTY]
+        options = PathOptions(nlambda=5, lambda_min_ratio=0.1)
+        for order in ("C", "F"):
+            path = self.directory / f"cv-{order}.npy"
+            np.save(path, x.copy(order=order))
+            mapped = np.load(path, mmap_mode="r")
+            for loss in (
+                Gaussian(x[:, 1] + x[:, 2]),
+                Binomial((x[:, 1] > 0).astype(float)),
+            ):
+                dense = Problem(x, loss, PENALTY)
+                file = Problem(mapped, loss, PENALTY)
+                np.testing.assert_allclose(
+                    file.fit_path_with(solver, points).predict(mapped),
+                    dense.fit_path_with(solver, points).predict(x),
+                    atol=1e-6,
+                )
+                for actual, expected in (
+                    (
+                        file.cross_validate_path_with(solver, points, cv=cv),
+                        dense.cross_validate_path_with(solver, points, cv=cv),
+                    ),
+                    (
+                        file.cross_validate_regularization_path_with(
+                            solver, options, cv=cv
+                        ),
+                        dense.cross_validate_regularization_path_with(
+                            solver, options, cv=cv
+                        ),
+                    ),
+                ):
+                    np.testing.assert_allclose(
+                        actual.fold_scores, expected.fold_scores, atol=1e-6
+                    )
+                    self.assertEqual(actual.selected_index, expected.selected_index)
+                    for i, fold in enumerate(actual.fold_paths):
+                        held = ids == i
+                        centers = fold.fits[0].preprocessing.centers
+                        assert centers is not None
+                        np.testing.assert_allclose(
+                            centers,
+                            x[~held].mean(axis=0),
+                            atol=1e-10,
+                        )
+                        np.testing.assert_allclose(
+                            fold.predict(x[held]),
+                            expected.fold_paths[i].predict(x[held]),
+                            atol=1e-6,
+                        )
+                    np.testing.assert_allclose(
+                        actual.refit_path.predict(mapped),
+                        expected.refit_path.predict(x),
+                        atol=1e-6,
+                    )
 
     def test_numpy_files_match_dense_fits(self) -> None:
         x = np.random.default_rng(42).normal(size=(251, 5))

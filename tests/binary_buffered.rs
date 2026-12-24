@@ -164,3 +164,142 @@ fn packed_scans_use_whole_rows_or_columns_within_budget() {
         assert_eq!((count, cells), (reads, 77));
     }
 }
+
+#[test]
+fn streamed_folds_match_dense_paths_across_block_boundaries() {
+    use shrinkage::experimental::{BufferedPath, cross_validate_buffered};
+    use shrinkage::{CrossValidation, FoldAssignments, L1, PathOptions};
+    let x = faer::Mat::from_fn(11, 3, |i, j| ((i + 1) * (j + 3) % 13) as f64);
+    let y: Vec<_> = (0..11).map(|i| x[(i, 0)] - x[(i, 1)] + i as f64).collect();
+    let cv = CrossValidation::new(FoldAssignments::new((0..11).map(|i| i % 3).collect()).unwrap());
+    let solver = ProximalGradient::new();
+    let options = PathOptions::new().nlambda(5).lambda_min_ratio(0.1);
+    let template = L1::new(1.);
+    let dense = PenalizedProblem::new(&x, Gaussian::new(&y), template)
+        .cross_validate_regularization_path_with(&solver, &options, &cv)
+        .unwrap();
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/buffered");
+    for (name, layout) in [
+        ("array-C.npy", BinaryLayout::RowMajor),
+        ("array-F.npy", BinaryLayout::ColumnMajor),
+    ] {
+        let reader = BinaryMatrix::<f64>::open_with_options(
+            dir.join(name),
+            [11, 3],
+            layout,
+            if layout == BinaryLayout::RowMajor {
+                ByteOrder::LittleEndian
+            } else {
+                ByteOrder::BigEndian
+            },
+            128,
+        )
+        .unwrap();
+        let problem = PenalizedProblem::new(&reader, Gaussian::new(&y), template);
+        for block in [[1, 1], [4, 2], [11, 3]] {
+            let mut buffer = vec![99.; block[0] * block[1] + 1];
+            let streamed = cross_validate_buffered(
+                &problem,
+                &solver,
+                BufferedPath::Automatic(options),
+                &cv,
+                block,
+                &mut buffer,
+            )
+            .unwrap();
+            assert_eq!(buffer.last(), Some(&99.));
+            assert_eq!(streamed.relative_strengths(), dense.relative_strengths());
+            assert_eq!(streamed.selected_index(), dense.selected_index());
+            for (a, b) in streamed.folds().iter().zip(dense.folds()) {
+                assert_eq!(a.validation_rows(), b.validation_rows());
+                for (u, v) in a.scores().iter().zip(b.scores()) {
+                    assert!((u - v).abs() < 1e-6);
+                }
+                for (u, v) in a
+                    .path()
+                    .lambdas()
+                    .unwrap()
+                    .iter()
+                    .zip(b.path().lambdas().unwrap())
+                {
+                    assert!((u - v).abs() < 1e-10);
+                }
+            }
+        }
+        let supplied = problem.with_centers(vec![0.; 3]);
+        let err = cross_validate_buffered(
+            &supplied,
+            &solver,
+            BufferedPath::Automatic(options),
+            &cv,
+            [1, 1],
+            &mut [0.],
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("supplied centers"));
+    }
+}
+
+#[test]
+fn streamed_fold_read_failure_retains_context_and_allows_retry() {
+    use shrinkage::experimental::{BufferedPath, cross_validate_buffered};
+    use shrinkage::lazymatrix::{DenseBlock, MatrixErrorType, MatrixShape};
+    use shrinkage::{CrossValidation, CrossValidationError, FoldAssignments};
+    use std::{cell::Cell, io, ops::Range};
+
+    struct FailOnce(Cell<usize>);
+    impl MatrixShape for FailOnce {
+        fn nrows(&self) -> usize {
+            8
+        }
+        fn ncols(&self) -> usize {
+            1
+        }
+    }
+    impl MatrixErrorType for FailOnce {
+        type Error = io::Error;
+    }
+    impl ReadBlock<f64> for FailOnce {
+        fn read_block<'a>(
+            &self,
+            rows: Range<usize>,
+            cols: Range<usize>,
+            buf: &'a mut [f64],
+        ) -> io::Result<DenseBlock<'a, f64>> {
+            assert_eq!(cols, 0..1);
+            assert!(rows.len() <= 4);
+            self.0.set(self.0.get() + 1);
+            // Two validation blocks succeed before the first training read.
+            if self.0.get() == 3 {
+                return Err(io::Error::other("training read failed"));
+            }
+            for (dst, i) in buf.iter_mut().zip(rows.clone()) {
+                *dst = i as f64;
+            }
+            Ok(DenseBlock::new(&buf[..rows.len()], rows.len(), 1))
+        }
+    }
+    let source = FailOnce(Cell::new(0));
+    let y = [1., 2., 3., 4., 5., 6., 7., 8.];
+    let problem = PenalizedProblem::new(&source, Gaussian::new(&y), Ridge::new(0.1));
+    let cv = CrossValidation::new(FoldAssignments::new(vec![0, 1, 0, 1, 0, 1, 0, 1]).unwrap());
+    let mut buffer = [0.; 4];
+    let mut run = || {
+        cross_validate_buffered(
+            &problem,
+            &ProximalGradient::new(),
+            BufferedPath::Explicit(vec![Ridge::new(0.1)]),
+            &cv,
+            [4, 1],
+            &mut buffer,
+        )
+    };
+    assert!(matches!(
+        run(),
+        Err(CrossValidationError::Fold {
+            fold: 0,
+            source: FitError::Backend { .. }
+        })
+    ));
+    assert_eq!(run().unwrap().folds().len(), 2);
+}

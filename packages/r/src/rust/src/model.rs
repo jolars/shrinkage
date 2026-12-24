@@ -186,49 +186,65 @@ impl Request {
         file: &crate::buffered::FileDesign,
         y: &[f64],
     ) -> Result<List> {
-        use shrinkage_core::experimental::fit_buffered;
+        use shrinkage_core::experimental::{
+            BufferedPath, cross_validate_buffered, fit_buffered, fit_buffered_path,
+        };
 
-        if self.cv.is_some() {
-            return Err(error(
-                "file-backed fitting does not support cross-validation",
-            ));
-        }
-        if !matches!(self.operation, Operation::Single) {
-            return Err(error(
-                "file-backed fitting requires a single penalty, e.g. penalty_l1(0.1)",
-            ));
-        }
         if !matches!(self.solver.as_str(), "auto" | "proximal_gradient") {
             return Err(error(
                 "file-backed fitting requires solver = 'proximal_gradient' or 'auto'",
             ));
         }
-        let penalty = Proximal::parse(&self.penalties[0], file.reader.ncols())?;
+        let points = self
+            .penalties
+            .iter()
+            .map(|p| Proximal::parse(p, file.reader.ncols()))
+            .collect::<Result<Vec<_>>>()?;
         let solver = configure_solver!(self, ProximalGradient::new());
-        let record = penalty.record();
-        let lambda = penalty.lambda();
         let mut buffer = file.buffer();
         macro_rules! fit {
             ($loss:expr) => {{
                 let problem = PenalizedProblem::new(
                     file.reader.as_ref(),
                     $loss.fit_intercept(self.intercept),
-                    penalty,
+                    points[0].clone(),
                 )
                 .normalize(self.normalization);
-                fit_buffered(&problem, &solver, file.block, &mut buffer).map_err(error)?
+                let path = match self.operation {
+                    Operation::Single if self.cv.is_none() => {
+                        let fit = fit_buffered(&problem, &solver, file.block, &mut buffer)
+                            .map_err(error)?;
+                        return Ok(fit.record(points[0].record(), points[0].lambda()));
+                    }
+                    Operation::Automatic(options) => BufferedPath::Automatic(options),
+                    _ => BufferedPath::Explicit(points),
+                };
+                if let Some(cv) = &self.cv {
+                    let result = cross_validate_buffered(
+                        &problem,
+                        &solver,
+                        path,
+                        cv,
+                        file.block,
+                        &mut buffer,
+                    )
+                    .map_err(error)?;
+                    Ok(cv_result(&result))
+                } else {
+                    let result =
+                        fit_buffered_path(&problem, &solver, path, file.block, &mut buffer)
+                            .map_err(error)?;
+                    Ok(path_result(&result))
+                }
             }};
         }
-        let fit = match self.loss {
+        match self.loss {
             Loss::Gaussian => fit!(Gaussian::new(y)),
             Loss::Logit => fit!(Binomial::new(y)),
-            _ => {
-                return Err(error(
-                    "file-backed fitting requires Gaussian or binomial logit loss",
-                ));
-            }
-        };
-        Ok(fit.record(record, lambda))
+            _ => Err(error(
+                "file-backed fitting requires Gaussian or binomial logit loss",
+            )),
+        }
     }
 
     pub(crate) fn fit<M>(&self, x: &M, y: &[f64], stored_values: usize) -> Result<List>

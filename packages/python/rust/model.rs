@@ -537,7 +537,31 @@ impl PySolver {
         let penalty = Penalty::parse(penalty, family)?;
         let request = path::Request::parse(penalties, options, family)?;
         let method = self.method.clone();
-        let data = Inputs::from_python(x, y, copy, self)?;
+        if let Some(file) = FileDesign::from_python(x, copy)? {
+            let Method::Proximal(solver) = method else {
+                return Err(PyValueError::new_err(
+                    "memmap fitting requires ProximalGradient",
+                ));
+            };
+            let response = read_response(y, file.reader.nrows())?;
+            return py
+                .detach(move || {
+                    path::solve_file!(
+                        fit_buffered_path,
+                        path,
+                        file,
+                        solver,
+                        response,
+                        family,
+                        fit_intercept,
+                        normalization,
+                        penalty,
+                        request
+                    )
+                })
+                .map_err(DetachedError::into_python);
+        }
+        let data = Inputs::snapshot(x, y, copy, self)?;
         if matches!(&request, path::Request::Explicit(penalties) if penalties.is_empty()) {
             // An empty path returns before Rust validates the matrix values.
             data.design.validate_dense_values()?;
@@ -584,7 +608,33 @@ impl PySolver {
         let request = path::Request::parse(penalties, options, family)?;
         let cv = cross_validation::Options::parse(cv, family)?;
         let method = self.method.clone();
-        let data = Inputs::from_python(x, y, copy, self)?;
+        if let Some(file) = FileDesign::from_python(x, copy)? {
+            let Method::Proximal(solver) = method else {
+                return Err(PyValueError::new_err(
+                    "memmap fitting requires ProximalGradient",
+                ));
+            };
+            let response = read_response(y, file.reader.nrows())?;
+            return py
+                .detach(move || {
+                    let cv = cv.build(&response)?;
+                    path::solve_file!(
+                        cross_validate_buffered,
+                        cross_validation,
+                        file,
+                        solver,
+                        response,
+                        family,
+                        fit_intercept,
+                        normalization,
+                        penalty,
+                        request,
+                        cv
+                    )
+                })
+                .map_err(DetachedError::into_python);
+        }
+        let data = Inputs::snapshot(x, y, copy, self)?;
         py.detach(move || {
             let cv = cv.build(&data.response)?;
             data.design

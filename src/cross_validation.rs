@@ -17,6 +17,8 @@
 //! `PenalizedProblem::cross_validate_regularization_path_parallel_with`. Use
 //! `rayon::ThreadPool::install` to control how many folds may run at once.
 
+#[cfg(feature = "experimental-block-reader")]
+pub(crate) mod buffered;
 mod error;
 mod folds;
 mod metric;
@@ -403,6 +405,18 @@ where
         &'a self,
         cv: &'a CrossValidation,
     ) -> Result<ValidationFolds<'a, M, D>, FitError<M::Error>> {
+        self.validation_with(cv, crate::problem::validate_matrix)
+    }
+}
+
+impl<M: MatrixShape + lazymatrix::MatrixErrorType + ?Sized, D: CrossValidationDatafit>
+    Problem<&M, D>
+{
+    fn validation_with<'a>(
+        &'a self,
+        cv: &'a CrossValidation,
+        validate: impl FnOnce(&M) -> Result<(), FitError<M::Error>>,
+    ) -> Result<ValidationFolds<'a, M, D>, FitError<M::Error>> {
         if self.design().nrows() != self.datafit().response().len()
             || self.design().nrows() != cv.folds.assignments().len()
         {
@@ -418,7 +432,7 @@ where
         self.datafit()
             .validate_training()
             .map_err(|e| FitError::from_component(e, 0))?;
-        crate::problem::validate_matrix(*self.design())?;
+        validate(*self.design())?;
         let metric = cv
             .metric
             .unwrap_or_else(|| self.datafit().validation_metric());
@@ -452,7 +466,7 @@ struct ValidationFolds<'a, M: ?Sized, D> {
     metric: ValidationMetric,
 }
 
-impl<M: RowSubset + ?Sized, D: CrossValidationDatafit> ValidationFolds<'_, M, D> {
+impl<M: MatrixShape + lazymatrix::MatrixErrorType + ?Sized, D> ValidationFolds<'_, M, D> {
     fn path_options(
         &self,
         options: &PathOptions,
@@ -462,7 +476,9 @@ impl<M: RowSubset + ?Sized, D: CrossValidationDatafit> ValidationFolds<'_, M, D>
             self.design.nrows() - self.assignments.fold_sizes().iter().max().unwrap();
         Ok(options.cross_validation(min_training, self.design.ncols()))
     }
+}
 
+impl<M: RowSubset + ?Sized, D: CrossValidationDatafit> ValidationFolds<'_, M, D> {
     fn fit_fold<Q, F: ValidationFit>(
         &self,
         fold: usize,

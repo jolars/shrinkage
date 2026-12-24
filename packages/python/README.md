@@ -256,9 +256,9 @@ input, Rust reads the buffers in chunks and writes directly into CSC storage.
 ### File-backed NumPy arrays
 
 Open a packed file with `numpy.memmap` or map a `.npy` file with `numpy.load`.
-Pass the mapping directly to `Problem` or `PenalizedRegressor` with
-`ProximalGradient` for a single fit. For mapped input, `PenalizedRegressor`
-selects this solver by default.
+Use `Problem` with `ProximalGradient` for single fits, explicit and automatic
+paths, and cross-validation. For mapped input, `PenalizedRegressor` selects this
+solver by default.
 
 ```python
 import numpy as np
@@ -269,6 +269,7 @@ y = np.load("response.npy")
 problem = Problem(X, Gaussian(y), ClusteredLasso(0.03, 0.02))
 fit = problem.fit_with(ProximalGradient())
 prediction = fit.predict(X)
+cv = problem.cross_validate_regularization_path_with(ProximalGradient())
 ```
 
 Use a two-dimensional mapping in C or Fortran order with `float32`, `float64`,
@@ -280,10 +281,12 @@ Flush pending writes and keep the file and mapping unchanged until the call
 returns. Views, including slices and transposes, and copy-on-write mappings are
 unsupported.
 
-Fitting runs serially with a file buffer of at most 256 KiB. Observation and
-coefficient vectors stay in memory. Paths, cross-validation, and coordinate
-descent require in-memory training data. You can predict from a mapping with any
-fitted model or path. Path prediction reads the file once per point.
+Fitting runs serially with a file buffer of at most 256 KiB. Cross-validation
+uses up to another 256 KiB to select rows. Each fold estimates preprocessing and
+automatic penalty strengths from its training rows. Observation vectors, row
+indices and fitted paths stay in memory. Coordinate descent requires in-memory
+training data. Prediction accepts a mapping with any fitted model or path and
+reads the file once per point.
 
 ## Citation
 

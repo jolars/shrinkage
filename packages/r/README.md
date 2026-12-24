@@ -5,8 +5,8 @@
 Fit regularized models with `shrinkage()`. Choose a loss and a penalty to fit
 one model, a regularization path, or a cross-validated path. The package accepts
 dense numeric matrices and sparse matrices in column-compressed (`dgCMatrix`) or
-row-compressed (`dgRMatrix`) form from Matrix. For single models, it also reads
-file-backed numeric and byte-encoded matrices in blocks.
+row-compressed (`dgRMatrix`) form from Matrix. It also reads file-backed numeric
+and byte-encoded matrices in blocks.
 
 ## Installation
 
@@ -44,13 +44,13 @@ predict(fit, x)
 
 ### File-backed designs
 
-For a single Gaussian or binomial logit fit, pass a `bigstatsr::FBM` or a
-complete `bigmemory::big.matrix` backed by one file. Shrinkage reads
-floating-point and integer data in blocks and computes in double precision. For
-a raw file, supply the dimensions and storage type with `file_matrix()`. Use
-`type = "integer"` for R integers written by `writeBin()` or `type = "int32"`
-when every signed 32-bit value is data. Missing values and integers that cannot
-be represented exactly as doubles raise an error.
+For Gaussian or binomial logit models, pass a `bigstatsr::FBM` or a complete
+`bigmemory::big.matrix` backed by one file. Shrinkage reads floating-point and
+integer data in blocks and computes in double precision. For a raw file, supply
+the dimensions and storage type with `file_matrix()`. Use `type = "integer"` for
+R integers written by `writeBin()` or `type = "int32"` when every signed 32-bit
+value is data. Missing values and integers that cannot be represented exactly as
+doubles raise an error.
 
 ```r
 path <- tempfile()
@@ -58,6 +58,12 @@ writeBin(as.double(x), path)
 design <- file_matrix(path, nrow(x), ncol(x))
 fit <- shrinkage(design, mtcars$mpg, penalty = penalty_ridge(0.1))
 predict(fit, design)
+cv <- shrinkage(
+  design,
+  mtcars$mpg,
+  penalty = path_auto(nlambda = 5),
+  cv = cv_options(nfolds = 3)
+)
 unlink(path)
 ```
 
@@ -66,9 +72,11 @@ For `bigstatsr::FBM.code256`, pass the object directly to `shrinkage()` and
 lookup table. Only codes that occur in the matrix need finite values. Two
 objects can share a backing file and use different tables.
 
-The default solver for these files is proximal gradient. Supply one penalty.
-Paths and cross-validation require in-memory training data. The file buffer uses
-at most 256 KiB. Coefficients and observation vectors stay in memory.
+The solver uses serial proximal gradient for single fits, explicit and automatic
+paths, and cross-validation. Each fold estimates preprocessing and automatic
+penalty strengths from its training rows. The file buffer uses at most 256 KiB.
+Cross-validation uses up to another 256 KiB to select rows. Observation vectors,
+row indices and fitted paths stay in memory.
 
 ### Other losses and paths
 

@@ -32,9 +32,9 @@ class Problem:
 
     ``x`` and the datafit's response are retained by reference until fitting.
     Each ``fit_with`` call copies in-memory arrays into Rust-owned storage.
-    With ``ProximalGradient``, a single fit also accepts a direct 2D
-    integer, float32 or float64 NumPy memmap in C or Fortran order, including
-    memory-mapped ``.npy`` files.
+    With ``ProximalGradient``, fits, paths and cross-validation accept direct
+    2D integer, float32 or float64 NumPy memmaps in C or Fortran order,
+    including memory-mapped ``.npy`` files.
     The solver streams blocks serially. Flush writes and keep the backing
     file unchanged during fitting. Views and copy-on-write modes are unsupported.
     The input contract and normalization presets match :class:`shrinkage.Lasso`.

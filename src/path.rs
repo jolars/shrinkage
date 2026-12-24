@@ -6,7 +6,7 @@ mod irls;
 #[cfg(feature = "parallel")]
 pub(crate) mod parallel;
 mod penalty;
-mod proximal;
+pub(crate) mod proximal;
 pub(crate) use proximal::null_state;
 
 pub use datafit::{NullModelDatafit, PathDatafit};

@@ -109,23 +109,7 @@ where
         return Err(invalid("training data must have at least one observation"));
     }
     let design = BufferedMatrix::with_buffer(*problem.design(), block_shape, buffer);
-    let validation = design
-        .scan(|row, col, block| {
-            if let Some(k) = block.values().iter().position(|v| !v.is_finite()) {
-                let (i, j) = block.coordinates(k);
-                return ControlFlow::Break((row + i, col + j));
-            }
-            ControlFlow::Continue(())
-        })
-        .map_err(|source| FitError::Backend {
-            operation: "validating buffered matrix entries",
-            source,
-        })?;
-    if let ControlFlow::Break((row, col)) = validation {
-        return Err(invalid(format!(
-            "invalid matrix entry at row {row}, column {col}: expected a finite value"
-        )));
-    }
+    validate_buffered(&design)?;
     let prepared = crate::problem::prepare_normalization(
         &design,
         problem.normalization(),
@@ -143,3 +127,29 @@ where
     )?;
     ProximalFit::from_solution(solution, design.into_preprocessing())
 }
+
+pub(crate) fn validate_buffered<M: ReadBlock<f64>, B: AsMut<[f64]>>(
+    design: &BufferedMatrix<M, f64, B>,
+) -> Result<(), FitError<M::Error>> {
+    let validation = design
+        .scan(|row, col, block| {
+            if let Some(k) = block.values().iter().position(|v| !v.is_finite()) {
+                let (i, j) = block.coordinates(k);
+                return ControlFlow::Break((row + i, col + j));
+            }
+            ControlFlow::Continue(())
+        })
+        .map_err(|source| FitError::Backend {
+            operation: "validating buffered matrix entries",
+            source,
+        })?;
+    if let ControlFlow::Break((row, col)) = validation {
+        return Err(invalid(format!(
+            "invalid matrix entry at row {row}, column {col}: expected a finite value"
+        )));
+    }
+    Ok(())
+}
+
+pub use crate::cross_validation::buffered::cross_validate_buffered;
+pub use crate::path::proximal::{BufferedPath, fit_buffered_path};

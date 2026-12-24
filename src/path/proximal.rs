@@ -290,3 +290,11 @@ where
         Ok((solution, deviance, termination))
     })
 }
+
+#[cfg(feature = "experimental-block-reader")]
+pub(crate) use buffered::solve;
+#[cfg(feature = "experimental-block-reader")]
+pub use buffered::{BufferedPath, fit_buffered_path};
+
+#[cfg(feature = "experimental-block-reader")]
+mod buffered;

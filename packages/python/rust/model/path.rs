@@ -392,3 +392,46 @@ impl PyModelPath {
         })
     }
 }
+
+// Share typed penalty conversion and fit records across the two file entry points.
+macro_rules! solve_file {
+    ($run:ident, $output:ident, $file:ident, $solver:ident, $response:ident,
+     $family:ident, $intercept:ident, $normalization:ident, $base:ident,
+     $request:ident $(, $cv:ident)?) => {{
+        use path::{PointFit, Request};
+        use shrinkage::experimental::BufferedPath;
+        let nfeatures = $file.reader.ncols();
+        let mut buffer = vec![0.; $file.block[0] * $file.block[1]];
+        macro_rules! solve {
+            ($template:expr, $points:expr, $record:expr) => {{
+                let candidates = match $points {
+                    Request::Explicit(points) => BufferedPath::Explicit(points),
+                    Request::Automatic(options) => BufferedPath::Automatic(options),
+                };
+                macro_rules! fit {
+                    ($datafit:expr) => {{
+                        let problem = PenalizedProblem::new(
+                            $file.reader.as_ref(),
+                            $datafit.fit_intercept($intercept),
+                            $template,
+                        ).normalize($normalization);
+                        shrinkage::experimental::$run(
+                            &problem, &$solver, candidates, $(&$cv,)? $file.block, &mut buffer,
+                        ).map_err(DetachedError::from)?
+                    }};
+                }
+                let result = match $family {
+                    Family::Gaussian => fit!(Gaussian::new(&$response)),
+                    Family::Binomial => fit!(Binomial::new(&$response)),
+                };
+                Ok($output::collect(
+                    result, $family, "proximal_gradient", nfeatures,
+                    |fit| PointFit::model(NativeFit::Proximal(Box::new(fit)), $family),
+                    $record,
+                ))
+            }};
+        }
+        path::with_penalty!($base, $request, solve, nfeatures)
+    }};
+}
+pub(super) use solve_file;
