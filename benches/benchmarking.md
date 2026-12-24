@@ -383,6 +383,63 @@ same explicit paths as above, median times were 131 versus 575.5 ms on 8190 by
 128 and 147 versus 559 ms on 2045 by 512. The selected indices and all seven
 reported accuracy measures matched the paired-scan results.
 
+### Larger Gaussian designs with more active predictors
+
+The [large-design runs](biglasso_cv_large.tsv) use Shrinkage `2f62de9`,
+LazyMatrix `6611856` and biglasso 1.7.2. The release build, single-thread
+settings, CPU, solver tolerances and alternating call order match the
+working-set comparison above. Each case uses one warmup per solver and four
+timed rounds. From the repository root, run
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for workload in '16000 1024 3' '16000 1024 102' '16000 1024 512' \
+                '8000 2048 205' '40000 1024 102'
+do
+  set -- $workload
+  taskset -c 4 Rscript benches/biglasso_cv.R "$1" "$2" gaussian 4 coordinate_descent "$3"
+done
+```
+
+The optional sixth argument sets the number of nonzero generating coefficients
+`k`. All design entries are independent standard normal draws. The first `k`
+columns in a random permutation receive random signs and magnitude
+`sqrt(1.89 / k)`. This holds the population signal variance at 1.89 with unit
+noise variance. At a fixed shape, changing `k` preserves the matrix, signs,
+noise and fold assignments. Both solvers use the same eight log-spaced penalties
+from 0.8 to 0.04 times the coefficient magnitude. Absolute penalties therefore
+vary with `k`. The three-signal control uses this same rule.
+
+The script independently checks each solver's full-data path after warmup. It
+verifies that each timed fit reproduces the warmup coefficients, mean scores and
+selected index exactly. The five extra output fields give `k`, then the number
+of nonzero slopes for Shrinkage and biglasso at the selected penalty and again
+at the smallest penalty. The intercept is excluded.
+
+Median five-fold CV times include the full-data fit. The files occupy 125 MiB
+for the first four cases and 312.5 MiB for the last. Each shape uses one seeded
+design with a warm file cache.
+
+  | Shape         | Signals | Selected slopes | Shrinkage (s) | biglasso (s) |
+  | ------------- | ------: | --------------: | ------------: | -----------: |
+  | 16000 by 1024 |       3 |               3 |         2.038 |        1.875 |
+  | 16000 by 1024 |     102 |             380 |         6.723 |        6.441 |
+  | 16000 by 1024 |     512 |             840 |        14.822 |       17.191 |
+  | 8000 by 2048  |     205 |             542 |        11.554 |       14.341 |
+  | 40000 by 1024 |     102 |             369 |        16.747 |       10.325 |
+
+On the same 16000 by 1024 matrix, biglasso took less time with 3 and 102
+signals. Shrinkage took 14% less time with 512 signals. At about 10% signal
+density, Shrinkage took 19% less time on the widest design and 62% more on the
+tallest. The paths also differed in how many slopes entered the model. At the
+weakest penalty, the widest design had 1499 nonzero slopes and the tallest had 369.
+
+Both solvers selected the same penalty and the same number of slopes in each
+case. The three-signal control and the tallest case selected the weakest penalty
+on the grid. Across all paths, the largest absolute differences were 2.07e-7 in
+mean CV error, 8.92e-7 in coefficients and 1.45e-11 in objective value (rounded
+up).
+
 ## File-backed proximal fits
 
 Use the `buffered-matrix` branch of both repositories for access hints. The

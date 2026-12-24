@@ -3,18 +3,32 @@ library(shrinkage)
 library(biglasso)
 source("benches/common/cv_quality.R")
 
-compare <- function(n, p, family, rounds, solver = "proximal_gradient") {
+compare <- function(n, p, family, rounds, solver = "proximal_gradient", signals = NULL) {
   stopifnot(n %% 5 == 0, n >= 10, p >= 3, rounds >= 1,
             family %in% c("gaussian", "binomial"))
   set.seed(42)
   x <- matrix(rnorm(n * p), n)
-  eta <- x[, 1] - 0.8 * x[, 2] + 0.5 * x[, 3]
+  if (is.null(signals)) {
+    eta <- x[, 1] - 0.8 * x[, 2] + 0.5 * x[, 3]
+  } else {
+    stopifnot(family == "gaussian", signals >= 1, signals <= p)
+    # Draw the entire permutation and sign vector to keep noise and folds
+    # identical across signal counts at a given shape.
+    support <- sample.int(p)[seq_len(signals)]
+    beta <- numeric(p)
+    amplitude <- sqrt(1.89 / signals)
+    beta[support] <- sample(c(-1, 1), p, replace = TRUE)[support] * amplitude
+    eta <- drop(x %*% beta)
+  }
   gaussian <- family == "gaussian"
   y <- if (gaussian) eta + rnorm(n) else rbinom(n, 1, plogis(eta))
   ids <- sample(rep_len(1:5, n))
   cv <- cv_options(foldid = ids, metric = if (gaussian) "mse" else "deviance")
   loss <- if (gaussian) loss_gaussian() else loss_binomial()
   lambda <- (if (gaussian) 0.8 else 0.12) * 10^seq(0, -1, length.out = 8)
+  if (!is.null(signals)) {
+    lambda <- amplitude * exp(seq(log(0.8), log(0.04), length.out = 8))
+  }
   path <- path_explicit(lapply(lambda, penalty_l1))
   file <- bigmemory::filebacked.big.matrix(
     n, p, type = "double", backingpath = tempdir(), backingfile = "design.bin",
@@ -44,13 +58,18 @@ compare <- function(n, p, family, rounds, solver = "proximal_gradient") {
                 max(abs(qa["objective", ] - qb["objective", ])),
                 max(qa["kkt", ]), max(qb["kkt", ]),
                 max(qa["gap", ]), max(qb["gap", ]))
+    if (!is.null(signals)) {
+      errors <- c(errors, signals, sum(ca[-1, b$min] != 0), sum(cb[-1, b$min] != 0),
+                  sum(ca[-1, length(lambda)] != 0), sum(cb[-1, length(lambda)] != 0))
+    }
     stopifnot(a$selected_index == b$min, errors[1] < 1e-5, errors[2] < 1e-4,
               errors[3] < 1e-8, max(errors[4:5]) < 2e-6)
     errors
   }
 
   methods <- c("shrinkage", "biglasso")
-  check(fit(methods[1]), fit(methods[2]))
+  warm <- lapply(methods, fit)
+  reference <- check(warm[[1]], warm[[2]])
   for (i in seq_len(rounds)) {
     results <- list()
     times <- numeric()
@@ -60,7 +79,19 @@ compare <- function(n, p, family, rounds, solver = "proximal_gradient") {
       results[[method]] <- fit(method)
       times[method] <- (proc.time() - start)[[3]]
     }
-    errors <- check(results$shrinkage, results$biglasso)
+    # Avoid repeated dense quality scans for identical solver outputs.
+    if (!is.null(signals)) {
+      a <- results$shrinkage
+      b <- results$biglasso
+      stopifnot(identical(a$mean_scores, warm[[1]]$mean_scores),
+                identical(a$selected_index, warm[[1]]$selected_index),
+                identical(coef(a$path), coef(warm[[1]]$path)),
+                identical(b$cve, warm[[2]]$cve), identical(b$min, warm[[2]]$min),
+                identical(as.matrix(b$fit$beta), as.matrix(warm[[2]]$fit$beta)))
+      errors <- reference
+    } else {
+      errors <- check(results$shrinkage, results$biglasso)
+    }
     cat(n, p, family, i, times[methods], results$biglasso$min, errors, sep = "\t")
     cat("\n")
   }
@@ -68,4 +99,5 @@ compare <- function(n, p, family, rounds, solver = "proximal_gradient") {
 
 args <- commandArgs(TRUE)
 compare(as.integer(args[1]), as.integer(args[2]), args[3], as.integer(args[4]),
-        if (length(args) >= 5) args[5] else "proximal_gradient")
+        if (length(args) >= 5) args[5] else "proximal_gradient",
+        if (length(args) >= 6) as.integer(args[6]) else NULL)
