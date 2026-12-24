@@ -26,6 +26,41 @@ PENALTY = ClusteredLasso(0.03, 0.02)
 
 
 class BufferedTests(unittest.TestCase):
+    def test_integer_mappings(self) -> None:
+        for kind in ("i1", "u1", "i2", "u2", "i4", "u4", "i8", "u8"):
+            for order in ("C", "F"):
+                endian = "<" if order == "C" else ">"
+                x = np.arange(60).reshape(20, 3) % 13
+                if kind.startswith("i"):
+                    x -= 5
+                path = self.directory / f"{kind}-{order}.npy"
+                np.save(path, x.astype(endian + kind, order=order))
+                mapped = np.load(path, mmap_mode="r")
+                loss = Gaussian(x[:, 0].astype(float))
+                dense = Problem(x.astype(float), loss, PENALTY).fit_with(
+                    ProximalGradient()
+                )
+                fit = Problem(mapped, loss, PENALTY).fit_with(ProximalGradient())
+                np.testing.assert_allclose(
+                    fit.coefficients, dense.coefficients, atol=1e-8
+                )
+                np.testing.assert_allclose(
+                    fit.predict(mapped), dense.predict(x.astype(float)), atol=1e-8
+                )
+
+    def test_inexact_integer_mapping(self) -> None:
+        path = self.directory / "wide.npy"
+        x = np.zeros((20, 3), dtype="u8")
+        x[-1, -1] = 2**53 + 1
+        np.save(path, x)
+        mapped = np.load(path, mmap_mode="r")
+        loss = Gaussian(np.arange(20.0))
+        with self.assertRaisesRegex(RuntimeError, "exact"):
+            Problem(mapped, loss, PENALTY).fit_with(ProximalGradient())
+        fit = Problem(x.astype(float), loss, PENALTY).fit_with(ProximalGradient())
+        with self.assertRaisesRegex(RuntimeError, "exact"):
+            fit.predict(mapped)
+
     def setUp(self) -> None:
         self.directory = Path(self.enterContext(TemporaryDirectory()))
 

@@ -4,12 +4,12 @@ use pyo3::exceptions::{PyFloatingPointError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use shrinkage::experimental::{DEFAULT_BLOCK_ELEMENTS, buffered_block_shape};
 use shrinkage::lazymatrix::{
-    BinaryLayout, BinaryMatrix, BufferedMatrix, ByteOrder, MatVecInto, MatrixShape, ReadBlock,
-    WidenF32,
+    BinaryLayout, BinaryMatrix, BufferedMatrix, ByteOrder, IntegerMatrix, MatVecInto, MatrixShape,
+    ReadBlock, WidenF32,
 };
 use std::path::PathBuf;
 
-type Metadata = (PathBuf, u64, usize, usize, bool, bool, bool);
+type Metadata = (PathBuf, u64, usize, usize, bool, bool, String);
 
 type Reader = dyn ReadBlock<f64, Error = std::io::Error> + Send + Sync;
 
@@ -26,7 +26,7 @@ impl FileDesign {
             .import("shrinkage._buffered")?
             .call_method1("metadata", (x,))?
             .extract()?;
-        let Some((path, offset, rows, cols, fortran, little, single)) = metadata else {
+        let Some((path, offset, rows, cols, fortran, little, dtype)) = metadata else {
             return Ok(None);
         };
         let endian = if little {
@@ -39,16 +39,24 @@ impl FileDesign {
         } else {
             BinaryLayout::RowMajor
         };
-        let reader: Box<Reader> = if single {
-            let file =
-                BinaryMatrix::<f32>::open_with_options(path, [rows, cols], layout, endian, offset)
-                    .map_err(|e| PyValueError::new_err(e.to_string()))?;
-            Box::new(WidenF32::new(file))
-        } else {
-            Box::new(
-                BinaryMatrix::<f64>::open_with_options(path, [rows, cols], layout, endian, offset)
-                    .map_err(|e| PyValueError::new_err(e.to_string()))?,
-            )
+        macro_rules! open {
+            ($reader:ty) => {
+                <$reader>::open_with_options(path, [rows, cols], layout, endian, offset)
+                    .map_err(|e| PyValueError::new_err(e.to_string()))?
+            };
+        }
+        let reader: Box<Reader> = match dtype.as_str() {
+            "float32" => Box::new(WidenF32::new(open!(BinaryMatrix<f32>))),
+            "float64" => Box::new(open!(BinaryMatrix<f64>)),
+            "int8" => Box::new(open!(IntegerMatrix<i8>)),
+            "uint8" => Box::new(open!(IntegerMatrix<u8>)),
+            "int16" => Box::new(open!(IntegerMatrix<i16>)),
+            "uint16" => Box::new(open!(IntegerMatrix<u16>)),
+            "int32" => Box::new(open!(IntegerMatrix<i32>)),
+            "uint32" => Box::new(open!(IntegerMatrix<u32>)),
+            "int64" => Box::new(open!(IntegerMatrix<i64>)),
+            "uint64" => Box::new(open!(IntegerMatrix<u64>)),
+            _ => return Err(PyValueError::new_err("invalid memmap dtype")),
         };
         let block = buffered_block_shape(reader.as_ref(), DEFAULT_BLOCK_ELEMENTS);
         Ok(Some(Self { reader, block }))

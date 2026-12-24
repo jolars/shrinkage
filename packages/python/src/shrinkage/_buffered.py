@@ -9,8 +9,8 @@ from pathlib import Path
 import numpy as np
 
 
-def metadata(x: object) -> tuple[Path, int, int, int, bool, bool, bool] | None:
-    """Return file, offset, shape, layout, byte order and precision flags."""
+def metadata(x: object) -> tuple[Path, int, int, int, bool, bool, str] | None:
+    """Return file, offset, shape, layout, byte order and dtype."""
     if not isinstance(x, np.memmap):
         # np.asarray strips the subclass but retains the original mapping.
         base = x
@@ -25,8 +25,19 @@ def metadata(x: object) -> tuple[Path, int, int, int, bool, bool, bool] | None:
         raise ValueError("expected an open, file-backed memmap without copy-on-write")
     if x.ndim != 2 or not (x.flags.c_contiguous or x.flags.f_contiguous):
         raise ValueError("expected a contiguous two-dimensional memmap")
-    if x.dtype.kind != "f" or x.itemsize not in (4, 8):
-        raise TypeError("memmap must contain float32 or float64 values")
+    if x.dtype.name not in (
+        "float32",
+        "float64",
+        "int8",
+        "uint8",
+        "int16",
+        "uint16",
+        "int32",
+        "uint32",
+        "int64",
+        "uint64",
+    ):
+        raise TypeError("memmap must contain float32, float64 or integer values")
     little = sys.byteorder == "little" if x.dtype.isnative else x.dtype.byteorder == "<"
     return (
         Path(x.filename),
@@ -34,5 +45,5 @@ def metadata(x: object) -> tuple[Path, int, int, int, bool, bool, bool] | None:
         *x.shape,
         x.flags.f_contiguous,
         little,
-        x.itemsize == 4,
+        x.dtype.name,
     )

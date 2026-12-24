@@ -3,8 +3,8 @@
 use extendr_api::{Result, prelude::*};
 use shrinkage_core::experimental::{DEFAULT_BLOCK_ELEMENTS, buffered_block_shape};
 use shrinkage_core::lazymatrix::{
-    BinaryLayout, BinaryMatrix, BufferedMatrix, ByteLookupMatrix, ByteOrder, MatVecInto,
-    MatrixShape, ReadBlock, WidenF32,
+    BinaryLayout, BinaryMatrix, BufferedMatrix, ByteLookupMatrix, ByteOrder, IntegerMatrix,
+    MatVecInto, MatrixShape, ReadBlock, WidenF32,
 };
 
 use crate::{error, field, penalty::string};
@@ -40,7 +40,30 @@ impl FileDesign {
         }
         let path = string(design, "path")?;
         let storage = string(design, "type")?;
+        macro_rules! integer {
+            ($ty:ty) => {
+                IntegerMatrix::<$ty>::open_with_options(
+                    path,
+                    [rows, cols],
+                    layout,
+                    endian,
+                    offset as u64,
+                )
+                .map_err(error)?
+            };
+        }
         let reader: Box<Reader> = match storage.as_str() {
+            "int8_na" => Box::new(integer!(i8).with_missing_value(i8::MIN)),
+            "int16_na" => Box::new(integer!(i16).with_missing_value(i16::MIN)),
+            "integer" => Box::new(integer!(i32).with_missing_value(i32::MIN)),
+            "int8" => Box::new(integer!(i8)),
+            "uint8" => Box::new(integer!(u8)),
+            "int16" => Box::new(integer!(i16)),
+            "uint16" => Box::new(integer!(u16)),
+            "int32" => Box::new(integer!(i32)),
+            "uint32" => Box::new(integer!(u32)),
+            "int64" => Box::new(integer!(i64)),
+            "uint64" => Box::new(integer!(u64)),
             "code256" => {
                 let code = field(design, "code")?;
                 let table = code

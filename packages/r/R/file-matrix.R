@@ -1,12 +1,16 @@
-#' Describe a file of packed floating-point values
+#' Describe a file of packed numeric values
 #'
-#' @param path Path to a binary file of consecutive floating-point values.
+#' @param path Path to a binary file of consecutive numeric values.
 #' @param nrow,ncol Numbers of observations and features.
 #' @param layout Storage order. R writes matrices in column-major order.
 #' @param endian Byte order of the stored values. Defaults to the host byte order.
 #' @param offset Number of header bytes before the first value.
-#' @param type Storage precision. Use `"double"` for 64-bit values and `"float"`
-#'   for 32-bit values. Both use double precision for fitting and prediction.
+#' @param type Storage type. Use `"double"` or `"float"` for 64- or 32-bit
+#'   floating-point values. Use `"integer"` for R integers written by
+#'   `writeBin()`, where the minimum 32-bit integer represents `NA`.
+#'   Types `"int8"` through `"int64"` and `"uint8"` through `"uint64"` treat
+#'   all signed or unsigned integers as data. Values must be exactly
+#'   representable in double precision.
 #' @return A file descriptor for [shrinkage()] and `predict()`.
 #' @details
 #' For a single Gaussian or binomial logit fit, supply a complete penalty.
@@ -16,9 +20,10 @@
 #' so it does not keep the file open.
 #'
 #' You can also pass a `bigstatsr::FBM` or a complete `bigmemory::big.matrix`
-#' backed by one file with float or double storage. For these objects the
-#' float missing-value code (`2^-126`) is rejected. Raw files preserve this
-#' value. Missing and nonfinite entries are unsupported. Flush pending writes
+#' backed by one file. Both packages support floating-point and integer
+#' storage. Shrinkage rejects their missing-value codes for signed integers
+#' (the minimum value) and floats (`2^-126`). Raw bytes and unsigned integers
+#' use their full range. Missing and nonfinite entries are unsupported. Flush pending writes
 #' before fitting. Submatrices and separated columns are unsupported.
 #'
 #' Pass a `bigstatsr::FBM.code256` object directly to [shrinkage()] or
@@ -40,7 +45,8 @@ file_matrix <- function(
   layout = c("column-major", "row-major"),
   endian = .Platform$endian,
   offset = 0,
-  type = c("double", "float")
+  type = c("double", "float", "integer", "int8", "uint8", "int16", "uint16",
+           "int32", "uint32", "int64", "uint64")
 ) {
   if (!is.character(path) || length(path) != 1L || is.na(path) || !nzchar(path)) {
     stop("path must be a nonempty file name", call. = FALSE)
@@ -78,8 +84,8 @@ file_design <- function(x) {
     if (!identical(info$sharedType, "FileBacked") || isTRUE(info$separated) ||
         info$nrow != info$totalRows || info$ncol != info$totalCols ||
         info$rowOffset[1L] != 0 || info$colOffset[1L] != 0 ||
-        !info$type %in% c("double", "float")) {
-      stop("expected a complete file-backed double or float big.matrix in one file", call. = FALSE)
+        !info$type %in% c("double", "float", "integer", "short", "char", "raw")) {
+      stop("expected a complete file-backed big.matrix in one file", call. = FALSE)
     }
     return(package_file(
       file.path(info$dirname, info$filename), info$nrow, info$ncol, info$type
@@ -99,8 +105,9 @@ file_design <- function(x) {
       descriptor$code <- as.double(code)
       return(descriptor)
     }
-    if (class(x)[1L] != "FBM" || !x$type_chr %in% c("double", "float")) {
-      stop("expected a double or float FBM or an FBM.code256", call. = FALSE)
+    if (class(x)[1L] != "FBM" ||
+        !x$type_chr %in% c("double", "float", "integer", "raw", "unsigned char", "unsigned short")) {
+      stop("expected an FBM or an FBM.code256", call. = FALSE)
     }
     return(package_file(x$backingfile, x$nrow, x$ncol, x$type_chr))
   }
@@ -108,7 +115,10 @@ file_design <- function(x) {
 }
 
 package_file <- function(path, nrow, ncol, type) {
-  descriptor <- unclass(file_matrix(path, nrow, ncol, type = type))
-  if (type == "float") descriptor$type <- "float_na"
+  descriptor <- unclass(file_matrix(path, nrow, ncol))
+  descriptor$type <- switch(type,
+    float = "float_na", char = "int8_na", short = "int16_na",
+    raw = , "unsigned char" = "uint8", "unsigned short" = "uint16", type
+  )
   descriptor
 }

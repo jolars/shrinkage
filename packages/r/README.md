@@ -6,7 +6,7 @@ Fit regularized models with `shrinkage()`. Choose a loss and a penalty to fit
 one model, a regularization path, or a cross-validated path. The package accepts
 dense numeric matrices and sparse matrices in column-compressed (`dgCMatrix`) or
 row-compressed (`dgRMatrix`) form from Matrix. For single models, it also reads
-file-backed float, double, and byte-encoded matrices in blocks.
+file-backed numeric and byte-encoded matrices in blocks.
 
 ## Installation
 
@@ -45,10 +45,12 @@ predict(fit, x)
 ### File-backed designs
 
 For a single Gaussian or binomial logit fit, pass a `bigstatsr::FBM` or a
-complete `bigmemory::big.matrix` backed by one file. Both float and double
-storage are supported. For a raw file, supply the dimensions with
-`file_matrix()`. Use `type = "float"` for 32-bit files. Shrinkage widens each
-block to double precision before fitting or predicting.
+complete `bigmemory::big.matrix` backed by one file. Shrinkage reads
+floating-point and integer data in blocks and computes in double precision. For
+a raw file, supply the dimensions and storage type with `file_matrix()`. Use
+`type = "integer"` for R integers written by `writeBin()` or `type = "int32"`
+when every signed 32-bit value is data. Missing values and integers that cannot
+be represented exactly as doubles raise an error.
 
 ```r
 path <- tempfile()

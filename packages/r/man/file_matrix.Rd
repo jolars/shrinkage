@@ -2,7 +2,7 @@
 % Please edit documentation in R/file-matrix.R
 \name{file_matrix}
 \alias{file_matrix}
-\title{Describe a file of packed floating-point values}
+\title{Describe a file of packed numeric values}
 \usage{
 file_matrix(
   path,
@@ -11,11 +11,12 @@ file_matrix(
   layout = c("column-major", "row-major"),
   endian = .Platform$endian,
   offset = 0,
-  type = c("double", "float")
+  type = c("double", "float", "integer", "int8", "uint8", "int16", "uint16", "int32",
+    "uint32", "int64", "uint64")
 )
 }
 \arguments{
-\item{path}{Path to a binary file of consecutive floating-point values.}
+\item{path}{Path to a binary file of consecutive numeric values.}
 
 \item{nrow, ncol}{Numbers of observations and features.}
 
@@ -25,14 +26,18 @@ file_matrix(
 
 \item{offset}{Number of header bytes before the first value.}
 
-\item{type}{Storage precision. Use \code{"double"} for 64-bit values and \code{"float"}
-for 32-bit values. Both use double precision for fitting and prediction.}
+\item{type}{Storage type. Use \code{"double"} or \code{"float"} for 64- or 32-bit
+floating-point values. Use \code{"integer"} for R integers written by
+\code{writeBin()}, where the minimum 32-bit integer represents \code{NA}.
+Types \code{"int8"} through \code{"int64"} and \code{"uint8"} through \code{"uint64"} treat
+all signed or unsigned integers as data. Values must be exactly
+representable in double precision.}
 }
 \value{
 A file descriptor for \code{\link[=shrinkage]{shrinkage()}} and \code{predict()}.
 }
 \description{
-Describe a file of packed floating-point values
+Describe a file of packed numeric values
 }
 \details{
 For a single Gaussian or binomial logit fit, supply a complete penalty.
@@ -42,9 +47,10 @@ throughout fitting and prediction. A descriptor contains a path and metadata,
 so it does not keep the file open.
 
 You can also pass a \code{bigstatsr::FBM} or a complete \code{bigmemory::big.matrix}
-backed by one file with float or double storage. For these objects the
-float missing-value code (\code{2^-126}) is rejected. Raw files preserve this
-value. Missing and nonfinite entries are unsupported. Flush pending writes
+backed by one file. Both packages support floating-point and integer
+storage. Shrinkage rejects their missing-value codes for signed integers
+(the minimum value) and floats (\code{2^-126}). Raw bytes and unsigned integers
+use their full range. Missing and nonfinite entries are unsupported. Flush pending writes
 before fitting. Submatrices and separated columns are unsupported.
 
 Pass a \code{bigstatsr::FBM.code256} object directly to \code{\link[=shrinkage]{shrinkage()}} or

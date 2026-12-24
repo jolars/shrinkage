@@ -427,8 +427,8 @@
   files.
 - [x] Support `bigstatsr::FBM.code256` for buffered fits and predictions. Reject
   nonfinite codes only when they occur in the data.
-- [ ] Support other integer and encoded storage through LazyMatrix block
-  conversion. Resolve dtype, missing values, and encoding in the bindings.
+- [x] Stream packed signed and unsigned integers in R and Python. Preserve R
+  missing-value conventions and reject inexact conversions to doubles.
 - [ ] Stream training and validation rows for file-backed cross-validation. Fit
   normalization on training rows alone and compare fold predictions and
   scores with in-memory designs.

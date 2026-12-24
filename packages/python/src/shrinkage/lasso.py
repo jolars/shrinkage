@@ -244,9 +244,9 @@ class LassoFit:
         """Predict from dense or sparse input, returning shape ``(n_samples,)``.
 
         Use training-column order. The fitting input contract also applies here,
-        with empty batches allowed. Prediction also streams direct float32
-        and float64 NumPy memmaps. Keep inputs unchanged until return. Prediction uses
-        original-scale parameters and never refits preprocessing.
+        with empty batches allowed. Prediction also streams direct integer,
+        float32 and float64 NumPy memmaps. Keep inputs unchanged until return.
+        Prediction uses original-scale parameters and never refits preprocessing.
         Invalid shapes or values raise ``TypeError`` or ``ValueError``;
         nonfinite prediction arithmetic raises ``FloatingPointError``.
         """

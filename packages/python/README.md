@@ -271,12 +271,14 @@ fit = problem.fit_with(ProximalGradient())
 prediction = fit.predict(X)
 ```
 
-Use a two-dimensional `float32` or `float64` mapping in C or Fortran order.
-Shrinkage converts each `float32` block to `float64` in place before computing
-statistics, fitting, or predicting. Both byte orders and nonzero file offsets
-are supported. Shrinkage reopens the file by name. Flush pending writes and keep
-the file and mapping unchanged until the call returns. Views, including slices
-and transposes, and copy-on-write mappings are unsupported.
+Use a two-dimensional mapping in C or Fortran order with `float32`, `float64`,
+or signed or unsigned 8-, 16-, 32-, or 64-bit integers. Shrinkage converts each
+block to `float64` in place. It treats all integers as data and rejects any
+64-bit value that cannot be represented exactly as a double. Both byte orders
+and nonzero file offsets are supported. Shrinkage reopens the file by name.
+Flush pending writes and keep the file and mapping unchanged until the call
+returns. Views, including slices and transposes, and copy-on-write mappings are
+unsupported.
 
 Fitting runs serially with a file buffer of at most 256 KiB. Observation and
 coefficient vectors stay in memory. Paths, cross-validation, and coordinate

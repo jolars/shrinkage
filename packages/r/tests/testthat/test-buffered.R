@@ -86,8 +86,6 @@ test_that("bigstatsr supports double and float FBMs without materialization", {
   check_buffered(single, x)
   single[1, 1] <- NA_real_
   expect_error(shrinkage(single, 1:11, penalty = penalty_ridge(0.1)), "finite")
-  expect_error(design(bigstatsr::FBM(11, 3, type = "integer")), "double")
-  expect_error(design(bigstatsr::FBM(11, 3, type = "unsigned char")), "double")
 })
 
 test_that("a column larger than the block buffer retains all rows", {
@@ -166,4 +164,52 @@ test_that("FBM.code256 decodes the final partial block of a long column", {
   reference <- shrinkage(dense, y, penalty = p, solver = "proximal_gradient")
   expect_equal(unname(coef(fit)), unname(coef(reference)), tolerance = 1e-8)
   expect_equal(predict(fit, x), predict(reference, dense), tolerance = 1e-8)
+})
+
+test_that("integer files preserve raw values and recognize R integer NA", {
+  x <- matrix((1:33 * 7) %% 13 - 2, 11)
+  path <- withr::local_tempfile()
+  writeBin(as.integer(x), path, size = 2, endian = "big")
+  check_buffered(file_matrix(path, 11, 3, endian = "big", type = "int16"), x)
+  writeBin(replace(as.integer(x), 19, NA_integer_), path)
+  input <- file_matrix(path, 11, 3, type = "integer")
+  fit <- shrinkage(x, 1:11, penalty = penalty_ridge(0.1))
+  expect_error(shrinkage(input, 1:11, penalty = penalty_ridge(0.1)), "finite")
+  expect_error(predict(fit, input), "nonfinite")
+  x[19] <- -2^31
+  expect_equal(predict(fit, file_matrix(path, 11, 3, type = "int32")), predict(fit, x))
+})
+
+test_that("bigmemory integer files respect signed missing values", {
+  skip_if_not_installed("bigmemory")
+  for (kind in c("char", "short", "integer", "raw")) {
+    bm <- bigmemory::filebacked.big.matrix(
+      11, 3, backingpath = withr::local_tempdir(), backingfile = "x.bin",
+      descriptorfile = "x.desc", type = kind
+    )
+    x <- matrix((1:33 * 7) %% 13, 11)
+    if (kind == "raw") x[1] <- 255 else x[1] <- -5
+    suppressWarnings(bm[,] <- if (kind == "raw") as.raw(x) else as.integer(x))
+    bigmemory::flush(bm)
+    check_buffered(bm, x)
+    if (kind != "raw") {
+      suppressWarnings(bm[1, 1] <- NA_integer_)
+      bigmemory::flush(bm)
+      expect_error(shrinkage(bm, 1:11, penalty = penalty_ridge(0.1)), "finite")
+    }
+  }
+})
+
+test_that("ordinary integer FBMs keep unsigned endpoints and reject signed NA", {
+  skip_if_not_installed("bigstatsr")
+  for (kind in c("integer", "raw", "unsigned char", "unsigned short")) {
+    x <- matrix((1:33 * 7) %% 13, 11)
+    x[1] <- switch(kind, integer = -5, "unsigned short" = 65535, 255)
+    fbm <- bigstatsr::FBM(11, 3, type = kind, init = x)
+    check_buffered(fbm, x)
+    if (kind == "integer") {
+      fbm[1, 1] <- NA_integer_
+      expect_error(shrinkage(fbm, 1:11, penalty = penalty_ridge(0.1)), "finite")
+    }
+  }
 })

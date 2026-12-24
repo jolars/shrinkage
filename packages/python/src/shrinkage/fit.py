@@ -165,7 +165,7 @@ class ProximalFit:
         """Predict means or logits, returning float64 shape ``(n_samples,)``.
 
         Binomial predictions are logits, not probabilities or class labels.
-        Zero rows are allowed. Direct float32 and float64 NumPy memmaps
+        Zero rows are allowed. Direct integer, float32 and float64 NumPy memmaps
         are read in blocks. Other inputs are copied before releasing the GIL. Keep
         inputs unchanged until return.
         Prediction uses original-scale coefficients without refitting any

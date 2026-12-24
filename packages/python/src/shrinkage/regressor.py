@@ -57,7 +57,7 @@ class PenalizedRegressor:
     Coefficients, intercept, and predictions use the original input scale.
 
     Fitting accepts dense numeric array-like or SciPy CSC or CSR input and returns
-    this estimator. For direct float32 or float64 NumPy memmaps, use
+    this estimator. For direct integer, float32 or float64 NumPy memmaps, use
     :class:`ProximalGradient` (the default for mapped inputs) with a single penalty.
     Fitted attributes include ``coef_``, ``intercept_``, ``n_features_in_``,
     ``n_iter_``, ``objective_``, and ``termination_``. Check ``termination_``
