@@ -19,6 +19,16 @@ pub(crate) trait Design {
     // both workspace vectors intact to avoid copies during full checks.
     #[allow(clippy::ptr_arg)]
     fn dots(&self, x: &Vec<f64>, sum: f64, out: &mut Vec<f64>) -> Result<(), Self::Error>;
+    fn paired_dots(
+        &self,
+        inputs: [(&Vec<f64>, f64); 2],
+        outputs: [&mut Vec<f64>; 2],
+    ) -> Result<(), Self::Error> {
+        for ((x, sum), out) in inputs.into_iter().zip(outputs) {
+            self.dots(x, sum, out)?;
+        }
+        Ok(())
+    }
     fn build_gram(&self, work: &mut Workspace, intercept: bool, kernel: Option<Self::Kernel>);
 }
 
@@ -119,6 +129,19 @@ mod buffered {
         fn dots(&self, x: &Vec<f64>, _: f64, out: &mut Vec<f64>) -> Result<(), Self::Error> {
             self.0
                 .mat_transpose_vec_into(x, out)
+                .map_err(|source| FitError::Backend {
+                    operation: "computing buffered column correlations",
+                    source,
+                })
+        }
+        fn paired_dots(
+            &self,
+            [(x, _), (y, _)]: [(&Vec<f64>, f64); 2],
+            [u, v]: [&mut Vec<f64>; 2],
+        ) -> Result<(), Self::Error> {
+            self.0
+                .data()
+                .mat_transpose_vec_pair_into(self.0.normalization(), [x, y], [u, v])
                 .map_err(|source| FitError::Backend {
                     operation: "computing buffered column correlations",
                     source,

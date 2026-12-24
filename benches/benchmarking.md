@@ -321,6 +321,38 @@ taller case with one warmup and ten fits recorded 853 of 1,212 native CV samples
 `8192 128 gaussian 10 column coordinate_descent` and filter stacks to
 `cross_validation::buffered::run`.
 
+### Paired primal and dual correlations
+
+A full Gaussian lasso check can compute the residual and dual certificate
+correlations in one scan. The two sums remain independent because centering the
+certificate changes its entries. A fixed-intercept fit still reuses a single
+product when the scaled residual preserves the information needed for the KKT
+check.
+
+The baseline uses Shrinkage `7a56334` with LazyMatrix `84e7599`. The paired
+build uses LazyMatrix `6611856`. Both use the same release settings and
+warm-cache workloads as above. Run the automatic-path loop above with
+`4 column coordinate_descent` for timing and zero rounds for counters. For each
+shape, run the baseline, paired build, paired build and baseline in separate
+processes with one warmup each. Times are median milliseconds over eight fits
+with the observed range in parentheses.
+
+  | Shape       | Separate scans | Paired scan   | Read calls before and after | GiB returned before and after |
+  | ----------- | -------------: | ------------: | --------------------------: | ----------------------------: |
+  | 8192 by 128 |  218 (217–219) | 179 (178–182) |            20,592 to 14,448 |                  2.08 to 1.33 |
+  | 2048 by 512 |  244 (243–246) | 200 (200–200) |            66,620 to 47,580 |                  2.09 to 1.31 |
+
+Elapsed time fell by 18% on both shapes. Linux charged zero storage bytes. The
+serialized fold scores, fold penalties, selected indices, full-data coefficients
+and refit diagnostics matched byte for byte. Repeating the tall-case profile
+gave 645 of 1,025 native CV samples (63%) in full checks.
+
+The [repeated comparison with biglasso](biglasso_cv_paired.tsv) uses the same
+explicit penalties and six-round command as the previous coordinate descent
+comparison. Median times were 178 versus 574 ms on 8190 by 128 and 197 versus
+559 ms on 2045 by 512. The selected indices and all seven accuracy measures
+matched the earlier comparison.
+
 ## File-backed proximal fits
 
 Use the `buffered-matrix` branch of both repositories for access hints. The

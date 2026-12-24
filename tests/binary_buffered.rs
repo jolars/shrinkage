@@ -395,7 +395,11 @@ fn buffered_lasso_reads_active_columns_and_retries_failed_sweeps() {
     use shrinkage::lazymatrix::{DenseBlock, MatrixErrorType, MatrixShape};
     use shrinkage::{CoordinateDescent, L1};
     use std::{cell::Cell, io, ops::Range};
-    struct Source(Cell<usize>, Cell<bool>);
+    struct Source {
+        column_reads: Cell<usize>,
+        fail_once: Cell<bool>,
+        check_reads: Cell<usize>,
+    }
     impl MatrixShape for Source {
         fn nrows(&self) -> usize {
             64
@@ -422,13 +426,17 @@ fn buffered_lasso_reads_active_columns_and_retries_failed_sweeps() {
             buf: &'a mut [f64],
         ) -> io::Result<DenseBlock<'a, f64>> {
             assert!(rows.len() * cols.len() <= 128);
+            // After column summaries, only full checks read two columns.
+            if self.column_reads.get() >= 32 && cols.len() == 2 {
+                self.check_reads.set(self.check_reads.get() + 1);
+            }
             if cols.len() == 1 {
-                self.0.set(self.0.get() + 1);
+                self.column_reads.set(self.column_reads.get() + 1);
                 // After the summaries, only the first column can be active.
-                if self.0.get() > 32 {
+                if self.column_reads.get() > 32 {
                     assert_eq!(cols, 0..1);
                 }
-                if self.0.get() == 33 && self.1.replace(false) {
+                if self.column_reads.get() == 33 && self.fail_once.replace(false) {
                     return Err(io::Error::other("sweep failed"));
                 }
             }
@@ -444,7 +452,11 @@ fn buffered_lasso_reads_active_columns_and_retries_failed_sweeps() {
             ))
         }
     }
-    let source = Source(Cell::new(0), Cell::new(true));
+    let source = Source {
+        column_reads: Cell::new(0),
+        fail_once: Cell::new(true),
+        check_reads: Cell::new(0),
+    };
     let y: Vec<_> = (0..64).map(|i| value(i, 0)).collect();
     let problem = PenalizedProblem::new(&source, Gaussian::new(&y), L1::new(0.8));
     let mut buf = [0.; 128];
@@ -464,9 +476,16 @@ fn buffered_lasso_reads_active_columns_and_retries_failed_sweeps() {
             ..
         })
     ));
-    source.0.set(0);
+    source.column_reads.set(0);
+    source.check_reads.set(0);
     // Retry with the same read buffer after the injected error.
     let result = run().unwrap();
+    let checks: usize = result
+        .fits()
+        .iter()
+        .map(|fit| fit.working_set_diagnostics().full_checks)
+        .sum();
+    assert_eq!(source.check_reads.get(), checks * (source.ncols() / 2));
     for fit in result.fits() {
         assert_eq!(fit.termination(), Termination::Converged);
         assert!(fit.working_set_diagnostics().full_checks >= 2);

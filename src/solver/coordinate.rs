@@ -272,10 +272,19 @@ fn diagnostics<M: Design>(
         iteration,
     )?;
     let mut kkt_violation = if reuse_correlations {
+        matrix.dots(dual_certificate, dual_sum, correlations)?;
         0.0
     } else {
+        // The corrected dual certificate and the unscaled residual need
+        // independent sums, but can share the same matrix reads.
+        matrix.paired_dots(
+            [
+                (&residual.base, residual.base_sum),
+                (dual_certificate, dual_sum),
+            ],
+            [primal_correlations, correlations],
+        )?;
         kkt_violation(
-            matrix,
             coefficients,
             residual,
             summaries,
@@ -285,7 +294,6 @@ fn diagnostics<M: Design>(
         )?
     };
     let mut max_correlation: f64 = 0.0;
-    matrix.dots(dual_certificate, dual_sum, correlations)?;
     for (j, &correlation) in correlations.iter().enumerate() {
         finite(correlation, "checking dual feasibility", iteration)?;
         max_correlation = max_correlation.max(correlation.abs());
@@ -368,23 +376,21 @@ fn stopping_value(diagnostics: &Diagnostics, criterion: StoppingCriterion) -> f6
     }
 }
 
-fn kkt_violation<M: Design>(
-    matrix: &M,
+fn kkt_violation(
     coefficients: &[f64],
     residual: &Residual,
     summaries: &[ColumnSummary],
     components: (Gaussian<'_>, L1),
     iteration: usize,
-    correlations: &mut Vec<f64>,
-) -> Result<f64, M::Error> {
+    correlations: &mut [f64],
+) -> Result<f64, NumericalFailure> {
     let (datafit, penalty) = components;
     let mut violation = if datafit.fit_intercept {
         residual.mean(iteration)?.abs()
     } else {
         0.0
     };
-    let n = matrix.nrows() as f64;
-    matrix.dots(&residual.base, residual.base_sum, correlations)?;
+    let n = residual.base.len() as f64;
     for (j, &coefficient) in coefficients.iter().enumerate() {
         let correlation = residual.add_offset(correlations[j], &summaries[j], iteration)? / n;
         correlations[j] = correlation;
