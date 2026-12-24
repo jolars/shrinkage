@@ -416,7 +416,7 @@
 - [ ] Switch the prototype to a published LazyMatrix release and remove the
   local Cargo override from the benchmark instructions. Document binary
   input without optional storage dependencies and the optional Zarr adapter.
-- [ ] Choose block shapes using LazyMatrix access hints and the memory budget.
+- [x] Choose block shapes using LazyMatrix access hints and the memory budget.
   Prefer complete columns for R backing files and complete rows for C-order
   arrays when they fit. Measure actual reads for each layout.
 - [ ] Support lower-precision storage through LazyMatrix's block conversion when

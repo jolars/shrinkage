@@ -470,3 +470,24 @@ fn a_failed_backtracking_read_never_reaches_loss_evaluation() {
     assert_eq!(store.reads.load(Ordering::Relaxed), 38);
     assert_eq!(evaluations.get(), 2);
 }
+
+#[test]
+fn chunk_hints_avoid_repeated_decodes_when_the_buffer_fits() {
+    use shrinkage::experimental::buffered_block_shape;
+    let (matrix, store) = fixture();
+    for (budget, expected, reads) in [
+        (12, [2, 2], 6),
+        (4, [2, 2], 6),
+        (2, [1, 2], 10),
+        (1, [1, 1], 15),
+    ] {
+        store.reset(usize::MAX);
+        let shape = buffered_block_shape(&matrix, budget);
+        assert_eq!(shape, expected);
+        assert_eq!(store.reads.load(Ordering::Relaxed), 0);
+        let _ = BufferedMatrix::new(&matrix, shape)
+            .scan(|_, _, _| std::ops::ControlFlow::<()>::Continue(()))
+            .unwrap();
+        assert_eq!(store.reads.load(Ordering::Relaxed), reads);
+    }
+}

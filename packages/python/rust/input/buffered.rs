@@ -2,6 +2,7 @@
 
 use pyo3::exceptions::{PyFloatingPointError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
+use shrinkage::experimental::{DEFAULT_BLOCK_ELEMENTS, buffered_block_shape};
 use shrinkage::lazymatrix::{
     BinaryLayout, BinaryMatrix, BufferedMatrix, ByteOrder, MatVecInto, MatrixShape,
 };
@@ -30,23 +31,14 @@ impl FileDesign {
         } else {
             ByteOrder::BigEndian
         };
-        // Read consecutive rows or columns, splitting a long one at 256 KiB.
-        const ELEMENTS: usize = 256 * 1024 / size_of::<f64>();
-        let (layout, block) = if fortran {
-            let height = rows.clamp(1, ELEMENTS);
-            (
-                BinaryLayout::ColumnMajor,
-                [height, cols.clamp(1, ELEMENTS / height)],
-            )
+        let layout = if fortran {
+            BinaryLayout::ColumnMajor
         } else {
-            let width = cols.clamp(1, ELEMENTS);
-            (
-                BinaryLayout::RowMajor,
-                [rows.clamp(1, ELEMENTS / width), width],
-            )
+            BinaryLayout::RowMajor
         };
         let reader = BinaryMatrix::open_with_options(path, [rows, cols], layout, endian, offset)
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let block = buffered_block_shape(&reader, DEFAULT_BLOCK_ELEMENTS);
         Ok(Some(Self { reader, block }))
     }
 

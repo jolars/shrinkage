@@ -62,10 +62,11 @@ automatic dispatch independently of the input policy.
 
 ## File-backed proximal fits
 
-Use LazyMatrix `8aa824f` beside Shrinkage `101417a` for native column-major
-blocks. Earlier comparisons use Shrinkage `29eb1c4` and the LazyMatrix revision
-listed with each result. Use a command-local Cargo override until the buffered
-reader is released.
+Use the `buffered-matrix` branch of both repositories for access hints. The
+original native column-major results used LazyMatrix `8aa824f` beside Shrinkage
+`101417a`. Earlier comparisons use Shrinkage `29eb1c4` and the LazyMatrix
+revision listed with each result. Use a command-local Cargo override until the
+buffered reader is released.
 
 ```sh
 devenv shell -- cargo --config 'paths=["../lazymatrix"]' bench --locked \
@@ -82,6 +83,25 @@ binary files and an uncompressed filesystem Zarr array. Each reader gets a 256
 KiB output buffer. The default comparison reads complete rows or columns from
 each binary file and one 512 by 64 chunk per Zarr read. The buffer size excludes
 codec storage, reader scratch, and solver state.
+
+The [binary scan test](../tests/binary_buffered.rs) uses an 11 by 7 file with 77
+doubles. On Linux, tracing
+`packed_scans_use_whole_rows_or_columns_within_budget` with
+`strace -f -yy -e trace=read,lseek,close` gave these counts for the data file.
+Each scan read 616 bytes. These counts describe system calls on a local file,
+not physical disk operations.
+
+  | File order   | Buffer (doubles) | Block (rows by columns) | Read calls |
+  | ------------ | ---------------: | ----------------------: | ---------: |
+  | Row-major    |               23 |                  3 by 7 |          4 |
+  | Column-major |               23 |                 11 by 2 |          4 |
+  | Row-major    |                5 |                  1 by 5 |         22 |
+  | Column-major |                5 |                  5 by 1 |         21 |
+
+The [Zarr scan test](../tests/buffered.rs) counts store requests for a 5 by 3
+array with 2 by 2 chunks. A four-double buffer requires six requests, one per
+chunk. Reducing the buffer to two doubles requires ten requests. A one-double
+buffer requires fifteen.
 
 Each sample covers one fresh Gaussian ridge fit with an intercept, column
 standardization, penalty strength 0.1, and proximal-gradient tolerance `1e-6`.

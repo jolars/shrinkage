@@ -13,6 +13,46 @@ use crate::{
     FitError, PenalizedProblem, ProximalFit, ProximalGradient, ProximalPenalty, SmoothDatafit,
 };
 
+/// Number of doubles in the 256 KiB read buffer used by the language bindings.
+pub const DEFAULT_BLOCK_ELEMENTS: usize = 256 * 1024 / size_of::<f64>();
+
+/// Choose a positive scan shape for a buffer of at most `max_elements` doubles.
+///
+/// Prefer complete columns for column-major files and complete rows for
+/// row-major files or readers without hints. Split a longer row or column
+/// across blocks. For regular chunk grids, read one logical chunk at a time,
+/// clipping to the matrix dimensions. A smaller buffer can cause repeated
+/// decoding. Backend decoding workspace and solver vectors are additional.
+///
+/// # Panics
+/// Panics if `max_elements` is zero.
+pub fn buffered_block_shape<M: ReadBlock<f64> + ?Sized>(
+    reader: &M,
+    max_elements: usize,
+) -> [usize; 2] {
+    use lazymatrix::{BlockAccess, BlockLayout};
+    assert!(
+        max_elements > 0,
+        "block buffer must hold at least one value"
+    );
+    let (rows, cols) = (reader.nrows(), reader.ncols());
+    if rows == 0 || cols == 0 {
+        return [1, 1];
+    }
+    let row_major = |height: usize, width: usize| {
+        let width = width.min(max_elements);
+        [height.min(max_elements / width), width]
+    };
+    match reader.block_access() {
+        Some(BlockAccess::Packed(BlockLayout::ColumnMajor)) => {
+            let [width, height] = row_major(cols, rows);
+            [height, width]
+        }
+        Some(BlockAccess::Chunked([h, w])) if h > 0 && w > 0 => row_major(h.min(rows), w.min(cols)),
+        _ => row_major(rows, cols),
+    }
+}
+
 /// Fit with existing proximal-gradient iteration over caller-buffered blocks.
 ///
 /// Finite-entry validation and product passes reuse `buffer`. Normalization

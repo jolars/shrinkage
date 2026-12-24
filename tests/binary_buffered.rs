@@ -135,3 +135,32 @@ fn validation_reports_logical_coordinates_in_a_clipped_column_block() {
         matches!(err, FitError::InvalidInput { message } if message.contains("row 5, column 2"))
     );
 }
+
+#[test]
+fn packed_scans_use_whole_rows_or_columns_within_budget() {
+    use shrinkage::experimental::buffered_block_shape;
+    use shrinkage::lazymatrix::BufferedMatrix;
+    use std::ops::ControlFlow;
+    let file = tempfile::NamedTempFile::new().unwrap();
+    file.as_file().set_len(11 * 7 * 8).unwrap();
+    for (layout, budget, expected, reads) in [
+        (BinaryLayout::RowMajor, 23, [3, 7], 4),
+        (BinaryLayout::ColumnMajor, 23, [11, 2], 4),
+        (BinaryLayout::RowMajor, 5, [1, 5], 22),
+        (BinaryLayout::ColumnMajor, 5, [5, 1], 21),
+    ] {
+        let reader = BinaryMatrix::<f64>::open(file.path(), [11, 7], layout).unwrap();
+        let shape = buffered_block_shape(&reader, budget);
+        assert_eq!(shape, expected);
+        let mut count = 0;
+        let mut cells = 0;
+        let _ = BufferedMatrix::new(reader, shape)
+            .scan(|_, _, block| {
+                count += 1;
+                cells += block.values().len();
+                ControlFlow::<()>::Continue(())
+            })
+            .unwrap();
+        assert_eq!((count, cells), (reads, 77));
+    }
+}

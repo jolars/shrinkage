@@ -1,6 +1,7 @@
 //! Packed file metadata from the R boundary.
 
 use extendr_api::{Result, prelude::*};
+use shrinkage_core::experimental::{DEFAULT_BLOCK_ELEMENTS, buffered_block_shape};
 use shrinkage_core::lazymatrix::{
     BinaryLayout, BinaryMatrix, BufferedMatrix, ByteOrder, MatVecInto, MatrixShape,
 };
@@ -39,19 +40,7 @@ impl FileDesign {
             BinaryMatrix::open_with_options(path, [rows, cols], layout, endian, offset as u64)
                 .map_err(error)?;
 
-        // Fit complete storage lanes into 256 KiB when possible. Longer lanes
-        // are split into consecutive segments without increasing the budget.
-        const ELEMENTS: usize = 256 * 1024 / size_of::<f64>();
-        let block = match layout {
-            BinaryLayout::ColumnMajor => {
-                let height = rows.clamp(1, ELEMENTS);
-                [height, cols.clamp(1, ELEMENTS / height)]
-            }
-            BinaryLayout::RowMajor => {
-                let width = cols.clamp(1, ELEMENTS);
-                [rows.clamp(1, ELEMENTS / width), width]
-            }
-        };
+        let block = buffered_block_shape(&reader, DEFAULT_BLOCK_ELEMENTS);
         Ok(Self { reader, block })
     }
 

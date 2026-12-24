@@ -2,7 +2,7 @@
 
 use std::{io::Write, sync::Arc, time::Instant};
 
-use shrinkage::experimental::fit_buffered;
+use shrinkage::experimental::{buffered_block_shape, fit_buffered};
 use shrinkage::lazymatrix::{BinaryLayout, BinaryMatrix, ReadBlock, ZarrMatrix};
 use shrinkage::{
     Gaussian, Normalization, PenalizedProblem, ProximalFit, ProximalGradient, Ridge, Termination,
@@ -103,8 +103,8 @@ fn compare(n: usize, p: usize) -> Result<(), Box<dyn std::error::Error>> {
     let row = binary(BinaryLayout::RowMajor)?;
     let col = binary(BinaryLayout::ColumnMajor)?;
     let mut buffer = vec![0.; ELEMENTS];
-    let rows = [ELEMENTS / p, p];
-    let columns = [n, ELEMENTS / n];
+    let rows = buffered_block_shape(&row, ELEMENTS);
+    let columns = buffered_block_shape(&col, ELEMENTS);
     let tile = [512, 64];
     // The sweep uses identical logical blocks for all three readers. By
     // default each binary file gets contiguous reads at the same buffer size.

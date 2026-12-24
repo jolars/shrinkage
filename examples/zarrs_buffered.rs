@@ -1,6 +1,6 @@
 //! Fit a file-backed Zarr design with a reusable block buffer.
 
-use shrinkage::experimental::fit_buffered;
+use shrinkage::experimental::{buffered_block_shape, fit_buffered};
 use shrinkage::lazymatrix::{BufferedMatrix, MatVecInto, ZarrMatrix};
 use shrinkage::{Gaussian, Normalization, PenalizedProblem, ProximalGradient, Ridge, Termination};
 use std::sync::Arc;
@@ -40,12 +40,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .collect();
     let problem = PenalizedProblem::new(&matrix, Gaussian::new(&response), Ridge::new(0.1))
         .normalize(Normalization::Standardize);
-    let mut buffer = vec![0.0; 32 * 2];
-    let fit = fit_buffered(&problem, &ProximalGradient::new(), [32, 2], &mut buffer)?;
+    let shape = buffered_block_shape(&matrix, 1024);
+    let mut buffer = vec![0.0; shape[0] * shape[1]];
+    let fit = fit_buffered(&problem, &ProximalGradient::new(), shape, &mut buffer)?;
     assert_eq!(fit.termination(), Termination::Converged);
     let coefficients = faer::Col::from_fn(fit.coefficients().len(), |j| fit.coefficients()[j]);
     let mut predictions = faer::Col::zeros(response.len());
-    BufferedMatrix::with_buffer(&matrix, [32, 2], &mut buffer)
+    BufferedMatrix::with_buffer(&matrix, shape, &mut buffer)
         .matvec_into(&coefficients, &mut predictions)?;
     let mse = predictions
         .iter()
