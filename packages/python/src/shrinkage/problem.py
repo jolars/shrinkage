@@ -28,10 +28,14 @@ def _path_penalties(
 
 @dataclass(frozen=True, eq=False)
 class Problem:
-    """A single-response problem with dense or sparse features and an explicit solver.
+    """A single-response problem with an explicit solver.
 
     ``x`` and the datafit's response are retained by reference until fitting.
-    Each ``fit_with`` call independently copies them into Rust-owned storage.
+    Each ``fit_with`` call copies in-memory arrays into Rust-owned storage.
+    With ``ProximalGradient``, a single fit also accepts a direct 2D float64
+    NumPy memmap in C or Fortran order, including memory-mapped .npy files.
+    The solver streams blocks serially. Flush writes and keep the backing
+    file unchanged during fitting. Views and copy-on-write modes are unsupported.
     The input contract and normalization presets match :class:`shrinkage.Lasso`.
     Penalties act on optimization-scale coefficients. Returned coefficients,
     intercepts, and predictions use the original input scale.
@@ -73,7 +77,7 @@ class Problem:
     def fit_with(
         self, solver: HybridCoordinateDescent | ProximalGradient, *, copy: bool = True
     ) -> HybridFit | ProximalFit:
-        """Fit with Rust, releasing the GIL after copying all inputs.
+        """Fit with Rust, releasing the GIL during optimization.
 
         Inputs must remain unchanged until this call returns. ``copy=False``
         is unsupported. Invalid inputs or incompatible stopping rules raise

@@ -8,7 +8,7 @@ from typing import Self
 
 import numpy as np
 
-from . import _shrinkage
+from . import _buffered, _shrinkage
 from ._common import FloatArray, Normalization
 from .cross_validation import CrossValidation, CrossValidationFit
 from .datafit import Gaussian
@@ -52,12 +52,13 @@ class PenalizedRegressor:
     """Fit a single-response Gaussian model with a structured penalty.
 
     Pass a complete Shrinkage penalty and optionally a solver configuration.
-    The default solver is :class:`HybridCoordinateDescent`. The unpenalized
-    intercept and feature normalization follow :class:`Problem`. Coefficients,
-    intercept, and predictions use the original input scale.
+    The default solver for in-memory inputs is :class:`HybridCoordinateDescent`.
+    The unpenalized intercept and feature normalization follow :class:`Problem`.
+    Coefficients, intercept, and predictions use the original input scale.
 
     Fitting accepts dense numeric array-like or SciPy CSC or CSR input and returns
-    this estimator.
+    this estimator. For a direct float64 NumPy memmap, the default is
+    :class:`ProximalGradient` with a single penalty.
     Fitted attributes include ``coef_``, ``intercept_``, ``n_features_in_``,
     ``n_iter_``, ``objective_``, and ``termination_``. Check ``termination_``
     before treating a fit as converged. The estimator can be cloned and tuned
@@ -141,13 +142,16 @@ class PenalizedRegressor:
                 "PenalizedRegressor requires y to be passed, but the target y is None"
             )
         sparse = hasattr(X, "format") and hasattr(X, "toarray")
-        x = X if sparse else _float_array(X, "X", 2)
+        mapped = _buffered.metadata(X) is not None
+        x = X if sparse or mapped else _float_array(X, "X", 2)
         target = _float_array(y, "y", 1)
         if isinstance(x, np.ndarray) and x.shape[1] == 0:
             raise ValueError(
                 f"0 feature(s) (shape={x.shape}) while a minimum of 1 is required."
             )
-        solver = HybridCoordinateDescent() if self.solver is None else self.solver
+        solver = self.solver
+        if solver is None:
+            solver = ProximalGradient() if mapped else HybridCoordinateDescent()
         if self.n_threads is not None:
             solver = replace(solver, n_threads=self.n_threads)
         problem = Problem(
@@ -220,6 +224,9 @@ class PenalizedRegressor:
             except ImportError:
                 raise ValueError(message) from None
             raise NotFittedError(message)
+        if _buffered.metadata(X) is not None:
+            values = _shrinkage._predict_memmap(X, self.coef_.tolist(), self.intercept_)
+            return np.asarray(values, dtype=np.float64)
         if hasattr(X, "format") and hasattr(X, "toarray"):
             values = _shrinkage._predict_sparse(X, self.coef_.tolist(), self.intercept_)
             return np.asarray(values, dtype=np.float64)

@@ -346,16 +346,35 @@ impl PyModelPath {
     }
     #[pyo3(signature = (x, *, copy = true))]
     fn predict(&self, py: Python<'_>, x: &Bound<'_, PyAny>, copy: bool) -> PyResult<Predictions> {
+        let validate_columns = |columns: usize| {
+            if columns != self.nfeatures {
+                return Err(PyValueError::new_err(format!(
+                    "prediction matrix has {columns} columns; expected {}",
+                    self.nfeatures
+                )));
+            }
+            Ok(())
+        };
+        if let Some(file) = crate::input::FileDesign::from_python(x, copy)? {
+            validate_columns(file.reader.ncols())?;
+            return py.detach(|| {
+                let predictions = self
+                    .fits
+                    .iter()
+                    .map(|point| match point {
+                        PointFit::Model(fit) => fit.predict_file(&file),
+                        PointFit::Lasso(fit) => {
+                            file.predict(fit.fit.coefficients(), fit.fit.intercept())
+                        }
+                    })
+                    .collect::<PyResult<_>>()?;
+                Ok((file.reader.nrows(), predictions))
+            });
+        }
         let data = Design::for_prediction(x, copy)?;
         py.detach(|| {
             with_matrix!(&data, |matrix| {
-                if matrix.ncols() != self.nfeatures {
-                    return Err(PyValueError::new_err(format!(
-                        "prediction matrix has {} columns; expected {}",
-                        matrix.ncols(),
-                        self.nfeatures
-                    )));
-                }
+                validate_columns(matrix.ncols())?;
                 let predictions = self
                     .fits
                     .iter()

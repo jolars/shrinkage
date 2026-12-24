@@ -1,0 +1,155 @@
+"""File-backed NumPy designs must bypass the dense snapshot."""
+
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import numpy as np
+
+from shrinkage import (
+    Binomial,
+    ChainFusedLasso,
+    ClusteredLasso,
+    Gaussian,
+    GraphFusedLasso,
+    GroupLinf,
+    HybridCoordinateDescent,
+    HypergraphTotalVariation,
+    Lasso,
+    PenalizedRegressor,
+    Problem,
+    ProximalGradient,
+    Slope,
+)
+
+PENALTY = ClusteredLasso(0.03, 0.02)
+
+
+class BufferedTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.directory = Path(self.enterContext(TemporaryDirectory()))
+
+    def test_reject_unsupported_mappings(self) -> None:
+        tmp_path = self.directory
+        path = tmp_path / "matrix.npy"
+        np.save(path, np.arange(60.0).reshape(20, 3))
+        x = np.load(path, mmap_mode="r")
+        y = np.arange(20.0)
+        problem = Problem(x, Gaussian(y), PENALTY)
+        with self.assertRaisesRegex(ValueError, "ProximalGradient"):
+            problem.fit_with(HybridCoordinateDescent())
+        with self.assertRaisesRegex(ValueError, "ProximalGradient"):
+            Lasso(0.1).fit(x, y)
+        with self.assertRaisesRegex(ValueError, "single"):
+            problem.fit_path_with(ProximalGradient(), [PENALTY])
+        with self.assertRaisesRegex(ValueError, "cross-validation"):
+            problem.cross_validate_path_with(ProximalGradient(), [PENALTY])
+        fit = problem.fit_with(ProximalGradient())
+        for view in (
+            x[1:],
+            x[:, ::-1],
+            x.T,
+            np.asarray(x),
+            np.load(path, mmap_mode="c"),
+        ):
+            with self.assertRaisesRegex(ValueError, "memmap"):
+                fit.predict(view)
+            with self.assertRaisesRegex(ValueError, "memmap"):
+                Problem(view, Gaussian(y), PENALTY).fit_with(ProximalGradient())
+        np.save(path.parent / "float.npy", np.ones((20, 3), dtype="f4"))
+        with self.assertRaisesRegex(TypeError, "float64"):
+            fit.predict(np.load(path.parent / "float.npy", mmap_mode="r"))
+
+    def test_numpy_files_match_dense_fits(self) -> None:
+        x = np.random.default_rng(42).normal(size=(251, 5))
+        y = x[:, 0] - x[:, 1]
+        solver = ProximalGradient()
+        for order in ("C", "F"):
+            path = self.directory / f"design-{order}.npy"
+            np.save(path, x.copy(order=order))
+            mapped = np.load(path, mmap_mode="r")
+            raw = np.memmap(
+                self.directory / f"raw-{order}",
+                mode="w+",
+                dtype=">f8",
+                shape=x.shape,
+                offset=19,
+                order=order,
+            )
+            raw[:] = x
+            raw.flush()
+            for loss in (Gaussian(y), Binomial((y > 0).astype(float))):
+                dense = Problem(x, loss, PENALTY).fit_with(solver)
+                for design in (mapped, raw):
+                    fit = Problem(design, loss, PENALTY).fit_with(solver)
+                    np.testing.assert_allclose(
+                        fit.coefficients, dense.coefficients, atol=1e-8
+                    )
+                    self.assertAlmostEqual(fit.intercept, dense.intercept)
+                    self.assertAlmostEqual(fit.objective, dense.objective)
+                    np.testing.assert_allclose(
+                        fit.predict(design), dense.predict(x), atol=1e-8
+                    )
+                    np.testing.assert_allclose(
+                        dense.predict(design), dense.predict(x), atol=1e-12
+                    )
+
+    def test_structured_penalties_and_path_prediction(self) -> None:
+        x = np.random.default_rng(42).normal(size=(41, 3))
+        loss = Gaussian(x[:, 0] - x[:, 1], fit_intercept=False)
+        path = self.directory / "structured.npy"
+        np.save(path, x)
+        mapped = np.load(path, mmap_mode="r")
+        solver = ProximalGradient()
+        for penalty in (
+            ChainFusedLasso(0.1, 0.02),
+            Slope([0.3, 0.2, 0.1]),
+            GraphFusedLasso(0.1, 0.02, edges=[(0, 2)]),
+            HypergraphTotalVariation(0.1, 0.02, hyperedges=[[0, 1, 2]]),
+            GroupLinf(0.1, groups=[[0, 1, 2]]),
+        ):
+            with self.subTest(penalty=penalty):
+                dense = Problem(x, loss, penalty).fit_with(solver)
+                fit = Problem(mapped, loss, penalty).fit_with(solver)
+                np.testing.assert_allclose(
+                    fit.coefficients, dense.coefficients, atol=1e-8
+                )
+        fits = Problem(x, loss, PENALTY).fit_path_with(solver, [PENALTY, PENALTY])
+        np.testing.assert_allclose(fits.predict(mapped), fits.predict(x), atol=1e-12)
+
+    def test_partial_columns_and_estimator(self) -> None:
+        x = np.random.default_rng(42).normal(size=(32771, 2))
+        y = x[:, 0] + x[:, 1]
+        path = self.directory / "tall.npy"
+        np.save(path, np.asfortranarray(x))
+        mapped = np.load(path, mmap_mode="r")
+        estimator = PenalizedRegressor(penalty=PENALTY, solver=ProximalGradient())
+        estimator.fit(mapped, y)
+        default = PenalizedRegressor(penalty=PENALTY).fit(mapped, y)
+        np.testing.assert_array_equal(default.coef_, estimator.coef_)
+        np.testing.assert_allclose(
+            estimator.predict(mapped), estimator.predict(x), atol=1e-12
+        )
+        with self.assertRaisesRegex(ValueError, "memmap"):
+            estimator.fit(mapped[1:], y[1:])
+        for fit in (Lasso(0.1).fit(x, y), Lasso(0.1).fit_path(x, y, [0.2, 0.1])):
+            np.testing.assert_allclose(fit.predict(mapped), fit.predict(x), atol=1e-12)
+
+    def test_invalid_data(self) -> None:
+        x = np.arange(60.0).reshape(20, 3)
+        y = np.arange(20.0)
+        fit = Problem(x, Gaussian(y), PENALTY).fit_with(ProximalGradient())
+        path = self.directory / "invalid.npy"
+        np.save(path, x[:, :2])
+        with self.assertRaisesRegex(ValueError, "columns"):
+            fit.predict(np.load(path, mmap_mode="r"))
+        empty = Problem(x, Gaussian(y), PENALTY).fit_path_with(ProximalGradient(), [])
+        with self.assertRaisesRegex(ValueError, "columns"):
+            empty.predict(np.load(path, mmap_mode="r"))
+        x[-1, -1] = np.nan
+        np.save(path, x)
+        mapped = np.load(path, mmap_mode="r")
+        with self.assertRaisesRegex(ValueError, "finite"):
+            Problem(mapped, Gaussian(y), PENALTY).fit_with(ProximalGradient())
+        with self.assertRaisesRegex(FloatingPointError, "nonfinite"):
+            fit.predict(mapped)

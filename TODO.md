@@ -410,9 +410,9 @@
 - [x] Expose single-penalty buffered proximal fitting and prediction in R for
   packed doubles, single-file double `big.matrix` objects, and double `FBM`
   objects. Keep observation and coefficient vectors in RAM.
-- [ ] Expose buffered proximal fitting and prediction in Python. Extract file
-  metadata from NumPy mappings without copying the full matrix. Reject
-  unsupported views, encodings, and solver combinations explicitly.
+- [x] Expose single-penalty buffered proximal fitting and prediction in Python
+  for direct float64 NumPy mappings, including memory-mapped `.npy` arrays.
+  Reject unsupported views, encodings, and solver combinations explicitly.
 - [ ] Switch the prototype to a published LazyMatrix release and remove the
   local Cargo override from the benchmark instructions. Document binary
   input without optional storage dependencies and the optional Zarr adapter.

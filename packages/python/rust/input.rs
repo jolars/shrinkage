@@ -1,5 +1,7 @@
 //! Owned input for the Python numerical boundary.
 
+mod buffered;
+pub(crate) use buffered::FileDesign;
 mod sparse;
 mod storage;
 
@@ -106,6 +108,20 @@ impl Inputs {
         copy: bool,
         solver: &dyn DesignLayout,
     ) -> PyResult<Self> {
+        if FileDesign::from_python(x, copy)?.is_some() {
+            return Err(PyValueError::new_err(
+                "memmap fitting requires a single Problem.fit_with(ProximalGradient()) call; paths and cross-validation are unsupported",
+            ));
+        }
+        Self::snapshot(x, y, copy, solver)
+    }
+
+    pub(crate) fn snapshot(
+        x: &Bound<'_, PyAny>,
+        y: &Bound<'_, PyAny>,
+        copy: bool,
+        solver: &dyn DesignLayout,
+    ) -> PyResult<Self> {
         // The Rust training entry points validate the owned dense values.
         let design = Design::from_python(x, copy, Some(solver))?;
         let response = read_response(y, design.nrows())?;
@@ -189,7 +205,7 @@ impl DenseInputs {
     }
 }
 
-fn read_response(y: &Bound<'_, PyAny>, nrows: usize) -> PyResult<Vec<f64>> {
+pub(crate) fn read_response(y: &Bound<'_, PyAny>, nrows: usize) -> PyResult<Vec<f64>> {
     let py = y.py();
     let numpy = py.import("numpy")?;
     let dtype = numpy.getattr("dtype")?.call1(("float64",))?;
@@ -312,4 +328,15 @@ pub(crate) fn _predict_sparse(
             })
             .collect()
     })
+}
+
+#[pyfunction]
+pub(crate) fn _predict_memmap(
+    x: &Bound<'_, PyAny>,
+    coefficients: Vec<f64>,
+    intercept: f64,
+) -> PyResult<Vec<f64>> {
+    let file = FileDesign::from_python(x, true)?
+        .ok_or_else(|| PyValueError::new_err("expected a memmap"))?;
+    x.py().detach(|| file.predict(&coefficients, intercept))
 }

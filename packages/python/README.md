@@ -228,9 +228,9 @@ complete penalty in `cv.refit_path.penalties`. On `Lasso` and
 ## Training and prediction input
 
 Use a two-dimensional design `X` with shape `(n_samples, n_features)` and a
-one-dimensional NumPy response `y` with shape `(n_samples,)`. The native fitting
-methods require finite, aligned, native-endian `float64` data.
-`PenalizedRegressor` converts dense numeric array-like input to this dtype.
+one-dimensional NumPy response `y` with shape `(n_samples,)`. In-memory fitting
+requires finite, aligned, native-endian `float64` data. `PenalizedRegressor`
+converts dense numeric array-like input to this dtype.
 
 You can pass dense arrays in either C or Fortran order. Fitting automatically
 packs columns together for coordinate descent and for proximal gradient with
@@ -248,10 +248,39 @@ and prediction. The same sparse formats work for explicit paths, automatic
 paths, and native cross-validation. Preprocessing and fold selection preserve
 sparse storage. SciPy is only needed to supply SciPy inputs.
 
-The native API copies input buffers into Rust-owned storage when fitting or
-predicting. Keep the buffers unchanged until the call returns. A CSC snapshot
-copies the stored values, row indices, and column pointers. For CSR input, Rust
-reads the buffers in chunks and writes directly into CSC storage.
+The native API copies in-memory input buffers into Rust-owned storage when
+fitting or predicting. Keep the buffers unchanged until the call returns. A CSC
+snapshot copies the stored values, row indices, and column pointers. For CSR
+input, Rust reads the buffers in chunks and writes directly into CSC storage.
+
+### File-backed NumPy arrays
+
+Open a packed file with `numpy.memmap` or map a `.npy` file with `numpy.load`.
+Pass the mapping directly to `Problem` or `PenalizedRegressor` with
+`ProximalGradient` for a single fit. For mapped input, `PenalizedRegressor`
+selects this solver by default.
+
+```python
+import numpy as np
+from shrinkage import ClusteredLasso, Gaussian, Problem, ProximalGradient
+
+X = np.load("design.npy", mmap_mode="r")
+y = np.load("response.npy")
+problem = Problem(X, Gaussian(y), ClusteredLasso(0.03, 0.02))
+fit = problem.fit_with(ProximalGradient())
+prediction = fit.predict(X)
+```
+
+Use a two-dimensional `float64` mapping in C or Fortran order. Both byte orders
+and nonzero file offsets are supported. Shrinkage reopens the file by name.
+Flush pending writes and keep the file and mapping unchanged until the call
+returns. Views, including slices and transposes, and copy-on-write mappings are
+unsupported.
+
+Fitting runs serially with a file buffer of at most 256 KiB. Observation and
+coefficient vectors stay in memory. Paths, cross-validation, and coordinate
+descent require in-memory training data. You can predict from a mapping with any
+fitted model or path. Path prediction reads the file once per point.
 
 ## Citation
 
@@ -260,6 +289,15 @@ that release in the [Zenodo archive](https://doi.org/10.5281/zenodo.23613100)
 and export its citation.
 
 ## Contributing
+
+To build the buffered branch before the next LazyMatrix release, check out the
+`buffered-matrix` branch of LazyMatrix beside Shrinkage. Add the following
+top-level setting to `.cargo/config.toml` in the Shrinkage repository root and
+run `devenv shell -- task python:check` there. Keep this override local.
+
+```toml
+paths = ["../lazymatrix"]
+```
 
 See the [contribution
 guide](https://github.com/jolars/shrinkage/blob/main/CONTRIBUTING.md) for setup

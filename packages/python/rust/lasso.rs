@@ -333,6 +333,9 @@ impl PyLassoFit {
 
     #[pyo3(signature = (x, *, copy = true))]
     fn predict(&self, py: Python<'_>, x: &Bound<'_, PyAny>, copy: bool) -> PyResult<Vec<f64>> {
+        if let Some(file) = crate::input::FileDesign::from_python(x, copy)? {
+            return py.detach(|| file.predict(self.fit.coefficients(), self.fit.intercept()));
+        }
         let data = Design::for_prediction(x, copy)?;
         py.detach(|| with_matrix!(&data, |matrix| self.fit.predict(matrix)))
             .map_err(fit_error)

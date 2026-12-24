@@ -25,7 +25,7 @@ use shrinkage::{
 use crate::common::{
     self, DetachedError, fit_error, nonnegative, normalization, parse_stopping, positive,
 };
-use crate::input::{Design, Inputs, with_matrix};
+use crate::input::{Design, FileDesign, Inputs, read_response, with_matrix};
 
 type PenaltyInput<'py> = (String, f64, f64, Bound<'py, PyAny>);
 pub(crate) type PenaltyRecord = (String, f64, f64, Option<Vec<f64>>, Option<Vec<Vec<usize>>>);
@@ -251,6 +251,69 @@ impl<M> ModelMatrix for M where
 {
 }
 
+// Keep family and penalty dispatch identical for snapshots and file-backed fits.
+macro_rules! dispatch_model {
+    ($solve:ident, $family:expr, $penalty_value:expr, $nfeatures:expr, $gaussian:expr, $response:expr, $intercept:expr) => {{
+        macro_rules! solve_either {
+            ($penalty:expr) => {
+                match $family {
+                    Family::Gaussian => $solve!($gaussian, $penalty),
+                    Family::Binomial => {
+                        $solve!(Binomial::new($response).fit_intercept($intercept), $penalty)
+                    }
+                }
+            };
+        }
+        match $penalty_value {
+            Penalty::Clustered(l1, fusion) => solve_either!(ClusteredLasso::new(l1, fusion)),
+            Penalty::Chain(l1, fusion, weights) => solve_either!(chain(l1, fusion, weights)),
+            Penalty::Slope(weights) => solve_either!(Slope::new(weights)),
+            Penalty::Graph(l1, fusion, topology) => {
+                $solve!($gaussian, graph($nfeatures, l1, fusion, topology)?)
+            }
+            Penalty::Hypergraph(l1, fusion, topology) => {
+                $solve!($gaussian, hypergraph($nfeatures, l1, fusion, topology)?)
+            }
+            Penalty::Group(strength, topology) => {
+                $solve!($gaussian, group_linf($nfeatures, strength, topology)?)
+            }
+        }
+    }};
+}
+
+fn solve_file(
+    file: &FileDesign,
+    solver: &ProximalGradient,
+    response: &[f64],
+    family: Family,
+    fit_intercept: bool,
+    normalization: Normalization,
+    penalty: Penalty,
+) -> Result<NativeFit, DetachedError> {
+    use shrinkage::lazymatrix::MatrixShape;
+    let nfeatures = file.reader.ncols();
+    let gaussian = Gaussian::new(response).fit_intercept(fit_intercept);
+    let mut buffer = vec![0.; file.block[0] * file.block[1]];
+    macro_rules! solve {
+        ($datafit:expr, $penalty:expr) => {{
+            let problem =
+                PenalizedProblem::new(&file.reader, $datafit, $penalty).normalize(normalization);
+            shrinkage::experimental::fit_buffered(&problem, solver, file.block, &mut buffer)
+                .map(|fit| NativeFit::Proximal(Box::new(fit)))
+                .map_err(DetachedError::from)
+        }};
+    }
+    dispatch_model!(
+        solve,
+        family,
+        penalty,
+        nfeatures,
+        gaussian,
+        response,
+        fit_intercept
+    )
+}
+
 impl Method {
     fn name(&self) -> &'static str {
         match self {
@@ -293,31 +356,15 @@ impl Method {
                 }
             }};
         }
-        macro_rules! solve_either {
-            ($penalty:expr) => {
-                match family {
-                    Family::Gaussian => solve!(gaussian, $penalty),
-                    Family::Binomial => solve!(
-                        Binomial::new(response).fit_intercept(fit_intercept),
-                        $penalty
-                    ),
-                }
-            };
-        }
-        match penalty {
-            Penalty::Clustered(l1, fusion) => solve_either!(ClusteredLasso::new(l1, fusion)),
-            Penalty::Chain(l1, fusion, weights) => solve_either!(chain(l1, fusion, weights)),
-            Penalty::Slope(weights) => solve_either!(Slope::new(weights)),
-            Penalty::Graph(l1, fusion, topology) => {
-                solve!(gaussian, graph(nfeatures, l1, fusion, topology)?)
-            }
-            Penalty::Hypergraph(l1, fusion, topology) => {
-                solve!(gaussian, hypergraph(nfeatures, l1, fusion, topology)?)
-            }
-            Penalty::Group(strength, topology) => {
-                solve!(gaussian, group_linf(nfeatures, strength, topology)?)
-            }
-        }
+        dispatch_model!(
+            solve,
+            family,
+            penalty,
+            nfeatures,
+            gaussian,
+            response,
+            fit_intercept
+        )
     }
 }
 
@@ -420,7 +467,33 @@ impl PySolver {
         let normalization = normalization(normalization_name)?;
         let penalty = Penalty::parse(penalty, family)?;
         let method = self.method.clone();
-        let data = Inputs::from_python(x, y, copy, self)?;
+        if let Some(file) = FileDesign::from_python(x, copy)? {
+            use shrinkage::lazymatrix::MatrixShape;
+            let Method::Proximal(solver) = method else {
+                return Err(PyValueError::new_err(
+                    "memmap fitting requires ProximalGradient",
+                ));
+            };
+            let response = read_response(y, file.reader.nrows())?;
+            let fit = py
+                .detach(move || {
+                    solve_file(
+                        &file,
+                        &solver,
+                        &response,
+                        family,
+                        fit_intercept,
+                        normalization,
+                        penalty,
+                    )
+                })
+                .map_err(DetachedError::into_python)?;
+            return Ok(PyModelFit {
+                fit: Arc::new(fit),
+                family,
+            });
+        }
+        let data = Inputs::snapshot(x, y, copy, self)?;
         // Penalties and runtime oracles are created only after detaching. Neither
         // their mutable scratch nor borrowed Python storage crosses this boundary.
         let fit = py
@@ -560,6 +633,10 @@ macro_rules! fitted {
 }
 
 impl PyModelFit {
+    fn predict_file(&self, file: &FileDesign) -> PyResult<Vec<f64>> {
+        file.predict(fitted!(self, coefficients), fitted!(self, intercept))
+    }
+
     fn hybrid_fit(&self) -> PyResult<&HybridFit> {
         match self.fit.as_ref() {
             NativeFit::Hybrid(fit) => Ok(fit),
@@ -725,6 +802,9 @@ impl PyModelFit {
 
     #[pyo3(signature = (x, *, copy = true))]
     fn predict(&self, py: Python<'_>, x: &Bound<'_, PyAny>, copy: bool) -> PyResult<Vec<f64>> {
+        if let Some(file) = crate::input::FileDesign::from_python(x, copy)? {
+            return py.detach(|| self.predict_file(&file));
+        }
         let data = Design::for_prediction(x, copy)?;
         py.detach(|| {
             with_matrix!(&data, |matrix| match self.fit.as_ref() {
