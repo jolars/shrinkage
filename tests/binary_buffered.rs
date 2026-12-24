@@ -642,3 +642,117 @@ fn buffered_lasso_borrows_training_columns_without_gathering() {
         }
     }
 }
+
+#[cfg(feature = "parallel")]
+#[test]
+fn parallel_buffered_folds_preserve_paths_and_report_the_first_failure() {
+    use shrinkage::experimental::{
+        BufferedPath, cross_validate_buffered_lasso, cross_validate_buffered_lasso_parallel,
+    };
+    use shrinkage::lazymatrix::{DenseBlock, MatrixErrorType, MatrixShape};
+    use shrinkage::{
+        CoordinateDescent, CrossValidation, CrossValidationError, FoldAssignments, L1, PathOptions,
+    };
+    use std::{
+        io,
+        ops::Range,
+        sync::atomic::{AtomicUsize, Ordering},
+    };
+
+    struct Reader {
+        fail: bool,
+        failures: AtomicUsize,
+    }
+    impl MatrixShape for Reader {
+        fn nrows(&self) -> usize {
+            8
+        }
+        fn ncols(&self) -> usize {
+            1
+        }
+    }
+    impl MatrixErrorType for Reader {
+        type Error = io::Error;
+    }
+    impl ReadBlock<f64> for Reader {
+        fn read_block<'a>(
+            &self,
+            rows: Range<usize>,
+            cols: Range<usize>,
+            output: &'a mut [f64],
+        ) -> io::Result<DenseBlock<'a, f64>> {
+            assert_eq!(cols, 0..1);
+            // Validation reads all eight rows. Each training set is a contiguous half.
+            if self.fail && rows.len() == 4 {
+                self.failures.fetch_add(1, Ordering::Relaxed);
+                return Err(io::Error::other("training read failed"));
+            }
+            for (dst, i) in output.iter_mut().zip(rows.clone()) {
+                *dst = i as f64;
+            }
+            Ok(DenseBlock::new(&output[..rows.len()], rows.len(), 1))
+        }
+    }
+    let mut source = Reader {
+        fail: true,
+        failures: AtomicUsize::new(0),
+    };
+    let cv = CrossValidation::new(FoldAssignments::new(vec![0, 0, 0, 0, 1, 1, 1, 1]).unwrap());
+    let solver = CoordinateDescent::new();
+    let y = [2., 4., 1., 8., 7., 8., 9., 10.];
+    let run = |reader: &Reader, workers: usize, path| {
+        let problem = PenalizedProblem::new(reader, Gaussian::new(&y), L1::new(1.));
+        let mut buffer = [f64::NAN; 9];
+        let result = if workers == 0 {
+            cross_validate_buffered_lasso(&problem, &solver, path, &cv, [8, 1], &mut buffer)
+        } else {
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(workers)
+                .build()
+                .unwrap()
+                .install(|| {
+                    cross_validate_buffered_lasso_parallel(
+                        &problem,
+                        &solver,
+                        path,
+                        &cv,
+                        [8, 1],
+                        &mut buffer,
+                    )
+                })
+        };
+        assert!(buffer[8].is_nan());
+        result
+    };
+    let explicit = BufferedPath::Explicit(vec![L1::new(0.2), L1::new(0.1)]);
+    assert!(matches!(
+        run(&source, 2, explicit.clone()),
+        Err(CrossValidationError::Fold {
+            fold: 0,
+            source: FitError::Backend { .. }
+        })
+    ));
+    assert_eq!(source.failures.load(Ordering::Relaxed), 2);
+    source.fail = false;
+    for path in [
+        explicit,
+        BufferedPath::Automatic(PathOptions::new().nlambda(4).lambda_min_ratio(0.1)),
+    ] {
+        let serial = run(&source, 0, path.clone()).unwrap();
+        for workers in [1, 2, 4] {
+            let fit = run(&source, workers, path.clone()).unwrap();
+            assert_eq!(fit.selected_index(), serial.selected_index());
+            assert_eq!(fit.mean_scores(), serial.mean_scores());
+            assert_eq!(fit.standard_errors(), serial.standard_errors());
+            assert_eq!(fit.fit().coefficients(), serial.fit().coefficients());
+            for (a, b) in fit.folds().iter().zip(serial.folds()) {
+                assert_eq!(a.validation_rows(), b.validation_rows());
+                assert_eq!(a.scores(), b.scores());
+                assert_eq!(a.path().lambdas(), b.path().lambdas());
+                for (u, v) in a.path().fits().iter().zip(b.path().fits()) {
+                    assert_eq!(u.coefficients(), v.coefficients());
+                }
+            }
+        }
+    }
+}

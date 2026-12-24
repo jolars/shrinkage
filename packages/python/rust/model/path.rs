@@ -397,7 +397,7 @@ impl PyModelPath {
 macro_rules! solve_file {
     ($run:ident, $output:ident, $file:ident, $solver:ident, $response:ident,
      $family:ident, $intercept:ident, $normalization:ident, $base:ident,
-     $request:ident $(, $cv:ident)?) => {{
+     $request:ident $(, $cv:ident, $parallel:ident)?) => {{
         use path::{PointFit, Request};
         use shrinkage::experimental::BufferedPath;
         let nfeatures = $file.reader.ncols();
@@ -415,7 +415,13 @@ macro_rules! solve_file {
                             $datafit.fit_intercept($intercept),
                             $template,
                         ).normalize($normalization);
-                        shrinkage::experimental::$run(
+                        let run = shrinkage::experimental::$run;
+                        $(let run = if $parallel {
+                            shrinkage::experimental::cross_validate_buffered_parallel
+                        } else {
+                            run
+                        };)?
+                        run(
                             &problem, &$solver, candidates, $(&$cv,)? $file.block, &mut buffer,
                         ).map_err(DetachedError::from)?
                     }};

@@ -116,20 +116,30 @@ class BufferedTests(unittest.TestCase):
                     dense.fit_path_with(solver, points).predict(x),
                     atol=1e-6,
                 )
-                for actual, expected in (
+                serial = ProximalGradient(n_threads=1)
+                threaded = ProximalGradient(n_threads=2)
+                for actual, expected, baseline in (
                     (
-                        file.cross_validate_path_with(solver, points, cv=cv),
+                        file.cross_validate_path_with(threaded, points, cv=cv),
                         dense.cross_validate_path_with(solver, points, cv=cv),
+                        file.cross_validate_path_with(serial, points, cv=cv),
                     ),
                     (
                         file.cross_validate_regularization_path_with(
-                            solver, options, cv=cv
+                            threaded, options, cv=cv
                         ),
                         dense.cross_validate_regularization_path_with(
                             solver, options, cv=cv
                         ),
+                        file.cross_validate_regularization_path_with(
+                            serial, options, cv=cv
+                        ),
                     ),
                 ):
+                    np.testing.assert_array_equal(
+                        actual.fold_scores, baseline.fold_scores
+                    )
+                    self.assertEqual(actual.selected_index, baseline.selected_index)
                     np.testing.assert_allclose(
                         actual.fold_scores, expected.fold_scores, atol=1e-6
                     )

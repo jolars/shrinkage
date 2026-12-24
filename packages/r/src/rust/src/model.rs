@@ -187,12 +187,14 @@ impl Request {
         y: &[f64],
     ) -> Result<List> {
         use shrinkage_core::experimental::{
-            BufferedPath, cross_validate_buffered, fit_buffered, fit_buffered_path,
+            BufferedPath, cross_validate_buffered, cross_validate_buffered_parallel, fit_buffered,
+            fit_buffered_path,
         };
 
         if self.solver == "coordinate_descent" {
             use shrinkage_core::experimental::{
-                cross_validate_buffered_lasso, fit_buffered_lasso_path,
+                cross_validate_buffered_lasso, cross_validate_buffered_lasso_parallel,
+                fit_buffered_lasso_path,
             };
             let points = self.points(|spec| {
                 if self.loss != Loss::Gaussian || string(spec, "name")? != "l1" {
@@ -215,14 +217,19 @@ impl Request {
             };
             let mut buffer = file.buffer();
             if let Some(cv) = &self.cv {
-                let result = cross_validate_buffered_lasso(
-                    &problem,
-                    &solver,
-                    path,
-                    cv,
-                    file.block,
-                    &mut buffer,
+                let result = Execution::with_fold_pool(
+                    self.n_threads,
+                    cv.folds().nfolds(),
+                    move |parallel| {
+                        let fit = if parallel {
+                            cross_validate_buffered_lasso_parallel
+                        } else {
+                            cross_validate_buffered_lasso
+                        };
+                        fit(&problem, &solver, path, cv, file.block, &mut buffer)
+                    },
                 )
+                .map_err(error)?
                 .map_err(error)?;
                 return Ok(cv_result(&result));
             }
@@ -264,14 +271,19 @@ impl Request {
                     _ => BufferedPath::Explicit(points),
                 };
                 if let Some(cv) = &self.cv {
-                    let result = cross_validate_buffered(
-                        &problem,
-                        &solver,
-                        path,
-                        cv,
-                        file.block,
-                        &mut buffer,
+                    let result = Execution::with_fold_pool(
+                        self.n_threads,
+                        cv.folds().nfolds(),
+                        move |parallel| {
+                            let fit = if parallel {
+                                cross_validate_buffered_parallel
+                            } else {
+                                cross_validate_buffered
+                            };
+                            fit(&problem, &solver, path, cv, file.block, &mut buffer)
+                        },
                     )
+                    .map_err(error)?
                     .map_err(error)?;
                     Ok(cv_result(&result))
                 } else {

@@ -71,9 +71,11 @@ probabilities.
 
 File-backed Gaussian and binomial logit models support single fits,
 paths and cross-validation. Both \code{"auto"} and \code{"proximal_gradient"}
-select serial buffered proximal gradient for these inputs. For Gaussian
-models with L1 penalties, set \code{solver = "coordinate_descent"} to update
-selected columns between full optimality checks. This solver uses one
+select buffered proximal gradient for these inputs. Cross-validation runs
+up to \code{n_threads} folds concurrently. Each path and the final refit run
+serially. For Gaussian models with L1 penalties, set
+\code{solver = "coordinate_descent"} to update
+selected columns between full optimality checks. Each active fit uses one
 additional column of memory and works best with column-major files.
 
 Paths retain the complete penalties in fitting order. A \code{lambda} vector is

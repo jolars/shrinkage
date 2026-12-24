@@ -265,3 +265,21 @@ test_that("file-backed Gaussian coordinate descent handles single fits, paths an
   expect_error(shrinkage(input, as.double(y > 0), loss_binomial(), penalty_l1(0.1),
                          solver = "coordinate_descent"), "Gaussian loss and L1")
 })
+
+test_that("file-backed folds preserve results across thread budgets", {
+  x <- as.matrix(mtcars[c("wt", "hp", "disp")])
+  file <- withr::local_tempfile()
+  writeBin(as.double(x), file)
+  input <- file_matrix(file, nrow(x), ncol(x))
+  folds <- cv_options(nfolds = 3, seed = 12)
+  for (solver in c("coordinate_descent", "proximal_gradient")) {
+    for (p in list(path_explicit(list(penalty_l1(0.3), penalty_l1(0.1))),
+                   path_auto(nlambda = 5, lambda_min_ratio = 0.1))) {
+      fit <- function(n) {
+        shrinkage(input, mtcars$mpg, penalty = p, cv = folds, solver = solver,
+                  n_threads = n)
+      }
+      expect_identical(fit(2L), fit(1L))
+    }
+  }
+})

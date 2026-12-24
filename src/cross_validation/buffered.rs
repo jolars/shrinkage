@@ -1,4 +1,4 @@
-//! Serial folds sharing one caller-owned read buffer.
+//! Streamed cross-validation with independent training and scoring workspaces.
 use super::*;
 use crate::experimental::{BufferedPath, validate_buffered};
 use crate::{CoordinateDescent, Gaussian, L1, LassoFit};
@@ -31,7 +31,7 @@ where
     for<'a> D::WithResponse<'a>: NullModelDatafit,
     P: ProximalPenalty + PathPenalty<AtStrength = P> + Clone,
 {
-    run(problem, solver, path, cv, block, buffer)
+    run(problem, solver, path, cv, block, buffer, serial_folds)
 }
 
 /// Cross-validate a serial Gaussian lasso path using file-backed working sets.
@@ -52,7 +52,64 @@ pub fn cross_validate_buffered_lasso<M: ReadBlock<f64> + ?Sized>(
     block: [usize; 2],
     buffer: &mut [f64],
 ) -> Result<CrossValidationFit<LassoFit, L1>, CrossValidationError<M::Error>> {
-    run(problem, solver, path, cv, block, buffer)
+    run(problem, solver, path, cv, block, buffer, serial_folds)
+}
+
+/// Run buffered proximal CV folds on the active Rayon pool.
+///
+/// Each active fold allocates a private block buffer and row-selection scratch.
+/// Validation and the final refit reuse the caller's buffer. Each path is
+/// serial. With one worker the entire operation uses the serial implementation.
+///
+/// # Errors
+/// As for [`cross_validate_buffered`]. Returns the first error in fold order.
+///
+/// # Panics
+/// Panics for invalid block dimensions or insufficient buffer space.
+#[cfg(feature = "parallel")]
+pub fn cross_validate_buffered_parallel<M, D, P>(
+    problem: &PenalizedProblem<&M, D, P>,
+    solver: &ProximalGradient,
+    path: BufferedPath<P>,
+    cv: &CrossValidation,
+    block: [usize; 2],
+    buffer: &mut [f64],
+) -> Result<CrossValidationFit<ProximalFit, P>, CrossValidationError<M::Error>>
+where
+    M: ReadBlock<f64> + Sync + ?Sized,
+    M::Error: Send,
+    D: CrossValidationDatafit + NullModelDatafit + Sync,
+    for<'a> D::WithResponse<'a>: NullModelDatafit,
+    P: ProximalPenalty + PathPenalty<AtStrength = P> + Clone + Send,
+{
+    run(problem, solver, path, cv, block, buffer, parallel_folds)
+}
+
+/// Run buffered Gaussian lasso CV folds on the active Rayon pool.
+///
+/// Folds share the reader and own their block buffers, working sets and
+/// residuals. Validation and the final refit reuse the caller's buffer.
+/// Penalty points run in order within each fold.
+///
+/// # Errors
+/// As for [`cross_validate_buffered_lasso`]. Returns the first error in fold order.
+///
+/// # Panics
+/// Panics for invalid block dimensions or insufficient buffer space.
+#[cfg(feature = "parallel")]
+pub fn cross_validate_buffered_lasso_parallel<M>(
+    problem: &PenalizedProblem<&M, Gaussian<'_>, L1>,
+    solver: &CoordinateDescent,
+    path: BufferedPath<L1>,
+    cv: &CrossValidation,
+    block: [usize; 2],
+    buffer: &mut [f64],
+) -> Result<CrossValidationFit<LassoFit, L1>, CrossValidationError<M::Error>>
+where
+    M: ReadBlock<f64> + Sync + ?Sized,
+    M::Error: Send,
+{
+    run(problem, solver, path, cv, block, buffer, parallel_folds)
 }
 
 trait FoldSolver<D, P> {
@@ -107,6 +164,12 @@ fn run<M, D, P, S, F>(
     cv: &CrossValidation,
     block: [usize; 2],
     buffer: &mut [f64],
+    schedule: impl FnOnce(
+        &FoldPlan<'_, M, D, S>,
+        &P,
+        &BufferedPath<P>,
+        &mut [f64],
+    ) -> FoldResults<F, P, M::Error>,
 ) -> Result<CrossValidationFit<F, P>, CrossValidationError<M::Error>>
 where
     M: ReadBlock<f64> + ?Sized,
@@ -126,9 +189,95 @@ where
             (fractions.len(), Some(fractions))
         }
     };
-    let capacity = block[0] * block[1];
-    let mut folds = Vec::with_capacity(cv.folds.nfolds());
-    for fold in 0..cv.folds.nfolds() {
+    let plan = FoldPlan {
+        validation: &validation,
+        solver,
+        cv,
+        block,
+        count,
+    };
+    let folds = schedule(&plan, problem.penalty(), &path, buffer)?;
+    finish(cv, validation.metric, folds, fractions, || {
+        let matrix = BufferedMatrix::with_buffer(validation.design, block, buffer);
+        solver.solve(problem, &path, &matrix)
+    })
+}
+
+type FoldResults<F, P, E> = Result<Vec<FoldPath<F, P>>, CrossValidationError<E>>;
+
+struct FoldPlan<'a, M: ?Sized, D, S> {
+    validation: &'a ValidationFolds<'a, M, D>,
+    solver: &'a S,
+    cv: &'a CrossValidation,
+    block: [usize; 2],
+    count: usize,
+}
+
+fn serial_folds<M, D, P, S, F>(
+    plan: &FoldPlan<'_, M, D, S>,
+    penalty: &P,
+    path: &BufferedPath<P>,
+    buffer: &mut [f64],
+) -> FoldResults<F, P, M::Error>
+where
+    M: ReadBlock<f64> + ?Sized,
+    D: CrossValidationDatafit,
+    P: Clone,
+    F: ValidationFit,
+    S: for<'a> FoldSolver<D::WithResponse<'a>, P, Fit = F>,
+{
+    (0..plan.cv.folds.nfolds())
+        .map(|fold| plan.fit(fold, penalty.clone(), path, buffer))
+        .collect()
+}
+
+#[cfg(feature = "parallel")]
+fn parallel_folds<M, D, P, S, F>(
+    plan: &FoldPlan<'_, M, D, S>,
+    penalty: &P,
+    path: &BufferedPath<P>,
+    buffer: &mut [f64],
+) -> FoldResults<F, P, M::Error>
+where
+    M: ReadBlock<f64> + Sync + ?Sized,
+    M::Error: Send,
+    D: CrossValidationDatafit + Sync,
+    P: Clone + Send,
+    F: ValidationFit + Send,
+    S: for<'a> FoldSolver<D::WithResponse<'a>, P, Fit = F> + Sync,
+{
+    if rayon::current_num_threads() == 1 {
+        return serial_folds(plan, penalty, path, buffer);
+    }
+    // Some proximal penalties carry non-Sync scratch. Hold the lock only
+    // while cloning the fold's inputs, never during fitting or storage reads.
+    let inputs = std::sync::Mutex::new((penalty.clone(), path.clone()));
+    super::parallel::fit_folds(plan.cv, |fold| {
+        let (penalty, path) = inputs.lock().unwrap().clone();
+        let mut scratch = vec![0.; plan.block[0] * plan.block[1]];
+        plan.fit(fold, penalty, &path, &mut scratch)
+    })
+}
+
+impl<M: ReadBlock<f64> + ?Sized, D: CrossValidationDatafit, S> FoldPlan<'_, M, D, S> {
+    fn fit<P, F: ValidationFit>(
+        &self,
+        fold: usize,
+        penalty: P,
+        path: &BufferedPath<P>,
+        buffer: &mut [f64],
+    ) -> Result<FoldPath<F, P>, CrossValidationError<M::Error>>
+    where
+        S: for<'a> FoldSolver<D::WithResponse<'a>, P, Fit = F>,
+    {
+        let Self {
+            validation,
+            solver,
+            cv,
+            block,
+            count,
+        } = *self;
+        let capacity = block[0] * block[1];
         let result = (|| {
             let (train, held) = cv.folds.rows(fold);
             let response = |rows: &[usize]| {
@@ -143,10 +292,10 @@ where
                 datafit
                     .validate_training()
                     .map_err(|e| FitError::from_component(e, 0))?;
-                let training = PenalizedProblem::new(&reader, datafit, problem.penalty().clone())
+                let training = PenalizedProblem::new(&reader, datafit, penalty)
                     .normalize(validation.normalization);
                 let matrix = BufferedMatrix::with_buffer(&reader, block, &mut *buffer);
-                solver.solve(&training, &path, &matrix)?
+                solver.solve(&training, path, &matrix)?
             };
             if fits.len() != count {
                 return Err(invalid(
@@ -159,7 +308,7 @@ where
             let mut predictor = vec![0.; held.len()];
             let mut scores = Vec::with_capacity(count);
             for fit in fits.fits() {
-                let (beta, beta_0) = <S as FoldSolver<D, P>>::parameters(fit);
+                let (beta, beta_0) = <S as FoldSolver<D::WithResponse<'_>, P>>::parameters(fit);
                 matrix
                     .matvec_into(&faer::ColRef::from_slice(beta), &mut predictor)
                     .map_err(|source| FitError::Backend {
@@ -184,10 +333,6 @@ where
         })()
         .map_err(|source| CrossValidationError::Fold { fold, source })?;
         check_convergence(&result.path, Some(fold))?;
-        folds.push(result);
+        Ok(result)
     }
-    finish(cv, validation.metric, folds, fractions, || {
-        let matrix = BufferedMatrix::with_buffer(validation.design, block, buffer);
-        solver.solve(problem, &path, &matrix)
-    })
 }

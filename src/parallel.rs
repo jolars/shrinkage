@@ -41,6 +41,21 @@ impl Execution<'_> {
         Self::with_path_pool(requested, stored_values, columns, folds, 0, fit)
     }
 
+    /// Run cross-validation with at most one worker per fold. The closure
+    /// receives `false` when it should call the serial solver inline.
+    ///
+    /// # Errors
+    /// Returns an error if Rayon cannot start the requested workers.
+    pub fn with_fold_pool<T: Send>(
+        requested: NonZeroUsize,
+        folds: usize,
+        fit: impl FnOnce(bool) -> T + Send,
+    ) -> Result<T, ThreadPoolBuildError> {
+        Self::with_pool(Some(requested), 0, 0, Some(folds), |execution| {
+            execution.install(|| fit(execution.is_parallel()))
+        })
+    }
+
     /// Set up a worker pool for a Gaussian lasso path, optionally within CV.
     ///
     /// Pass the number of requested path points. A zero count selects the

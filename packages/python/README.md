@@ -281,8 +281,10 @@ Flush pending writes and keep the file and mapping unchanged until the call
 returns. Views, including slices and transposes, and copy-on-write mappings are
 unsupported.
 
-Fitting runs serially with a file buffer of at most 256 KiB. Cross-validation
-uses up to another 256 KiB to select rows. Each fold estimates preprocessing and
+Cross-validation runs up to `n_threads` folds concurrently. Each path and the
+final refit run serially. The file buffer uses at most 256 KiB. Each parallel
+fold has its own file buffer and up to 256 KiB of row-selection scratch space.
+Use `n_threads=1` to minimize memory use. Each fold estimates preprocessing and
 automatic penalty strengths from its training rows. Observation vectors, row
 indices and fitted paths stay in memory. Coordinate descent requires in-memory
 training data. Prediction accepts a mapping with any fitted model or path and

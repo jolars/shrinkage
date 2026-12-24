@@ -35,7 +35,8 @@ class Problem:
     With ``ProximalGradient``, fits, paths and cross-validation accept direct
     2D integer, float32 or float64 NumPy memmaps in C or Fortran order,
     including memory-mapped ``.npy`` files.
-    The solver streams blocks serially. Flush writes and keep the backing
+    Cross-validation can run folds concurrently within the solver thread budget.
+    Each fold streams blocks serially. Flush writes and keep the backing
     file unchanged during fitting. Views and copy-on-write modes are unsupported.
     The input contract and normalization presets match :class:`shrinkage.Lasso`.
     Penalties act on optimization-scale coefficients. Returned coefficients,

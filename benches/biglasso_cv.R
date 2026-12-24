@@ -24,8 +24,8 @@ profile_fit <- function(method, fit, directory) {
   result
 }
 
-compare <- function(n, p, family, rounds, solver = "proximal_gradient", signals = NULL) {
-  stopifnot(n %% 5 == 0, n >= 10, p >= 3, rounds >= 1,
+compare <- function(n, p, family, rounds, solver = "proximal_gradient", signals = NULL, threads = 1L) {
+  stopifnot(threads >= 1L, n %% 5 == 0, n >= 10, p >= 3, rounds >= 1,
             family %in% c("gaussian", "binomial"))
   directory <- Sys.getenv("BIGLASSO_CV_PROFILE_DIR")
   if (nzchar(directory)) {
@@ -67,10 +67,10 @@ compare <- function(n, p, family, rounds, solver = "proximal_gradient", signals 
   fit <- function(method) {
     if (method == "biglasso") {
       cv.biglasso(file, y, family = family, lambda = lambda, cv.ind = ids,
-                  nfolds = 5, ncores = 1, screen = "SSR", eps = 1e-12)
+                  nfolds = 5, ncores = threads, screen = "SSR", eps = 1e-12)
     } else {
       shrinkage(file, y, loss, path, cv, solver = solver,
-                tolerance = 1e-6, n_threads = 1L)
+                tolerance = 1e-6, n_threads = threads)
     }
   }
 
@@ -114,7 +114,9 @@ compare <- function(n, p, family, rounds, solver = "proximal_gradient", signals 
     if (!is.null(signals)) {
       a <- results$shrinkage
       b <- results$biglasso
-      stopifnot(identical(a$mean_scores, warm[[1]]$mean_scores),
+      stopifnot(identical(a$fold_scores, warm[[1]]$fold_scores),
+                identical(a$fold_lambdas, warm[[1]]$fold_lambdas),
+                identical(a$mean_scores, warm[[1]]$mean_scores),
                 identical(a$selected_index, warm[[1]]$selected_index),
                 identical(coef(a$path), coef(warm[[1]]$path)),
                 identical(b$cve, warm[[2]]$cve), identical(b$min, warm[[2]]$min),
@@ -131,4 +133,5 @@ compare <- function(n, p, family, rounds, solver = "proximal_gradient", signals 
 args <- commandArgs(TRUE)
 compare(as.integer(args[1]), as.integer(args[2]), args[3], as.integer(args[4]),
         if (length(args) >= 5) args[5] else "proximal_gradient",
-        if (length(args) >= 6) as.integer(args[6]) else NULL)
+        if (length(args) >= 6) as.integer(args[6]) else NULL,
+        if (length(args) >= 7) as.integer(args[7]) else 1L)

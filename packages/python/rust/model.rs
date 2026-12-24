@@ -618,19 +618,29 @@ impl PySolver {
             return py
                 .detach(move || {
                     let cv = cv.build(&response)?;
-                    path::solve_file!(
-                        cross_validate_buffered,
-                        cross_validation,
-                        file,
-                        solver,
-                        response,
-                        family,
-                        fit_intercept,
-                        normalization,
-                        penalty,
-                        request,
-                        cv
+                    let threads = shrinkage::parallel::thread_budget(self.n_threads, None)
+                        .map_err(DetachedError::value)?;
+                    shrinkage::parallel::Execution::with_fold_pool(
+                        threads,
+                        cv.folds().nfolds(),
+                        move |parallel| {
+                            path::solve_file!(
+                                cross_validate_buffered,
+                                cross_validation,
+                                file,
+                                solver,
+                                response,
+                                family,
+                                fit_intercept,
+                                normalization,
+                                penalty,
+                                request,
+                                cv,
+                                parallel
+                            )
+                        },
                     )
+                    .map_err(DetachedError::runtime)?
                 })
                 .map_err(DetachedError::into_python);
         }

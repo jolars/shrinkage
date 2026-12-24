@@ -563,6 +563,41 @@ down from 1499 of 5828 (25.7%). No paired correlation sample included a block
 read. Full checks, including these products, accounted for 1028 samples (19.3%).
 Neither solver incurred physical storage reads.
 
+### Parallel file-backed folds
+
+The seventh argument to `benches/biglasso_cv.R` sets both Shrinkage's
+`n_threads` and biglasso's `ncores`. Use the same Gaussian design, 102 signals,
+five folds and eight penalties as above. Shrinkage schedules at most five folds
+at once. It fits each path in order and refits the full data serially.
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for t in 2 4 8 1; do
+  taskset -c 0-7 Rscript benches/biglasso_cv.R 40000 1024 gaussian 2 coordinate_descent 102 "$t"
+done
+```
+
+The table gives median elapsed seconds for two calls per budget, including
+worker startup. The isolated mapped build and biglasso alternated after one
+warmup each at each budget. The standard R build ran separately on the same
+fixture after one serial warmup, in ascending then descending budget order.
+Python package checks overlapped the start of the standard run.
+
+  | Requested threads | Standard R | Mapped prototype | biglasso |
+  | ----------------: | ---------: | ---------------: | -------: |
+  |                 1 |      17.63 |            10.96 |    10.39 |
+  |                 2 |      12.25 |             6.77 |     7.44 |
+  |                 4 |      10.65 |             5.03 |     5.87 |
+  |                 8 |       9.15 |             3.55 |     4.51 |
+
+For both builds, the serialized fold scores, fold penalties, mean scores,
+selected index and full-data coefficients matched the earlier serial mapped
+build byte for byte at every budget. The standard reader shares a locked file
+cursor across folds. Computation can overlap, but the reads serialize. The
+mapped prototype can read the same immutable columns concurrently. With only two
+timed calls per setting, treat the differences as indicative. The two standard
+calls at the largest budget took 8.54 and 9.76 seconds.
+
 ## File-backed proximal fits
 
 Use the `buffered-matrix` branch of both repositories for access hints. The

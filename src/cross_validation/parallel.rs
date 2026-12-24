@@ -114,7 +114,7 @@ where
     }
 }
 
-fn fit_folds<F: Send, P: Send, E: Send>(
+pub(super) fn fit_folds<F: Send, P: Send, E: Send>(
     cv: &CrossValidation,
     fit: impl Fn(usize) -> Result<FoldPath<F, P>, CrossValidationError<E>> + Send + Sync,
 ) -> Result<Vec<FoldPath<F, P>>, CrossValidationError<E>> {
