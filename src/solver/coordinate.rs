@@ -224,7 +224,7 @@ struct Diagnostics {
 }
 
 fn diagnostics<M: Design>(
-    matrix: Option<&M>,
+    matrix: Option<(&M, &design::ColumnCache)>,
     y: &[f64],
     parameters: (&[f64], f64, &mut Vec<f64>, &mut Vec<f64>, &mut Vec<f64>),
     residual: &Residual,
@@ -267,7 +267,7 @@ fn diagnostics<M: Design>(
         let prefix_sum: f64 = dual_certificate[..last].iter().sum();
         dual_certificate[last] = finite(-prefix_sum, "centering a dual certificate", iteration)?;
     }
-    if let Some(matrix) = matrix {
+    if let Some((matrix, cache)) = matrix {
         let dual_sum = finite(
             dual_certificate.iter().sum(),
             "summing a dual certificate",
@@ -279,6 +279,7 @@ fn diagnostics<M: Design>(
             primal_correlations.copy_from_slice(correlations);
         } else {
             matrix.paired_dots(
+                cache,
                 [
                     (&residual.base, residual.base_sum),
                     (dual_certificate, dual_sum),
@@ -388,7 +389,6 @@ pub(crate) struct WarmStart {
 pub(crate) struct Workspace {
     summaries: ColumnSummaries,
     column: Vec<f64>,
-    #[cfg(feature = "experimental-block-reader")]
     cache: design::ColumnCache,
     coefficients: Vec<f64>,
     intercept: f64,
@@ -480,6 +480,8 @@ impl Workspace {
             gram: None,
             pending_gram,
             column,
+            #[cfg(not(feature = "experimental-block-reader"))]
+            cache: (),
             #[cfg(feature = "experimental-block-reader")]
             cache: design::ColumnCache::new(options.buffered_cache_bytes, matrix.nrows(), columns),
             last_check: 0,
@@ -500,7 +502,6 @@ impl Workspace {
         Self {
             summaries: self.summaries.clone(),
             column: Vec::new(),
-            #[cfg(feature = "experimental-block-reader")]
             cache: design::ColumnCache::default(),
             coefficients: vec![0.0; p],
             intercept: self.intercept,
@@ -614,7 +615,7 @@ impl Workspace {
             }
         }
         let check = diagnostics(
-            matrix,
+            matrix.map(|m| (m, &self.cache)),
             datafit.response,
             (
                 &self.coefficients,

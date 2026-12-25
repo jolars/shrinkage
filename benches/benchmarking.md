@@ -731,6 +731,51 @@ of another 125–128 MiB of peak memory. Sparse fits allocated little at any
 limit. These measurements cover a single seed with a warm filesystem cache. They
 do not predict cold storage performance.
 
+### Reusing active columns in paired scans
+
+Repeat the serial comparison above on the 40000 by 1024 Gaussian design with 102
+signals. The R budget remains 128 MiB. The baseline uses Shrinkage `334b0a2` and
+LazyMatrix `3f7d4cc`. With LazyMatrix `6426675`, Shrinkage passes cached raw
+columns to the paired scan. It recomputes both correlations for every feature,
+reading only the gaps between cached columns. This applies to single-column
+blocks and readers advertising packed column-major access. Other wide blocks
+retain their original reads. LazyMatrix batches eight independent divisions and
+accumulates each sum in logical row order.
+
+The table reports two timed serial calls per build after a warmup on CPU 4. The
+middle build isolates cache reuse before batching divisions. Linux
+`/proc/self/io` counters exclude the counter reads themselves. No call required
+physical storage reads.
+
+  | Build                     | Elapsed seconds | Read calls | GB read |
+  | ------------------------- | --------------- | ---------: | ------: |
+  | Baseline                  | 9.764, 9.870    |     395290 |   63.24 |
+  | Reuse cached columns      | 9.299, 9.361    |     350122 |   56.01 |
+  | Reuse and batch divisions | 8.598, 8.614    |     350122 |   56.01 |
+
+Median elapsed time fell by 12.3%. At 500 Hz the paired scan accounted for 842
+of 4259 CPU samples (19.8%), down from 1528 of 5047 (30.3%). Serialized fold
+scores, fold penalties, mean scores, selected index and full-data coefficients
+matched the serial reference byte for byte, including with the cache disabled
+and with eight requested threads.
+
+Repeating the standalone comparison in reverse build order gave 8.720 and 8.702
+s for the optimized build and 10.718 and 10.738 s for the baseline after one
+warmup each. Baseline system CPU time rose from 2.66–2.79 s to 3.56–3.62 s
+between comparisons. Across the four timed calls per build the medians were
+8.658 and 10.294 s. The separate comparison against biglasso used three
+alternating rounds with one warmup per solver, pinned to CPU 4.
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
+  taskset -c 4 Rscript benches/biglasso_cv.R 40000 1024 gaussian 3 coordinate_descent 102 1
+```
+
+Shrinkage took a median 9.507 s (8.489–9.530) and biglasso took 10.393 s
+(10.382–10.402). Both selected the eighth penalty and 369 nonzero slopes.
+Maximum differences in mean scores and coefficients remained below 2.89e-9 and
+2.04e-8 respectively.
+
 ## File-backed proximal fits
 
 Use the `buffered-matrix` branch of both repositories for access hints. The

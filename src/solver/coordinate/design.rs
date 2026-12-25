@@ -1,6 +1,9 @@
 //! Coordinate sweeps load one column. Full checks can use a native matrix product.
 use super::*;
 
+#[cfg(not(feature = "experimental-block-reader"))]
+pub(crate) type ColumnCache = ();
+
 pub(crate) trait Design {
     // Only serial buffered paths guarantee that a converged predecessor
     // left its exact residual and both correlation vectors in this workspace.
@@ -34,6 +37,7 @@ pub(crate) trait Design {
     fn dots(&self, x: &Vec<f64>, sum: f64, out: &mut Vec<f64>) -> Result<(), Self::Error>;
     fn paired_dots(
         &self,
+        _cache: &ColumnCache,
         inputs: [(&Vec<f64>, f64); 2],
         outputs: [&mut Vec<f64>; 2],
     ) -> Result<(), Self::Error> {
@@ -201,16 +205,39 @@ mod buffered {
         }
         fn paired_dots(
             &self,
+            cache: &ColumnCache,
             [(x, _), (y, _)]: [(&Vec<f64>, f64); 2],
             [u, v]: [&mut Vec<f64>; 2],
         ) -> Result<(), Self::Error> {
-            self.0
-                .data()
-                .mat_transpose_vec_pair_into(self.0.normalization(), [x, y], [u, v])
-                .map_err(|source| FitError::Backend {
-                    operation: "computing buffered column correlations",
-                    source,
-                })
+            let matrix = self.0.data();
+            let params = self.0.normalization();
+            // Splitting wide row-major or chunked blocks could multiply reads.
+            let use_cache = !cache.slots.is_empty()
+                && (matrix.block_shape()[1] == 1
+                    || matches!(
+                        matrix.reader().block_access(),
+                        Some(lazymatrix::BlockAccess::Packed(
+                            lazymatrix::BlockLayout::ColumnMajor
+                        ))
+                    ));
+            let result = if use_cache {
+                // Slots follow sweep order. A smaller or reordered working set
+                // can leave multiple valid copies of the same raw column.
+                let mut columns: Vec<_> = cache
+                    .slots
+                    .iter()
+                    .filter_map(|(j, values)| j.map(|index| (index, BlockColumn::new(values))))
+                    .collect();
+                columns.sort_unstable_by_key(|&(j, _)| j);
+                columns.dedup_by_key(|(j, _)| *j);
+                matrix.mat_transpose_vec_pair_with_columns(params, [x, y], [u, v], columns)
+            } else {
+                matrix.mat_transpose_vec_pair_into(params, [x, y], [u, v])
+            };
+            result.map_err(|source| FitError::Backend {
+                operation: "computing buffered column correlations",
+                source,
+            })
         }
         fn build_gram(&self, _: &mut Workspace, _: bool, _: Option<()>) {
             unreachable!("buffered fits always use residual updates")

@@ -14,9 +14,10 @@ use lazymatrix::{BufferedMatrix, MatTransposeVecInto, MatrixShape, ReadBlock};
 /// across sweeps. The cache fills on demand and never holds all columns.
 /// After a path point converges, the next initial check reuses its full
 /// correlations and recomputes the certificate for the new penalty. Checks
-/// after updates stream the design in blocks. Keep the matrix unchanged
-/// throughout the path. Gram precomputation is disabled. Prefer column-major
-/// storage because each coordinate reads one column.
+/// after updates cover all features. Paired scans can reuse cached raw
+/// columns for single-column blocks and packed column-major readers.
+/// Keep the matrix unchanged throughout the path. Gram precomputation is
+/// disabled. Prefer column-major storage for contiguous coordinate reads.
 ///
 /// # Errors
 /// Returns input, read or solver errors without a partial path.

@@ -273,7 +273,7 @@ fn fixed_intercept_diagnostics_share_one_correlation_pass() {
                     .unwrap();
                 raw.visits.set(0);
                 let check = diagnostics(
-                    Some(&matrix),
+                    Some((&matrix, &work.cache)),
                     &y,
                     (
                         &work.coefficients,
@@ -937,4 +937,67 @@ fn active_slot_reloads_when_the_working_set_changes() {
         let actual = design.load_active(j, 0, &mut scratch, &mut cache).unwrap();
         assert_eq!(actual.raw().dense_values(), expected.raw().dense_values());
     }
+}
+
+#[cfg(feature = "experimental-block-reader")]
+#[test]
+fn paired_checks_read_only_missing_columns_after_slot_replacement() {
+    use lazymatrix::{BufferedMatrix, DenseBlock, MatrixErrorType, ReadBlock};
+    use std::{convert::Infallible, ops::Range};
+
+    struct Reader(Cell<usize>);
+    impl MatrixShape for Reader {
+        fn nrows(&self) -> usize {
+            19
+        }
+        fn ncols(&self) -> usize {
+            4
+        }
+    }
+    impl MatrixErrorType for Reader {
+        type Error = Infallible;
+    }
+    impl ReadBlock<f64> for Reader {
+        fn read_block<'a>(
+            &self,
+            rows: Range<usize>,
+            cols: Range<usize>,
+            dst: &'a mut [f64],
+        ) -> Result<DenseBlock<'a, f64>, Self::Error> {
+            assert_eq!(cols.len(), 1);
+            self.0.set(self.0.get() + 1);
+            let dst = &mut dst[..rows.len()];
+            for (v, i) in dst.iter_mut().zip(rows) {
+                *v = (i + 1 + 20 * cols.start) as f64;
+            }
+            Ok(DenseBlock::new(dst, dst.len(), 1))
+        }
+    }
+    let reader = Reader(Cell::new(0));
+    let mut buffer = [0.; 19];
+    let matrix = BufferedMatrix::with_buffer(&reader, [19, 1], &mut buffer[..]);
+    let normalized = LazyMatrix::from_column_parts(&matrix, Some(vec![1.5; 4]), Some(vec![3.; 4]));
+    let design = FileColumns(&normalized);
+    let mut cache = design::ColumnCache::new(3 * 19 * 8, 19, 4);
+    let mut scratch = Vec::new();
+    let x = vec![1.; 19];
+    let y = (0..19).map(|i| i as f64).collect::<Vec<_>>();
+    let check = |cache: &design::ColumnCache| {
+        let (mut u, mut v) = (vec![0.; 4], vec![0.; 4]);
+        reader.0.set(0);
+        design
+            .paired_dots(cache, [(&x, 19.), (&y, 171.)], [&mut u, &mut v])
+            .unwrap();
+        (u, v)
+    };
+    let expected = check(&cache);
+    assert_eq!(reader.0.get(), 4);
+    // A shrinking working set leaves an older copy of feature 1 in slot 2.
+    for (slot, j) in [(0, 3), (1, 0), (2, 1), (1, 1)] {
+        design
+            .load_active(j, slot, &mut scratch, &mut cache)
+            .unwrap();
+    }
+    assert_eq!(check(&cache), expected);
+    assert_eq!(reader.0.get(), 2);
 }
