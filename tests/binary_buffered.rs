@@ -840,6 +840,8 @@ fn parallel_lasso_shares_cache_during_folds_and_restores_it_for_refit() {
         sync::atomic::{AtomicUsize, Ordering},
     };
 
+    // Large enough to split full-data paired scans even with four workers.
+    const N: usize = 65_536;
     #[derive(Default)]
     struct Reader {
         folds: AtomicUsize,
@@ -847,7 +849,7 @@ fn parallel_lasso_shares_cache_during_folds_and_restores_it_for_refit() {
     }
     impl MatrixShape for Reader {
         fn nrows(&self) -> usize {
-            64
+            N
         }
         fn ncols(&self) -> usize {
             4
@@ -867,7 +869,7 @@ fn parallel_lasso_shares_cache_during_folds_and_restores_it_for_refit() {
             dst: &'a mut [f64],
         ) -> Result<DenseBlock<'a, f64>, Infallible> {
             // Both training and scoring use contiguous half matrices.
-            let counter = if rows.len() == 32 {
+            let counter = if rows.len() == N / 2 {
                 &self.folds
             } else {
                 &self.full
@@ -885,8 +887,9 @@ fn parallel_lasso_shares_cache_during_folds_and_restores_it_for_refit() {
             ))
         }
     }
-    let cv = CrossValidation::new(FoldAssignments::new((0..64).map(|i| i / 32).collect()).unwrap());
-    let y: Vec<f64> = (0..64).map(|i| (0..4).map(|j| value(i, j)).sum()).collect();
+    let cv =
+        CrossValidation::new(FoldAssignments::new((0..N).map(|i| i / (N / 2)).collect()).unwrap());
+    let y: Vec<f64> = (0..N).map(|i| (0..4).map(|j| value(i, j)).sum()).collect();
     let run = |workers, bytes| {
         let reader = Reader::default();
         let problem = PenalizedProblem::new(&reader, Gaussian::new(&y), L1::new(0.1));
@@ -901,8 +904,8 @@ fn parallel_lasso_shares_cache_during_folds_and_restores_it_for_refit() {
                     &solver,
                     BufferedPath::Explicit(vec![L1::new(0.1), L1::new(0.05)]),
                     &cv,
-                    [64, 1],
-                    &mut [0.; 64],
+                    [N, 1],
+                    &mut vec![0.; N],
                 )
                 .unwrap()
             });
@@ -913,12 +916,12 @@ fn parallel_lasso_shares_cache_during_folds_and_restores_it_for_refit() {
             fit.fit().coefficients().to_vec(),
         )
     };
-    let budget = 2 * 64 * size_of::<f64>();
+    let budget = 2 * N * size_of::<f64>();
     let full = run(1, budget);
     let half = run(1, budget / 2);
     assert!(full.0 < half.0 && full.1 < half.1);
     // Even a larger pool can run only two folds concurrently.
-    for workers in [2, 4] {
+    for workers in [2, 3, 4] {
         let result = run(workers, budget);
         assert_eq!(result.0, half.0);
         assert_eq!(result.1, full.1);

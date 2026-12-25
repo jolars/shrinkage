@@ -16,7 +16,7 @@ use crate::{path::PathPoint, screening::gap_safe_radius};
 mod design;
 use design::Design;
 #[cfg(feature = "experimental-block-reader")]
-pub(crate) use design::FileColumns;
+pub(crate) use design::{FileColumns, PairScan};
 mod gram;
 #[cfg(test)]
 mod tests;

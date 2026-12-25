@@ -33,7 +33,15 @@ where
     for<'a> D::WithResponse<'a>: NullModelDatafit,
     P: ProximalPenalty + PathPenalty<AtStrength = P> + Clone,
 {
-    run(problem, solver, path, cv, block, buffer, serial_folds)
+    run(
+        problem,
+        solver,
+        path,
+        cv,
+        (block, buffer),
+        serial_folds,
+        |path, matrix| solver.solve(problem, path, matrix),
+    )
 }
 
 /// Cross-validate a serial Gaussian lasso path using file-backed working sets.
@@ -55,7 +63,15 @@ pub fn cross_validate_buffered_lasso<M: ReadBlock<f64> + ?Sized>(
     block: [usize; 2],
     buffer: &mut [f64],
 ) -> Result<CrossValidationFit<LassoFit, L1>, CrossValidationError<M::Error>> {
-    run(problem, solver, path, cv, block, buffer, serial_folds)
+    run(
+        problem,
+        solver,
+        path,
+        cv,
+        (block, buffer),
+        serial_folds,
+        |path, matrix| solver.solve(problem, path, matrix),
+    )
 }
 
 /// Run buffered proximal CV folds on the active Rayon pool.
@@ -85,7 +101,15 @@ where
     for<'a> D::WithResponse<'a>: NullModelDatafit,
     P: ProximalPenalty + PathPenalty<AtStrength = P> + Clone + Send,
 {
-    run(problem, solver, path, cv, block, buffer, parallel_folds)
+    run(
+        problem,
+        solver,
+        path,
+        cv,
+        (block, buffer),
+        parallel_folds,
+        |path, matrix| solver.solve(problem, path, matrix),
+    )
 }
 
 /// Run buffered Gaussian lasso CV folds on the active Rayon pool.
@@ -94,7 +118,10 @@ where
 /// residuals. Validation and the final refit reuse the caller's buffer.
 /// Penalty points run in order within each fold. Concurrent folds split
 /// [the column cache budget](CoordinateDescent::buffered_cache_bytes)
-/// equally. The full-data path runs serially with the entire budget.
+/// equally. The full-data refit uses the entire budget. For large matrices
+/// with single-column blocks or packed column-major storage, workers share
+/// the cached columns and compute paired correlations over disjoint column
+/// ranges. Each worker uses one extra block. Coordinate updates stay serial.
 ///
 /// # Errors
 /// As for [`cross_validate_buffered_lasso`]. Returns the first error in fold order.
@@ -114,23 +141,23 @@ where
     M: ReadBlock<f64> + Sync + ?Sized,
     M::Error: Send,
 {
+    use crate::solver::coordinate::PairScan;
+
+    // The refit starts after the fold workspaces have been dropped.
+    let workers = rayon::current_num_threads();
+    let fold_solver = solver.for_concurrent_folds(workers.min(cv.folds.nfolds()));
     run(
         problem,
-        solver,
+        &fold_solver,
         path,
         cv,
-        block,
-        buffer,
-        |plan, penalty, path, buffer| {
-            // Only the fold schedule needs a smaller cache. The refit starts
-            // after every fold workspace has been dropped.
-            let workers = rayon::current_num_threads().min(cv.folds.nfolds());
-            let fold_solver = solver.for_concurrent_folds(workers);
-            let folds = FoldPlan {
-                solver: &fold_solver,
-                ..*plan
-            };
-            parallel_folds(&folds, penalty, path, buffer)
+        (block, buffer),
+        parallel_folds,
+        |path, matrix| {
+            let scan = (workers > 1).then_some::<PairScan<M>>(|design, cache, inputs, outputs| {
+                design.parallel_pairs(cache, inputs, outputs)
+            });
+            crate::path::coordinate::buffered::solve(problem, solver, path, matrix, scan)
         },
     )
 }
@@ -173,7 +200,7 @@ impl<'y> FoldSolver<Gaussian<'y>, L1> for CoordinateDescent {
         path: &BufferedPath<L1>,
         matrix: &BufferedMatrix<&M, f64, &mut [f64]>,
     ) -> Result<PathFit<Self::Fit, L1>, FitError<M::Error>> {
-        crate::path::coordinate::buffered::solve(problem, self, path, matrix)
+        crate::path::coordinate::buffered::solve(problem, self, path, matrix, None)
     }
     fn parameters(fit: &Self::Fit) -> (&[f64], f64) {
         (fit.coefficients(), fit.intercept())
@@ -185,14 +212,17 @@ fn run<M, D, P, S, F>(
     solver: &S,
     mut path: BufferedPath<P>,
     cv: &CrossValidation,
-    block: [usize; 2],
-    buffer: &mut [f64],
+    (block, buffer): ([usize; 2], &mut [f64]),
     schedule: impl FnOnce(
         &FoldPlan<'_, M, D, S>,
         &P,
         &BufferedPath<P>,
         &mut [f64],
     ) -> FoldResults<F, P, M::Error>,
+    refit: impl FnOnce(
+        &BufferedPath<P>,
+        &BufferedMatrix<&M, f64, &mut [f64]>,
+    ) -> Result<PathFit<F, P>, FitError<M::Error>>,
 ) -> Result<CrossValidationFit<F, P>, CrossValidationError<M::Error>>
 where
     M: ReadBlock<f64> + ?Sized,
@@ -222,7 +252,7 @@ where
     let folds = schedule(&plan, problem.penalty(), &path, buffer)?;
     finish(cv, validation.metric, folds, fractions, || {
         let matrix = BufferedMatrix::with_buffer(validation.design, block, buffer);
-        solver.solve(problem, &path, &matrix)
+        refit(&path, &matrix)
     })
 }
 

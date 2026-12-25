@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     PenalizedProblem,
     experimental::{BufferedPath, validate_buffered},
-    solver::coordinate::FileColumns,
+    solver::coordinate::{FileColumns, PairScan},
 };
 use lazymatrix::{BufferedMatrix, MatTransposeVecInto, MatrixShape, ReadBlock};
 
@@ -40,7 +40,7 @@ pub fn fit_buffered_lasso_path<M: ReadBlock<f64> + ?Sized>(
 ) -> Result<PathFit<LassoFit, L1>, FitError<M::Error>> {
     let matrix = BufferedMatrix::with_buffer(*problem.design(), block, buffer);
     validate_buffered(&matrix)?;
-    solve(problem, solver, &path, &matrix)
+    solve(problem, solver, &path, &matrix, None)
 }
 
 pub(crate) fn solve<M: ReadBlock<f64> + ?Sized>(
@@ -48,6 +48,7 @@ pub(crate) fn solve<M: ReadBlock<f64> + ?Sized>(
     solver: &CoordinateDescent,
     path: &BufferedPath<L1>,
     matrix: &BufferedMatrix<&M, f64, &mut [f64]>,
+    scan: Option<PairScan<M>>,
 ) -> Result<PathFit<LassoFit, L1>, FitError<M::Error>> {
     let datafit = *problem.datafit();
     datafit.validate(matrix.nrows())?;
@@ -90,7 +91,7 @@ pub(crate) fn solve<M: ReadBlock<f64> + ?Sized>(
             }
         }
     };
-    let design = FileColumns(&prepared.matrix);
+    let design = FileColumns(&prepared.matrix, scan);
     let mut work = Workspace::new(&design, datafit, &solver, plan.penalties().len())?;
     let path = plan.fit(|point, measure_deviance| {
         let solution = solve_with_workspace(&design, None, datafit, point, &solver, &mut work)?;

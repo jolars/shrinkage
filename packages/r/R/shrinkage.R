@@ -40,11 +40,13 @@
 #' File-backed Gaussian and binomial logit models support single fits,
 #' paths and cross-validation. Both `"auto"` and `"proximal_gradient"`
 #' select buffered proximal gradient for these inputs. Cross-validation runs
-#' up to `n_threads` folds concurrently. Each path and the final refit run
-#' serially. For Gaussian models with L1 penalties, set
+#' up to `n_threads` folds concurrently. Proximal gradient runs each path and
+#' the final refit serially. For Gaussian models with L1 penalties, set
 #' `solver = "coordinate_descent"` to update selected columns between full
 #' optimality checks. Each active fit uses one scratch column in addition to
-#' the cache. Column-major files allow contiguous reads.
+#' the cache. Column-major files allow contiguous reads. During the full-data
+#' refit, workers can scan separate groups of columns for optimality checks.
+#' Coordinate updates remain serial.
 #'
 #' Paths retain the complete penalties in fitting order. A `lambda` vector is
 #' available for automatic paths and when every explicit point has a scalar L1

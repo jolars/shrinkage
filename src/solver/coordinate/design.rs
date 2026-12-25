@@ -160,9 +160,67 @@ mod buffered {
         }
     }
 
-    pub(crate) struct FileColumns<'a, 'b, M: ?Sized>(
+    // Amortize scheduling and block allocation over at least 512 KiB of doubles per worker.
+    const MIN_PAIR_ENTRIES: usize = 65_536;
+
+    // Only the parallel CV entry point requires a Sync reader and Send errors.
+    pub(crate) type PairScan<M> = fn(
+        &FileColumns<'_, '_, M>,
+        &ColumnCache,
+        [&[f64]; 2],
+        [&mut [f64]; 2],
+    ) -> Result<(), <M as lazymatrix::MatrixErrorType>::Error>;
+
+    pub(crate) struct FileColumns<'a, 'b, M: ReadBlock<f64> + ?Sized>(
         pub(crate) &'a LazyMatrix<&'a BufferedMatrix<&'a M, f64, &'b mut [f64]>>,
+        pub(crate) Option<PairScan<M>>,
     );
+
+    #[cfg(feature = "parallel")]
+    impl<M: ReadBlock<f64> + Sync + ?Sized> FileColumns<'_, '_, M>
+    where
+        M::Error: Send,
+    {
+        pub(crate) fn parallel_pairs(
+            &self,
+            cache: &ColumnCache,
+            inputs: [&[f64]; 2],
+            [u, v]: [&mut [f64]; 2],
+        ) -> Result<(), M::Error> {
+            use rayon::prelude::*;
+            let reader = *self.0.data().reader();
+            let shape = self.0.data().block_shape();
+            let params = self.0.normalization();
+            let workers = rayon::current_num_threads()
+                .min(self.nrows().saturating_mul(u.len()) / MIN_PAIR_ENTRIES);
+            let width = u.len().div_ceil(workers);
+            // Each worker owns a block. Keep row order and report failures
+            // in column order even if a later range finishes first.
+            let results = u
+                .par_chunks_mut(width)
+                .zip(v.par_chunks_mut(width))
+                .enumerate()
+                .map(|(k, (a, b))| {
+                    let start = k * width;
+                    let range = start..start + a.len();
+                    let matrix = BufferedMatrix::new(reader, shape);
+                    if cache.columns.is_empty() {
+                        let columns = range
+                            .clone()
+                            .map_while(|j| reader.borrow_column(j).map(|c| (j, c)));
+                        matrix.mat_transpose_vec_pair_range(params, range, inputs, [a, b], columns)
+                    } else {
+                        let columns = cache
+                            .columns
+                            .range(range.clone())
+                            .map(|(&j, values)| (j, BlockColumn::new(values)));
+                        matrix.mat_transpose_vec_pair_range(params, range, inputs, [a, b], columns)
+                    }
+                })
+                .collect::<Vec<_>>();
+            results.into_iter().collect()
+        }
+    }
 
     impl<M: ReadBlock<f64> + ?Sized> Design for FileColumns<'_, '_, M> {
         const BUFFERED_PATH: bool = true;
@@ -240,15 +298,20 @@ mod buffered {
             let matrix = self.0.data();
             let params = self.0.normalization();
             // Splitting wide row-major or chunked blocks could multiply reads.
-            let use_cache = !cache.columns.is_empty()
-                && (matrix.block_shape()[1] == 1
-                    || matches!(
-                        matrix.reader().block_access(),
-                        Some(lazymatrix::BlockAccess::Packed(
-                            lazymatrix::BlockLayout::ColumnMajor
-                        ))
-                    ));
-            let result = if use_cache {
+            let column_access = matrix.block_shape()[1] == 1
+                || matches!(
+                    matrix.reader().block_access(),
+                    Some(lazymatrix::BlockAccess::Packed(
+                        lazymatrix::BlockLayout::ColumnMajor
+                    ))
+                );
+            let result = if let Some(scan) = self.1.filter(|_| {
+                column_access
+                    && self.ncols() > 1
+                    && self.nrows().saturating_mul(self.ncols()) >= 2 * MIN_PAIR_ENTRIES
+            }) {
+                scan(self, cache, [x, y], [u, v])
+            } else if column_access && !cache.columns.is_empty() {
                 let columns = cache
                     .columns
                     .iter()
@@ -268,4 +331,4 @@ mod buffered {
     }
 }
 #[cfg(feature = "experimental-block-reader")]
-pub(crate) use buffered::{ColumnCache, FileColumns};
+pub(crate) use buffered::{ColumnCache, FileColumns, PairScan};

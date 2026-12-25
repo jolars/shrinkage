@@ -568,7 +568,8 @@ Neither solver incurred physical storage reads.
 The seventh argument to `benches/biglasso_cv.R` sets both Shrinkage's
 `n_threads` and biglasso's `ncores`. Use the same Gaussian design, 102 signals,
 five folds and eight penalties as above. Shrinkage schedules at most five folds
-at once. It fits each path in order and refits the full data serially.
+at once. In this comparison it fit each path in order and refit the full data
+serially.
 
 ```sh
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
@@ -972,7 +973,7 @@ A separate instrumented build timed the fold schedule and the final path
 independently. With five workers, alternate the two refit budgets three times,
 holding the fold budget fixed. The median refit fell from 1.140 to 1.008 s. At
 the larger refit budget the median fold schedule took 1.946 s and initial
-validation took 0.029 s. The full-data path still runs serially after selection.
+validation took 0.029 s. This baseline used a serial full-data refit.
 
 To isolate fold costs, hold the refit at 128 MiB and vary the combined budget
 for the five workers. After a 128 MiB warmup, run the fold budgets in the order
@@ -996,6 +997,29 @@ in block reads. Both paths reproduced the reference coefficients.
 The file cache was warm throughout. All CV runs reproduced the serial
 reference's fold scores, fold penalties, mean scores, selected index and
 full-data coefficients byte for byte.
+
+### Parallel paired correlations during the refit
+
+Repeat the five-worker R comparison above with the same 128 MiB cache, 40000
+rows, 1024 columns, 102 signals and eight penalties. Compare Shrinkage `5dd798d`
+with LazyMatrix `36e74bc` against the parallel refit using LazyMatrix `b18c745`.
+Use the same warmup and build order as the cache comparison. The table gives
+median elapsed seconds and ranges for six complete CV calls per build. A
+separate instrumented build timed the full-data path, switching only the paired
+scans between serial and parallel execution in the same order, with one warmup
+and two timed calls per group.
+
+  | Paired scans | Refit (4 calls)     | Complete CV (6 calls) |
+  | ------------ | ------------------- | --------------------- |
+  | Serial       | 1.009 (0.996–1.013) | 3.0200 (2.857–3.097)  |
+  | Parallel     | 0.775 (0.766–0.780) | 2.7805 (2.777–2.821)  |
+
+Splitting the paired correlations by column reduced median refit time by 23.3%
+and median CV time by 7.9%. Each timed call read 50.21 GB in 313856 reads from
+the warm file cache with no physical reads. Fold scores, fold penalties, mean
+scores, the selected index and all full-data path coefficients matched the
+serial reference byte for byte. Cold storage may respond differently to
+concurrent reads.
 
 ## File-backed proximal fits
 

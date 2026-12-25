@@ -75,8 +75,8 @@ objects can share a backing file and use different tables.
 
 The default solver uses proximal gradient. Cross-validation can fit up to
 `n_threads` folds at once. Each fold estimates preprocessing and automatic
-penalty strengths from its training rows. Single fits, individual paths and the
-final refit run serially. Use `n_threads = 1` to minimize memory use.
+penalty strengths from its training rows. Proximal gradient runs each path and
+the final refit serially. Use `n_threads = 1` to minimize memory use.
 
 The file buffer uses at most 256 KiB. Each parallel fold has its own file buffer
 and up to 256 KiB of row-selection scratch space. Observation vectors, row
@@ -86,7 +86,10 @@ For Gaussian lasso models, use `solver = "coordinate_descent"` to update
 selected columns between full optimality checks. Each active fit keeps one
 scratch column of doubles in memory. Shrinkage also caches active columns on
 demand, dividing a 128 MiB budget among concurrent folds. Set `cache_bytes = 0`
-to disable the cache. Prefer column-major files for contiguous reads.
+to disable the cache. Prefer column-major files for contiguous reads. During the
+full-data refit, workers can scan separate groups of columns for optimality
+checks. Each worker uses up to 256 KiB of additional buffer space. Coordinate
+updates remain serial.
 
 ### Other losses and paths
 

@@ -928,7 +928,7 @@ fn cached_columns_reload_when_the_working_set_changes() {
     let mut buffer = [0.; 4];
     let matrix = BufferedMatrix::with_buffer(&reader, [4, 1], &mut buffer[..]);
     let normalized = LazyMatrix::from_column_parts(&matrix, None, None);
-    let design = FileColumns(&normalized);
+    let design = FileColumns(&normalized, None);
     let mut cache = design::ColumnCache::new(11 * 8, 11, 3);
     for j in [0, 2, 2, 1, 0] {
         let mut reference = design::ColumnCache::default();
@@ -977,7 +977,7 @@ fn checks_and_sweeps_reuse_columns_by_feature_after_reordering() {
     let mut buffer = [0.; 19];
     let matrix = BufferedMatrix::with_buffer(&reader, [19, 1], &mut buffer[..]);
     let normalized = LazyMatrix::from_column_parts(&matrix, Some(vec![1.5; 4]), Some(vec![3.; 4]));
-    let design = FileColumns(&normalized);
+    let design = FileColumns(&normalized, None);
     let mut cache = design::ColumnCache::new(3 * 19 * 8, 19, 4);
     let x = vec![1.; 19];
     let y = (0..19).map(|i| i as f64).collect::<Vec<_>>();
@@ -1027,4 +1027,59 @@ fn checks_and_sweeps_reuse_columns_by_feature_after_reordering() {
     assert_eq!(reader.0.get(), 4);
     assert_eq!(check(&cache), expected);
     assert_eq!(reader.0.get(), 1);
+}
+
+#[cfg(all(feature = "experimental-block-reader", feature = "parallel"))]
+#[test]
+fn parallel_paired_scans_report_the_first_failing_column_range() {
+    use lazymatrix::{BufferedMatrix, DenseBlock, MatrixErrorType, ReadBlock};
+    use std::{ops::Range, sync::Mutex};
+
+    struct Reader(Mutex<Vec<usize>>);
+    impl MatrixShape for Reader {
+        fn nrows(&self) -> usize {
+            40_000
+        }
+        fn ncols(&self) -> usize {
+            5
+        }
+    }
+    impl MatrixErrorType for Reader {
+        type Error = std::io::Error;
+    }
+    impl ReadBlock<f64> for Reader {
+        fn read_block<'a>(
+            &self,
+            _: Range<usize>,
+            cols: Range<usize>,
+            _: &'a mut [f64],
+        ) -> Result<DenseBlock<'a, f64>, Self::Error> {
+            self.0.lock().unwrap().push(cols.start);
+            Err(std::io::Error::other(cols.start.to_string()))
+        }
+    }
+
+    let reader = Reader(Mutex::default());
+    rayon::ThreadPoolBuilder::new()
+        .num_threads(3)
+        .build()
+        .unwrap()
+        .install(|| {
+            let mut buffer = [0.; 16];
+            let matrix = BufferedMatrix::with_buffer(&reader, [16, 1], &mut buffer);
+            let normalized = LazyMatrix::from_column_parts(&matrix, None, None);
+            let design = FileColumns(&normalized, Some(|d, c, x, y| d.parallel_pairs(c, x, y)));
+            let x = vec![1.; reader.nrows()];
+            let error = design
+                .paired_dots(
+                    &design::ColumnCache::default(),
+                    [(&x, 0.); 2],
+                    [&mut vec![0.; 5], &mut vec![0.; 5]],
+                )
+                .unwrap_err();
+            assert!(matches!(error, crate::FitError::Backend { source, .. } if source.to_string() == "0"));
+        });
+    let mut starts = reader.0.into_inner().unwrap();
+    starts.sort_unstable();
+    assert_eq!(starts, [0, 2, 4]);
 }
