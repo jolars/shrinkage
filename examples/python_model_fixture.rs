@@ -106,14 +106,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         {
             for intercept in [false, true] {
                 for solver in ["hybrid", "proximal_gradient"] {
-                    configurations.push(Case {
+                    let mut case = Case {
                         family,
                         penalty: index % 3,
                         solver,
                         normalization,
                         intercept,
                         ..Case::default()
-                    });
+                    };
+                    // Check after the first coordinate sweep, before roundoff
+                    // can change when consecutive iterates become identical.
+                    if family == "binomial"
+                        && solver == "hybrid"
+                        && normalization == "max_abs"
+                        && !intercept
+                    {
+                        case.check_every = 2;
+                    }
+                    configurations.push(case);
                 }
             }
         }

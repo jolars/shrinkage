@@ -101,15 +101,15 @@ jobs:
           maturin-version: "1.17.0"
           working-directory: packages/python
           command: sdist
-          args: --out dist
+          args: --out ${{ runner.temp }}/sdist
       - name: Rebuild and test the source distribution
         run: |
-          python -m pip install packages/python/dist/*.tar.gz
+          python -m pip install "$RUNNER_TEMP"/sdist/*.tar.gz
           python -I -m unittest discover --start-directory "$GITHUB_WORKSPACE/packages/python/tests"
       - uses: actions/upload-artifact@v7
         with:
           name: python-sdist
-          path: packages/python/dist/*.tar.gz
+          path: ${{ runner.temp }}/sdist/*.tar.gz
           if-no-files-found: error
 
   publish:

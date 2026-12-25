@@ -9006,7 +9006,7 @@
           0.0,
           0.0
         ],
-        "coordinate_sweeps": 7,
+        "coordinate_sweeps": 2,
         "diagnostic_checks": 4,
         "dual_certificate": [
           -0.049999999999807435,
@@ -9021,11 +9021,11 @@
         "dual_objective": 0.6929643021397355,
         "duality_gap": 5.297719523336839e-13,
         "intercept": 0.0,
-        "iterations": 10,
+        "iterations": 4,
         "objective": 0.6929643021397413,
         "outer_backtracks": 0,
         "outer_iterations": 2,
-        "pg_steps": 3,
+        "pg_steps": 2,
         "predictions": [
           0.013717477707008072,
           0.07315988110404305
@@ -9056,9 +9056,9 @@
         "termination": "converged",
         "working_set_diagnostics": {
           "active_dimension": 1,
-          "block_visits": 7,
+          "block_visits": 2,
           "expansions": 0,
-          "feature_visits": 16,
+          "feature_visits": 7,
           "full_checks": 3,
           "peak_active_dimension": 4,
           "policy": {
@@ -9077,7 +9077,7 @@
       "penalty": 2,
       "solver": "hybrid",
       "solver_options": {
-        "check_every": 10,
+        "check_every": 2,
         "cluster_sweeps": 5,
         "max_inner_iterations": 1000,
         "max_iterations": 10000,
