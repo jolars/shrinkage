@@ -899,6 +899,51 @@ maximum objective difference was below 4.45e-15. The maximum independently
 recomputed KKT violation was 2.65e-7 or less for both builds at a tolerance of
 1e-6.
 
+### Serial and parallel comparison with biglasso
+
+The [individual runs](biglasso_cv_threads.tsv) compare Shrinkage `cd0f98a` with
+LazyMatrix `36e74bc` against biglasso 1.7.2 using R 4.6.1 and bigmemory 4.6.6 on
+a Ryzen 7 8700G. Each thread budget uses the same seeded 40000 by 1024 Gaussian
+design with 102 signals, a 312.5 MiB column-major file, five folds and eight
+explicit penalties. Shrinkage uses coordinate descent with the default 128 MiB
+cache budget shared across concurrent folds. The harness sets Shrinkage's KKT
+tolerance to 1e-6 and biglasso's `eps` to 1e-12 with SSR screening.
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for t in 1 8 4 2 5; do
+  cpus=0-7
+  if [ "$t" = 1 ]; then cpus=4; fi
+  taskset -c "$cpus" Rscript benches/biglasso_cv.R 40000 1024 gaussian 4 coordinate_descent 102 "$t"
+done
+```
+
+Each solver ran once to warm up before four timed calls in alternating order.
+The table gives median elapsed seconds with ranges. It includes worker startup,
+cross-validation and the full-data fit. Data generation, file creation and
+independent accuracy checks fall outside the timings.
+
+  | Requested threads | Shrinkage (s)        | biglasso (s)           | Time saved by Shrinkage |
+  | ----------------: | -------------------- | ---------------------- | ----------------------: |
+  |                 1 | 6.1055 (6.018–6.160) | 10.299 (10.291–10.305) |                   40.7% |
+  |                 2 | 4.6335 (4.463–4.642) | 7.456 (7.415–7.637)    |                   37.9% |
+  |                 4 | 3.992 (3.895–4.007)  | 5.7845 (5.777–5.795)   |                   31.0% |
+  |                 5 | 3.0945 (2.920–3.170) | 4.3275 (4.290–4.387)   |                   28.5% |
+  |                 8 | 3.243 (3.053–3.258)  | 4.4795 (4.444–4.508)   |                   27.6% |
+
+Both solvers recorded their lowest median time with five requested threads. The
+ranges for five and eight threads overlap for Shrinkage. Shrinkage runs up to
+five folds concurrently and fits the full data serially. On this host, biglasso
+starts the requested number of R workers for parallel CV, runs each fold on one
+core and passes the core budget to its full-data fit. With five folds, extra
+workers cannot take on more folds.
+
+Both solvers selected the eighth penalty and retained 369 nonzero slopes at
+every budget. Across the eight penalties, mean CV scores differed by at most
+2.89e-9 and full-data coefficients by at most 2.04e-8. Independently recomputed
+full-data objectives differed by less than 1.45e-15. Maximum KKT violations were
+below 8.05e-16 for Shrinkage and 2e-8 for biglasso.
+
 ## File-backed proximal fits
 
 Use the `buffered-matrix` branch of both repositories for access hints. The
