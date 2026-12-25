@@ -1,5 +1,86 @@
 # Changelog
 
+## [0.6.0](https://github.com/jolars/shrinkage/compare/v0.5.0...v0.6.0) (2026-12-25)
+
+### Breaking changes
+
+- require faer and use its columns for solver products ([`9d5a6e3`](https://github.com/jolars/shrinkage/commit/9d5a6e3e53ff4e8c647292d4ce6c5282fa5920ec))
+- let matrices select proximal solver work vectors ([`3f338ca`](https://github.com/jolars/shrinkage/commit/3f338ca6c2b1a24159de5a408d3ec4d7fac02d99))
+- use faer for in-memory matrix integrations ([`7ae0178`](https://github.com/jolars/shrinkage/commit/7ae0178441434f055f706e8da81e2abbfc7a9971))
+- unify model and path fitting on `Problem` ([`c965ef6`](https://github.com/jolars/shrinkage/commit/c965ef60005de1d1b119911335c58c82f731e5dd))
+
+### Features
+
+- run buffered cross-validation folds in parallel ([`92b3e31`](https://github.com/jolars/shrinkage/commit/92b3e312f11bfd84253a0cea8a83177d44b6ae02))
+- fit file-backed Gaussian lasso paths with working sets ([`cd7f135`](https://github.com/jolars/shrinkage/commit/cd7f135af8ff6360acca2bed3018493c323f5091))
+- stream proximal paths and cross-validation from file-backed designs ([`d3e8895`](https://github.com/jolars/shrinkage/commit/d3e8895e05030acc36e3c6a7e46b77d6e8e1eed6))
+- stream integer matrices in R and Python ([`3b6f39d`](https://github.com/jolars/shrinkage/commit/3b6f39d1f2d65a858a4bc7d2eb92d7da4d8b4987))
+- **r:** stream fitting and prediction from `FBM.code256` matrices ([`256f219`](https://github.com/jolars/shrinkage/commit/256f219dc01a5be948b26008311dc57081671dd9))
+- fit and predict with file-backed float32 designs in R and Python ([`598e39b`](https://github.com/jolars/shrinkage/commit/598e39bdcfd3101ee4bc2f95ceb9d3a5b4a35758))
+- choose buffered scan shapes from storage hints and capacity ([`a6a094f`](https://github.com/jolars/shrinkage/commit/a6a094f600cc5d9991c590f534a2da37985f25e6))
+- **python:** stream fitting and prediction from NumPy memmaps ([`73288f6`](https://github.com/jolars/shrinkage/commit/73288f61b71bb000d65ee8819e7c0c17da9a8cf7))
+- **r:** fit and predict with file-backed double matrices ([`c69647b`](https://github.com/jolars/shrinkage/commit/c69647b881ccec07ddb20b111cf88b5f2dc0dda8))
+- prototype buffered binary and Zarr fits ([`7aea803`](https://github.com/jolars/shrinkage/commit/7aea8031164aba6e96c54f9a2e4af48b7288ca47))
+- prepare ndarray and sprs designs for coordinate solvers ([`4aa3558`](https://github.com/jolars/shrinkage/commit/4aa3558c14921f5547d3cf929150ca44da00f90d))
+- enable Gram updates by default for the hybrid solver ([`5dfee5d`](https://github.com/jolars/shrinkage/commit/5dfee5d8d203f51dff16f5823f76f8567f5f5745))
+- expose Python thread budgets and tune sparse normalization ([`abd0dab`](https://github.com/jolars/shrinkage/commit/abd0dab4288f19fa8fd35ac20a459843021deb5c))
+- parallelize normalization and CV in R and Python ([`2a4b05b`](https://github.com/jolars/shrinkage/commit/2a4b05b9d55f1deda48fb0760ed8a966eacdba1e))
+- unify model and path fitting on `Problem` ([`c965ef6`](https://github.com/jolars/shrinkage/commit/c965ef60005de1d1b119911335c58c82f731e5dd))
+- add parallel Gaussian lasso paths ([`3264fe5`](https://github.com/jolars/shrinkage/commit/3264fe5e8ce2b56092d34497ea9702deeb575c6f))
+- add opt-in parallel cross-validation ([`9db30a9`](https://github.com/jolars/shrinkage/commit/9db30a96b63672b6a0dca6ba0f146f899c375179))
+- add automatic paths for structured penalties ([`4675178`](https://github.com/jolars/shrinkage/commit/4675178b7831b6b433df76556c9f8d96fd0b6311))
+- add duality-gap stopping to structured solvers ([`614a100`](https://github.com/jolars/shrinkage/commit/614a100badd11ea4eeb3386d303ad44c4e65d0b9))
+- **python:** support sparse designs ([`ba629ed`](https://github.com/jolars/shrinkage/commit/ba629eddf3169cb6b0d5a20001b1d57f849f24a7))
+- **python:** add a composable Gaussian regressor ([`1c66c16`](https://github.com/jolars/shrinkage/commit/1c66c164191247922e257cee84d4fb4ccfee442f))
+
+### Bug Fixes
+
+- validate empty file-backed paths and distinguish mapped NumPy views ([`52b8b53`](https://github.com/jolars/shrinkage/commit/52b8b533d775488c5243ee0891fafe25cf8bd737))
+- preserve buffered predictions and enforce input and cache limits ([`5ca1d64`](https://github.com/jolars/shrinkage/commit/5ca1d640d15efa34506a170a3a3bba41c33ef46d))
+- respect native block layout when validating buffered designs ([`2a07ef8`](https://github.com/jolars/shrinkage/commit/2a07ef87a677306f9d40616764e63e4da29e2384))
+- **r:** restore object-level checks for compiled code ([`030621f`](https://github.com/jolars/shrinkage/commit/030621fe0b6537f0fbc86076dcd017c6813b0035))
+- respect LazyMatrix SIMD policy in column correlations ([`1126d23`](https://github.com/jolars/shrinkage/commit/1126d23138eeb0364013c74363e10c6dd2bfca56))
+- align R and Python thread budgets with CPU limits ([`e374ea6`](https://github.com/jolars/shrinkage/commit/e374ea69c442336660e1fe678e62acf8b22d8847))
+- use the wide path endpoint for square designs ([`31bde68`](https://github.com/jolars/shrinkage/commit/31bde68ea5b43d84710d156bce93740a8c674774))
+- guard and defer Gaussian Gram sweeps ([`fe0c189`](https://github.com/jolars/shrinkage/commit/fe0c18903d1b38fc19a983f1adc3de4d694a0f37))
+
+### Performance Improvements
+
+- parallelize paired correlations in buffered lasso CV refits ([`abcea4b`](https://github.com/jolars/shrinkage/commit/abcea4b6632d058585aeb3cbac66724ae9e276f8))
+- restore the buffered lasso cache budget for the full-data refit ([`b25934f`](https://github.com/jolars/shrinkage/commit/b25934f9457e8acbec45168c0df0c89280c724de))
+- narrow buffered lasso sweeps after the first full pass ([`30d8976`](https://github.com/jolars/shrinkage/commit/30d8976818bded036022ba2d9597fc7be07ac8cf))
+- batch held-out predictions in buffered cross-validation ([`aa4319e`](https://github.com/jolars/shrinkage/commit/aa4319ec88a89befe54a4273f7f219df41200259))
+- prefetch cached columns for residual dots on large working sets ([`2a75a75`](https://github.com/jolars/shrinkage/commit/2a75a75944d2e4e4f4c6fd17725223ad53a619b6))
+- reuse buffered columns for residual correlations ([`c68f732`](https://github.com/jolars/shrinkage/commit/c68f7323712a678146b9e492776d5b9611aa9eca))
+- reuse active columns in paired correlation scans ([`9206ddc`](https://github.com/jolars/shrinkage/commit/9206ddc331c211e3b442d6a15bc385f44fc5e389))
+- cache active columns during buffered lasso sweeps ([`1009fa5`](https://github.com/jolars/shrinkage/commit/1009fa5faec1e76de69acde561a27208057dfe0d))
+- use borrowed columns for buffered coordinate descent ([`1233c15`](https://github.com/jolars/shrinkage/commit/1233c15512231237a2909ad7a997a1d487e7cbb8))
+- reuse full correlations at buffered lasso warm starts ([`c019f8e`](https://github.com/jolars/shrinkage/commit/c019f8ee7103b91e2504523bd3785fa6c987d8ae))
+- combine buffered primal and dual correlation scans ([`0449044`](https://github.com/jolars/shrinkage/commit/044904431e1dd483e59adcb8789af69850713fa5))
+- use LazyMatrix 0.16.2 for faster dense Gram products ([`f28e267`](https://github.com/jolars/shrinkage/commit/f28e2672535d3af6adedd72df3ac42a5bda001c5))
+- reduce Gram update and refit costs on dense lasso paths ([`b5d2884`](https://github.com/jolars/shrinkage/commit/b5d2884520cb0b7a4498d07138e329c3026d3085))
+- use native Gram kernels for dense cross-validation folds ([`b5f3925`](https://github.com/jolars/shrinkage/commit/b5f3925ca0bdf7119bd74a1c26bc673aac241359))
+- certify Gaussian lasso path points from cached cross-products ([`6437d0b`](https://github.com/jolars/shrinkage/commit/6437d0b5f0fe3dfeab647cc48a0c0382db9f3077))
+- estimate Gram cache costs for dense lasso paths ([`4072ad8`](https://github.com/jolars/shrinkage/commit/4072ad8dd4c817f11ab1be366a906ab9159d9c9c))
+- use LazyMatrix 0.16.1 for checked residual updates ([`1ae4c39`](https://github.com/jolars/shrinkage/commit/1ae4c399d0c388f0166c830323b438acebb52ec4))
+- reuse Rayon workers across R and Python fits ([`860df58`](https://github.com/jolars/shrinkage/commit/860df5853226b2b54497511f3bdab795d4c775f3))
+- select Python training layouts from solver settings ([`3cbbcd1`](https://github.com/jolars/shrinkage/commit/3cbbcd13d51c51fbca19e4bb9ed17e27a1ab6bf0))
+- reduce Gaussian path checking and sweep costs ([`70cdd62`](https://github.com/jolars/shrinkage/commit/70cdd62186d17b676052e1bace2db0046e56b2cb))
+- defer automatic Gram construction on lasso paths ([`61a94bf`](https://github.com/jolars/shrinkage/commit/61a94bf0bc56090a79d19a9caeef88b691f43617))
+- accelerate Gaussian lasso paths ([`6949925`](https://github.com/jolars/shrinkage/commit/6949925c5ec5e3922d07207e16f0c9ad150ea8e0))
+- parallelize full coordinate descent and IRLS correlations ([`5443f2b`](https://github.com/jolars/shrinkage/commit/5443f2b9f949a375e50638b46b6b3ecc7a72201f))
+- enable scoped LazyMatrix shared-column kernels ([`c7bb8bf`](https://github.com/jolars/shrinkage/commit/c7bb8bf4282aa7c11055949b0469a6117e2effd6))
+- schedule Gaussian lasso path intervals in Python and R ([`44fa917`](https://github.com/jolars/shrinkage/commit/44fa917b42091db44cb526ac7a2430c2534edb0f))
+- use LazyMatrix for dense Gram precomputation ([`cbf6f99`](https://github.com/jolars/shrinkage/commit/cbf6f99123c58c7e288d22d9950eea9cbe33be30))
+- use scoped parallel matrix-vector products ([`5e9034f`](https://github.com/jolars/shrinkage/commit/5e9034f287b02c47bb95ef4b4f56b5c9de4b7a8e))
+- compute gap certificate column bounds in one pass ([`e71e300`](https://github.com/jolars/shrinkage/commit/e71e300d4a9ebbca2664193aa18a6419402e30e7))
+- defer gap certificates in Gaussian hybrid fits ([`355d702`](https://github.com/jolars/shrinkage/commit/355d702536c9ef14da8482e345da034efc883d87))
+- cap automatic Gram updates for clustered lasso ([`b973ebd`](https://github.com/jolars/shrinkage/commit/b973ebdcd29191bac5e1bae2ba58d879b26606b1))
+- add Gram precomputation for Gaussian hybrid fits ([`94c4d65`](https://github.com/jolars/shrinkage/commit/94c4d6547bf7327061dec32555c09ad63ec238d7))
+- add opt-in Gaussian coordinate descent Gram cache ([`e7045fd`](https://github.com/jolars/shrinkage/commit/e7045fdbf4c19439d10782cae31213744033f4bf))
+- reuse full primal gradients in Gaussian hybrid fits ([`e5b82a6`](https://github.com/jolars/shrinkage/commit/e5b82a67c40507399d2d5680ffa8506e5b090cdd))
+- use a 30% working-set trigger for coordinate solvers ([`276c585`](https://github.com/jolars/shrinkage/commit/276c5854c77d33e18d8c3c70f8256440bd71c93d))
+
 ## [0.5.0](https://github.com/jolars/shrinkage/compare/v0.4.0...v0.5.0) (2026-12-14)
 
 ### Breaking changes

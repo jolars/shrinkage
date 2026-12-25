@@ -699,7 +699,7 @@ dependencies = [
 
 [[package]]
 name = "shrinkage"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "faer",
  "lazymatrix",
