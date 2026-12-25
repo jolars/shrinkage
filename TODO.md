@@ -403,22 +403,25 @@
 
 ### Out-of-core execution
 
+The design matrix can exceed RAM. Observation vectors, row indices, coefficients
+and fitted paths still reside in memory. LazyMatrix provides the readers and
+matrix operations. Shrinkage schedules folds and owns the solver workspaces and
+column cache.
+
+#### Implemented and measured
+
 - [x] Verify file compatibility with double-precision `bigstatsr::FBM`,
   single-file `bigmemory::big.matrix`, NumPy `memmap`, and `.npy` fixtures.
   Check layout, payload offset, byte order, partial blocks, and dense fit
   parity. See the [fixture generators](tests/fixtures/buffered/README.md).
-- [x] Expose single-penalty buffered proximal fitting and prediction in R for
-  packed doubles, single-file double `big.matrix` objects, and double `FBM`
-  objects. Keep observation and coefficient vectors in RAM.
-- [x] Expose single-penalty buffered proximal fitting and prediction in Python
-  for direct float64 NumPy mappings, including memory-mapped `.npy` arrays.
-  Reject unsupported views, encodings, and solver combinations explicitly.
+- [x] Support buffered proximal fits, explicit and automatic paths,
+  cross-validation and prediction in [R](packages/r/README.md) and
+  [Python](packages/python/README.md). Accept packed R files, single-file
+  `big.matrix` and `FBM` objects, and direct NumPy mappings in C or Fortran
+  order. Reject unsupported views, encodings and solver combinations.
 - [x] Compare [full scans and individual column
   reads](benches/benchmarking.md#full-scans-and-single-columns) on packed
   files. Measure time, read calls, transferred bytes, and peak RSS.
-- [ ] Switch the prototype to a published LazyMatrix release and remove the
-  local Cargo override from the benchmark instructions. Document binary
-  input without optional storage dependencies and the optional Zarr adapter.
 - [x] Choose block shapes using LazyMatrix access hints and the memory budget.
   Prefer complete columns for R backing files and complete rows for C-order
   arrays when they fit. Measure actual reads for each layout.
@@ -432,44 +435,68 @@
 - [x] Stream training and validation rows for file-backed cross-validation. Fit
   normalization on training rows alone and compare fold predictions and
   scores with in-memory designs.
+- [x] Fit file-backed Gaussian lasso paths with working sets in Rust and R. Use
+  borrowed columns where available, reuse correlations at warm starts and
+  check all features for convergence. Test read failures and compare with
+  in-memory fits.
+- [x] Cache active columns across sweeps and reuse them in residual and paired
+  correlation checks. Verify eviction and agreement with caching disabled.
+  Choose the [default cache
+  budget](benches/benchmarking.md#choosing-a-column-cache-budget) of 128 MiB
+  from measurements.
+- [x] Compare [binary and Zarr proximal
+  fits](benches/benchmarking.md#file-backed-proximal-fits) and benchmark
+  [serial and parallel R cross-validation against
+  biglasso](benches/benchmarking.md#serial-and-parallel-comparison-with-biglasso)
+  at matched accuracy. See [automatic parallel
+  fitting](#automatic-parallel-fitting) for fold scheduling, scoring and
+  refit measurements.
+
+#### Release checks
+
+- [ ] Check allocation and buffer bounds for the current solvers, including
+  concurrent folds and the full-data refit. Detect full-matrix copies and
+  test undersized buffers and disabled caches.
+- [ ] Benchmark cold reads with a packed matrix larger than available RAM.
+  Compare block sizes, cache budgets and worker counts. Report passes,
+  logical and physical reads, peak memory, elapsed time and numerical
+  agreement. Use smaller cases for the in-memory comparison.
+- [ ] After LazyMatrix publishes the buffered APIs, update the dependency and
+  lockfiles. Remove the local override from benchmark instructions. Document
+  binary input without optional storage dependencies and the optional Zarr
+  adapter.
+- [ ] Verify Rust, R and Python builds against the published crate without local
+  overrides. Check the R build on Rust 1.84 and repeat the serial and
+  parallel biglasso comparison with the final cache and refit changes.
+- [ ] Vendor registry crates in the R release archive and verify installation
+  with an empty Cargo cache.
+
+#### Future storage and execution work
+
+- [ ] Expose file-backed Gaussian lasso coordinate descent in Python. Compare
+  mapped paths, predictions and CV results with in-memory fits.
 - [ ] Evaluate HDF5 and sparse file-backed inputs for Bioconductor and AnnData
   once LazyMatrix provides the corresponding storage capabilities.
-- [ ] **Streaming Gaussian kernels:** Add blockwise Gaussian loss and gradient
-  accumulation with reusable buffers. Compare with full-vector evaluation,
-  including normalization, intercepts, and injected read failures.
-- [ ] **Streaming binomial kernels:** Add stable blockwise binomial loss and
-  gradient accumulation using the streaming contract. Verify extreme
-  predictors and agreement with in-memory fits.
-- [ ] **Memory and block policy:** Add validated memory and block-size settings
-  to the buffered consumer. Account for known buffers and document which
-  limits are hard or advisory, including backend decoding storage.
-- [ ] **Thread and cache policy:** Extend execution policy with thread count,
-  cache capacity, and explicit permission for temporary copies, transposes,
-  conversions, and disk caches. Test that prohibited operations are rejected
-  before execution.
-- [ ] **I/O diagnostics:** Instrument data passes, block reads, and bytes where
-  measurable. Distinguish backend-reported I/O from estimates, and verify
-  counters on deterministic small fits.
-- [x] **File-backed working sets:** Adapt Gaussian lasso working-set fitting to
-  single-column `ReadBlock` requests with bounded storage. Reuse the
-  existing numerical updates, verify read failures, and compare with
-  in-memory fits before adding a cache.
-- [x] **Active-column cache:** Add a policy-bounded cache for a supported
-  file-backed coordinate or working-set method. Verify eviction, cached and
-  uncached agreement, and periodic full optimality scans.
-- [ ] **File-backed workspace contract:** Choose one `O(n)` workspace to move
-  out of RAM and define its fallible block access, lifetime, and temporary
-  storage requirements. Keep coefficients and essential `O(p)` state in RAM.
-- [ ] **File-backed workspace implementation:** Implement that workspace for one
-  Gaussian solver using the agreed contract. Compare with the RAM workspace
-  and inject failures during updates and final checks.
-- [ ] **Out-of-core memory checks:** Add allocation and buffer checks for the
-  reference adapter and workspace implementation. Detect hidden full-matrix
-  materialization and verify behavior when the configured budget is too
-  small.
-- [ ] **Out-of-core benchmarks:** Compare in-memory and file-backed fits over
-  representative block sizes and cache policies. Report passes, I/O, peak
-  memory, and time alongside numerical agreement.
+- [ ] Extend block selection with user-configurable memory limits. Account for
+  backend decoding and distinguish hard limits from estimates.
+- [ ] Extend thread and cache controls with explicit permissions for temporary
+  copies, transposes, conversions and disk caches. Reject prohibited
+  operations before execution.
+- [ ] Expose diagnostics for passes, block reads and bytes. Distinguish backend
+  measurements from estimates and test counters on small fits.
+
+#### Observation vectors larger than RAM
+
+- [ ] Define fallible block access, lifetime and temporary storage for one
+  file-backed `O(n)` solver vector. Keep essential `O(p)` state in RAM.
+- [ ] Implement the workspace for a Gaussian solver. Check allocation bounds,
+  compare with the RAM workspace and inject failures during updates and
+  final checks.
+- [ ] Accumulate Gaussian loss and gradients in reusable blocks. Compare with
+  full-vector evaluation, including normalization, intercepts and injected
+  read failures.
+- [ ] Extend blockwise loss and gradient accumulation to binomial models. Check
+  extreme predictors and agreement with in-memory fits.
 
 ### Bindings, selection, and model evaluation
 
@@ -664,6 +691,26 @@ outside the initial scope.
 
 ## Automatic parallel fitting
 
+### File-backed fits
+
+- [x] Run buffered CV folds concurrently in R and Python. Give each active fold
+  its own buffers and keep training paths sequential. Measure [concurrent
+  reads on Unix](benches/benchmarking.md#concurrent-reads-on-unix).
+- [x] [Score up to eight penalties per
+  scan](benches/benchmarking.md#scoring-multiple-penalties-per-scan) with
+  LazyMatrix batched products. Bound prediction storage per fold by 1 MiB or
+  one prediction vector, whichever is larger.
+- [x] Divide the Gaussian lasso column cache among concurrent folds and [restore
+  the full budget for the
+  refit](benches/benchmarking.md#cache-allocation-during-the-full-data-refit).
+- [x] [Parallelize paired correlations during the Gaussian lasso
+  refit](benches/benchmarking.md#parallel-paired-correlations-during-the-refit)
+  for large designs with packed column-major storage or single-column
+  blocks. Preserve row order within each dot product and keep coordinate
+  updates serial.
+
+### In-memory fits
+
 Use the thread budget for independent work within a single fit. For paths,
 prioritize path intervals and use matrix kernels when there is too little
 interval work to fill the pool. For CV, assign workers to folds first and lend
@@ -690,14 +737,17 @@ idle workers to path intervals within folds.
   proximal-gradient fits within the fit's thread budget. Benchmark dense and
   CSC inputs at matched solution accuracy.
 - [ ] Use LazyMatrix's batched products across responses in multivariate
-  proximal fits and across candidate penalties when scoring held-out folds.
-  Bound prediction workspace by scoring candidates in batches and respect
-  the fold's thread budget.
+  proximal fits.
+- [ ] Batch candidate penalties when scoring in-memory validation folds. Bound
+  prediction workspace and respect the fold's thread budget.
 - [ ] Benchmark borrowed `IndexedRows` views for held-out scoring to reduce
   copying and peak memory during concurrent CV. Benchmark borrowed training
   subsets separately because coordinate sweeps revisit the same columns.
-- [ ] Measure pool startup cost and evaluate fork-safe reuse and worker sharing
-  across independent calls from the same process.
-- [ ] Vendor registry crates in the R release archive and verify installation
-  with an empty Cargo cache. Recent R checks flag downloads during source
-  installation.
+
+### Worker pools
+
+- [x] Measure [Rayon pool startup
+  costs](benches/benchmarking.md#rayon-pool-overhead) for minimal dispatches
+  and Gaussian lasso fits with fresh and reused pools.
+- [ ] Evaluate fork-safe pool reuse and worker sharing across independent calls
+  from the same process.
