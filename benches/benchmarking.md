@@ -671,6 +671,66 @@ Median elapsed time was 9.734 s (9.698–9.734) for Shrinkage and 10.260 s
 coefficients. The maximum absolute differences were below 2.89e-9 in mean CV
 scores and 2.04e-8 in coefficients across the path.
 
+### Choosing a column cache budget
+
+Run the Linux benchmark with the release R package installed. The driver pins
+serial fits to CPU 4 and the parallel case to CPUs 0–7. It needs `taskset` and
+an R thread budget that permits eight threads.
+
+```sh
+bash benches/buffered_cache.sh > benches/buffered_cache.tsv
+```
+
+[Individual measurements](buffered_cache.tsv) use Shrinkage `73d17da` and
+LazyMatrix `3f7d4cc`. The Gaussian designs, five folds, eight penalties and
+tolerances follow the biglasso comparison above. Each case uses a seeded
+column-major file of doubles. A separate process writes it before the fits so
+the dense generator cannot inflate peak memory. Each fit runs in a fresh R
+process with a warm filesystem cache. The timer covers the public call including
+the full-data refit. Each budget runs twice in opposite orders to balance drift.
+The tests compare the serialized fold scores, fold penalties, mean scores,
+selected index and full-data coefficients to the uncached serial fit for the
+same design.
+
+The columns give cache limits in MiB. The parallel case shares the limit among
+five folds. The following times are medians in seconds. Treat small differences
+as timing noise.
+
+  | Shape         | Signals | Selected slopes | Threads | 0     | 16    | 32    | 64    | 128   | 256  |
+  | ------------- | ------: | --------------: | ------: | ----: | ----: | ----: | ----: | ----: | ---: |
+  | 16000 by 1024 |       3 |               3 |       1 |  2.13 |  2.12 |  2.13 |  2.13 |  2.13 | 2.13 |
+  | 16000 by 1024 |     102 |             380 |       1 |  6.65 |  5.64 |  5.12 |  4.69 |  4.57 | 4.56 |
+  | 8000 by 2048  |     205 |             542 |       1 | 10.92 |  9.42 |  8.45 |  7.22 |  6.95 | 6.94 |
+  | 16000 by 1024 |     512 |             840 |       1 | 14.59 | 13.15 | 11.74 |  9.63 |  8.93 | 8.90 |
+  | 40000 by 1024 |     102 |             369 |       1 | 13.93 | 12.84 | 12.04 | 11.20 | 10.51 | 9.89 |
+  | 40000 by 1024 |     102 |             369 |       8 |  4.90 |  4.91 |  4.87 |  4.77 |  4.51 | 4.27 |
+
+Maximum process RSS in MiB across the two runs includes R, the package, solver
+state, read buffers and cached columns. It excludes the filesystem cache. Linux
+reported no physical reads during the timed calls.
+
+  | Shape         | Signals | Selected slopes | Threads | 0   | 16  | 32  | 64  | 128 | 256 |
+  | ------------- | ------: | --------------: | ------: | --: | --: | --: | --: | --: | --: |
+  | 16000 by 1024 |       3 |               3 |       1 | 150 | 150 | 150 | 150 | 150 | 150 |
+  | 16000 by 1024 |     102 |             380 |       1 | 150 | 163 | 180 | 212 | 273 | 273 |
+  | 8000 by 2048  |     205 |             542 |       1 | 150 | 161 | 177 | 210 | 270 | 271 |
+  | 16000 by 1024 |     512 |             840 |       1 | 150 | 163 | 180 | 212 | 273 | 273 |
+  | 40000 by 1024 |     102 |             369 |       1 | 157 | 173 | 189 | 221 | 285 | 413 |
+  | 40000 by 1024 |     102 |             369 |       8 | 173 | 186 | 202 | 234 | 300 | 426 |
+
+Keep the R default at 128 MiB. Relative to the fastest median in each case, the
+geometric mean slowdown across the six cases was 2.1% at 128 MiB and 6.7% at 64
+MiB. The largest slowdowns were 6.2% and 13.2% respectively. The 64 MiB setting
+saves about 60–66 MiB of peak memory on the less sparse fits. It captures most
+of the serial speedup, but splitting it among five folds only reduced the tall
+parallel fit from 4.90 to 4.77 seconds.
+
+The larger 256 MiB budget only reduced read volume on the tall design. There it
+saved about 6% of serial time and 5% of parallel time over 128 MiB at the cost
+of another 125–128 MiB of peak memory. Sparse fits allocated little at any
+limit. These measurements cover a single seed with a warm filesystem cache. They
+do not predict cold storage performance.
+
 ## File-backed proximal fits
 
 Use the `buffered-matrix` branch of both repositories for access hints. The
