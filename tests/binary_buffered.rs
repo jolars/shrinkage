@@ -827,3 +827,102 @@ fn buffered_first_sweep_defers_zeros_and_full_checks_reactivate_them() {
         assert!((a - b).abs() < 1e-9);
     }
 }
+
+#[cfg(feature = "parallel")]
+#[test]
+fn parallel_lasso_shares_cache_during_folds_and_restores_it_for_refit() {
+    use shrinkage::experimental::{BufferedPath, cross_validate_buffered_lasso_parallel};
+    use shrinkage::lazymatrix::{DenseBlock, MatrixErrorType, MatrixShape};
+    use shrinkage::{CoordinateDescent, CrossValidation, FoldAssignments, L1};
+    use std::{
+        convert::Infallible,
+        ops::Range,
+        sync::atomic::{AtomicUsize, Ordering},
+    };
+
+    #[derive(Default)]
+    struct Reader {
+        folds: AtomicUsize,
+        full: AtomicUsize,
+    }
+    impl MatrixShape for Reader {
+        fn nrows(&self) -> usize {
+            64
+        }
+        fn ncols(&self) -> usize {
+            4
+        }
+    }
+    impl MatrixErrorType for Reader {
+        type Error = Infallible;
+    }
+    fn value(i: usize, j: usize) -> f64 {
+        if i & (1 << j) == 0 { 1.0 } else { -1.0 }
+    }
+    impl ReadBlock<f64> for Reader {
+        fn read_block<'a>(
+            &self,
+            rows: Range<usize>,
+            cols: Range<usize>,
+            dst: &'a mut [f64],
+        ) -> Result<DenseBlock<'a, f64>, Infallible> {
+            // Both training and scoring use contiguous half matrices.
+            let counter = if rows.len() == 32 {
+                &self.folds
+            } else {
+                &self.full
+            };
+            counter.fetch_add(1, Ordering::Relaxed);
+            for (i, r) in rows.clone().enumerate() {
+                for (j, c) in cols.clone().enumerate() {
+                    dst[i * cols.len() + j] = value(r, c);
+                }
+            }
+            Ok(DenseBlock::new(
+                &dst[..rows.len() * cols.len()],
+                rows.len(),
+                cols.len(),
+            ))
+        }
+    }
+    let cv = CrossValidation::new(FoldAssignments::new((0..64).map(|i| i / 32).collect()).unwrap());
+    let y: Vec<f64> = (0..64).map(|i| (0..4).map(|j| value(i, j)).sum()).collect();
+    let run = |workers, bytes| {
+        let reader = Reader::default();
+        let problem = PenalizedProblem::new(&reader, Gaussian::new(&y), L1::new(0.1));
+        let solver = CoordinateDescent::new().buffered_cache_bytes(bytes);
+        let fit = rayon::ThreadPoolBuilder::new()
+            .num_threads(workers)
+            .build()
+            .unwrap()
+            .install(|| {
+                cross_validate_buffered_lasso_parallel(
+                    &problem,
+                    &solver,
+                    BufferedPath::Explicit(vec![L1::new(0.1), L1::new(0.05)]),
+                    &cv,
+                    [64, 1],
+                    &mut [0.; 64],
+                )
+                .unwrap()
+            });
+        (
+            reader.folds.into_inner(),
+            reader.full.into_inner(),
+            fit.mean_scores().to_vec(),
+            fit.fit().coefficients().to_vec(),
+        )
+    };
+    let budget = 2 * 64 * size_of::<f64>();
+    let full = run(1, budget);
+    let half = run(1, budget / 2);
+    assert!(full.0 < half.0 && full.1 < half.1);
+    // Even a larger pool can run only two folds concurrently.
+    for workers in [2, 4] {
+        let result = run(workers, budget);
+        assert_eq!(result.0, half.0);
+        assert_eq!(result.1, full.1);
+        assert_eq!(result.2, full.2);
+        assert_eq!(result.3, full.3);
+    }
+}

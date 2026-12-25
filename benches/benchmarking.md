@@ -944,6 +944,59 @@ every budget. Across the eight penalties, mean CV scores differed by at most
 full-data objectives differed by less than 1.45e-15. Maximum KKT violations were
 below 8.05e-16 for Shrinkage and 2e-8 for biglasso.
 
+### Cache allocation during the full-data refit
+
+Repeat the 40000 by 1024 comparison above with Shrinkage alone, five workers and
+a 128 MiB cache budget. Shrinkage `cd0f98a` divides the budget by the number of
+concurrent folds before starting cross-validation in R. The refit therefore gets
+the same 25.6 MiB as a training fold. Splitting the budget only during fold
+fitting leaves the serial refit 128 MiB after the fold workspaces have been
+released. At 40000 rows this raises the capacity from 83 to 419 raw double
+columns.
+
+The table reports six timed calls per build. Run the builds in baseline,
+updated, updated, baseline order with a new R process for each group. Each group
+starts with one warmup followed by three timed calls. Use CPUs 0–7 and the same
+single-threaded BLAS settings as above. The times include validation, fold
+fitting, scoring, selection and the complete refit.
+
+  | Refit budget | Median seconds (range) | Read calls | GB read |
+  | ------------ | ---------------------- | ---------: | ------: |
+  | 25.6 MiB     | 3.0825 (3.040–3.158)   |     345038 |   55.20 |
+  | 128 MiB      | 3.027 (3.023–3.062)    |     313856 |   50.21 |
+
+Median elapsed time fell by 1.8%. The ranges overlap. The larger refit cache
+consistently saved 31182 read calls and 4.99 GB per cross-validation call.
+
+A separate instrumented build timed the fold schedule and the final path
+independently. With five workers, alternate the two refit budgets three times,
+holding the fold budget fixed. The median refit fell from 1.140 to 1.008 s. At
+the larger refit budget the median fold schedule took 1.946 s and initial
+validation took 0.029 s. The full-data path still runs serially after selection.
+
+To isolate fold costs, hold the refit at 128 MiB and vary the combined budget
+for the five workers. After a 128 MiB warmup, run the fold budgets in the order
+64, 160, 256, 128 MiB and then in reverse. The times cover the folds only. Read
+volumes cover the entire call and come from Linux `/proc/self/io`.
+
+  | Combined budget | Per fold | Median fold time (s) | GB read |
+  | --------------- | -------: | -------------------: | ------: |
+  | 64 MiB          | 12.8 MiB |                2.046 |   64.23 |
+  | 128 MiB         | 25.6 MiB |                1.935 |   50.21 |
+  | 160 MiB         |   32 MiB |                1.886 |   46.62 |
+  | 256 MiB         | 51.2 MiB |                1.752 |   38.42 |
+
+To profile the full-data path in isolation, omit CV and repeat the same
+eight-penalty fit four times after warmup on CPU 4. This public path call also
+validates the file. The 500 Hz profile attributed 851 of 2319 samples to block
+reads with 25.6 MiB and 407 of 2099 with 128 MiB. Paired correlation scans
+accounted for 641 of 2099 samples with the larger cache, including 186 samples
+in block reads. Both paths reproduced the reference coefficients.
+
+The file cache was warm throughout. All CV runs reproduced the serial
+reference's fold scores, fold penalties, mean scores, selected index and
+full-data coefficients byte for byte.
+
 ## File-backed proximal fits
 
 Use the `buffered-matrix` branch of both repositories for access hints. The

@@ -281,6 +281,11 @@ test_that("file-backed folds preserve results across thread budgets", {
       }
       expect_identical(fit(2L), fit(1L))
       expect_identical(fit(1L, 0), fit(1L))
+      if (solver == "coordinate_descent") {
+        # One full column fits during refitting, but no training column
+        # fits in half that budget while two folds run concurrently.
+        expect_identical(fit(2L, 8 * nrow(x)), fit(1L, 0))
+      }
       expect_error(fit(1L, -1), "cache_bytes")
     }
   }

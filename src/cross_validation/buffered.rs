@@ -92,7 +92,9 @@ where
 ///
 /// Folds share the reader and own their block buffers, working sets and
 /// residuals. Validation and the final refit reuse the caller's buffer.
-/// Penalty points run in order within each fold.
+/// Penalty points run in order within each fold. Concurrent folds split
+/// [the column cache budget](CoordinateDescent::buffered_cache_bytes)
+/// equally. The full-data path runs serially with the entire budget.
 ///
 /// # Errors
 /// As for [`cross_validate_buffered_lasso`]. Returns the first error in fold order.
@@ -112,7 +114,25 @@ where
     M: ReadBlock<f64> + Sync + ?Sized,
     M::Error: Send,
 {
-    run(problem, solver, path, cv, block, buffer, parallel_folds)
+    run(
+        problem,
+        solver,
+        path,
+        cv,
+        block,
+        buffer,
+        |plan, penalty, path, buffer| {
+            // Only the fold schedule needs a smaller cache. The refit starts
+            // after every fold workspace has been dropped.
+            let workers = rayon::current_num_threads().min(cv.folds.nfolds());
+            let fold_solver = solver.for_concurrent_folds(workers);
+            let folds = FoldPlan {
+                solver: &fold_solver,
+                ..*plan
+            };
+            parallel_folds(&folds, penalty, path, buffer)
+        },
+    )
 }
 
 trait FoldSolver<D, P> {

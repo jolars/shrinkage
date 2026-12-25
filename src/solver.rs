@@ -115,15 +115,22 @@ impl CoordinateDescent {
         self
     }
 
-    /// Limit cached raw column data per buffered Gaussian lasso fit, in bytes.
+    /// Limit cached raw column data for a buffered Gaussian lasso call, in bytes.
     ///
-    /// The default is zero. Each concurrent fold has a separate cache. This
-    /// excludes the read buffer, one scratch column and cache metadata.
+    /// The default is zero. Parallel cross-validation divides the budget
+    /// equally among concurrent folds. The full-data refit can use the entire
+    /// budget once the folds finish. Each fit also needs a read buffer,
+    /// one scratch column and cache metadata outside this budget.
     /// In-memory and borrowed columns do not use the cache.
     #[cfg(feature = "experimental-block-reader")]
     pub fn buffered_cache_bytes(mut self, bytes: usize) -> Self {
         self.buffered_cache_bytes = bytes;
         self
+    }
+
+    #[cfg(all(feature = "experimental-block-reader", feature = "parallel"))]
+    pub(crate) fn for_concurrent_folds(self, workers: usize) -> Self {
+        self.buffered_cache_bytes(self.buffered_cache_bytes / workers)
     }
 
     /// Enable automatic working sets, or disable heuristic restrictions.

@@ -206,12 +206,8 @@ impl Request {
                 }
                 penalty::l1(spec)
             })?;
-            let workers = self
-                .cv
-                .as_ref()
-                .map_or(1, |cv| self.n_threads.get().min(cv.folds().nfolds()));
             let solver = configure_solver!(self, CoordinateDescent::new())
-                .buffered_cache_bytes(self.cache_bytes / workers);
+                .buffered_cache_bytes(self.cache_bytes);
             let problem = PenalizedProblem::new(
                 file.reader.as_ref(),
                 Gaussian::new(y).fit_intercept(self.intercept),

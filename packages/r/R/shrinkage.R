@@ -26,7 +26,8 @@
 #'   is calculated and also cap explicit requests.
 #' @param cache_bytes Maximum bytes of raw column data to cache for file-backed
 #'   Gaussian lasso coordinate descent. The default is 128 MiB, divided among
-#'   concurrent folds. Use zero to disable caching. Other solvers ignore it.
+#'   concurrent folds. The final fit on all observations can use the entire
+#'   budget. Use zero to disable caching. Other solvers ignore it.
 #' @return
 #' A `shrinkage_fit` for one penalty, a `shrinkage_path` for a path
 #' specification, or a `shrinkage_cv` when requesting cross-validation.
