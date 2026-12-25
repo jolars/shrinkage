@@ -49,7 +49,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
-          python-version: "3.11"
+          python-version: "3.14"
       - name: Configure the Python environment
         run: echo "UV_PROJECT_ENVIRONMENT=$RUNNER_TEMP/shrinkage-docs-venv" >> "$GITHUB_ENV"
       - name: Prepare package dependencies

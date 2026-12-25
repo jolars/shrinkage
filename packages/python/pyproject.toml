@@ -34,7 +34,7 @@ Repository = "https://github.com/jolars/shrinkage"
 Issues = "https://github.com/jolars/shrinkage/issues"
 
 [dependency-groups]
-docs = ["sphinx"]
+docs = ["sphinx>=9.0.4"]
 dev = [
     "matplotlib>=3.10",
     "maturin>=1.15,<2",

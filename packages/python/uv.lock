@@ -2659,7 +2659,7 @@ dev = [
     { name = "scikit-learn", specifier = ">=1.7" },
     { name = "scipy", specifier = ">=1.13" },
 ]
-docs = [{ name = "sphinx" }]
+docs = [{ name = "sphinx", specifier = ">=9.0.4" }]
 
 [[package]]
 name = "six"
