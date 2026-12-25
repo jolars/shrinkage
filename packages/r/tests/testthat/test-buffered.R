@@ -279,12 +279,25 @@ test_that("file-backed folds preserve results across thread budgets", {
         shrinkage(input, mtcars$mpg, penalty = p, cv = folds, solver = solver,
                   n_threads = n, cache_bytes = bytes)
       }
-      expect_identical(fit(2L), fit(1L))
+      expect_thread_agreement <- function(threaded, serial) {
+        if (p$name == "auto") {
+          # On Windows the log-spaced grid can differ by one ulp between
+          # threads. Small duality gaps magnify the relative difference.
+          expect_equal(threaded$relative_strengths, serial$relative_strengths,
+                       tolerance = 4 * .Machine$double.eps)
+          expect_equal(coef(threaded$path), coef(serial$path), tolerance = 1e-12)
+          expect_equal(threaded$fold_scores, serial$fold_scores, tolerance = 1e-12)
+          expect_equal(threaded, serial, tolerance = 1e-8)
+        } else {
+          expect_identical(threaded, serial)
+        }
+      }
+      expect_thread_agreement(fit(2L), fit(1L))
       expect_identical(fit(1L, 0), fit(1L))
       if (solver == "coordinate_descent") {
         # One full column fits during refitting, but no training column
         # fits in half that budget while two folds run concurrently.
-        expect_identical(fit(2L, 8 * nrow(x)), fit(1L, 0))
+        expect_thread_agreement(fit(2L, 8 * nrow(x)), fit(1L, 0))
       }
       expect_error(fit(1L, -1), "cache_bytes")
     }
