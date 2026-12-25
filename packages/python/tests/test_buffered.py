@@ -1,6 +1,8 @@
 """File-backed NumPy designs must bypass the dense snapshot."""
 
+import mmap
 import unittest
+from multiprocessing.shared_memory import SharedMemory
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -272,6 +274,52 @@ class BufferedTests(unittest.TestCase):
             estimator.fit(mapped[1:], y[1:])
         for fit in (Lasso(0.1).fit(x, y), Lasso(0.1).fit_path(x, y, [0.2, 0.1])):
             np.testing.assert_allclose(fit.predict(mapped), fit.predict(x), atol=1e-12)
+
+    def test_outer_memoryview_rejected_before_estimator_copy(self) -> None:
+        x = np.arange(60, dtype=np.uint64).reshape(20, 3)
+        y = np.arange(20.0)
+        estimator = PenalizedRegressor(penalty=PENALTY).fit(x.astype(float), y)
+        x[-1, -1] = 2**53 + 1
+        path = self.directory / "large-int.npy"
+        np.save(path, x)
+        mapped = np.load(path, mmap_mode="r")
+        for view in (mapped.data, memoryview(mapped)):
+            with self.assertRaisesRegex(ValueError, "memmap"):
+                estimator.predict(view)
+            with self.assertRaisesRegex(ValueError, "memmap"):
+                estimator.fit(view, y)
+
+    def test_anonymous_and_shared_arrays_are_dense(self) -> None:
+        x = np.arange(60.0).reshape(20, 3)
+        y = np.arange(20.0)
+        expected = PenalizedRegressor(penalty=PENALTY).fit(x, y).predict(x)
+        shared = SharedMemory(create=True, size=x.nbytes)
+        self.addCleanup(shared.unlink)
+        self.addCleanup(shared.close)
+        anonymous = self.enterContext(mmap.mmap(-1, x.nbytes))
+        for buffer in (anonymous, shared.buf):
+            dense = np.ndarray(x.shape, dtype=x.dtype, buffer=buffer)
+            dense[:] = x
+            np.testing.assert_array_equal(
+                PenalizedRegressor(penalty=PENALTY).fit(dense, y).predict(dense),
+                expected,
+            )
+
+    def test_empty_paths_validate_mapped_values(self) -> None:
+        x = np.arange(60.0).reshape(20, 3)
+        loss = Gaussian(np.arange(20.0))
+        solver = ProximalGradient()
+        empty = Problem(x, loss, PENALTY).fit_path_with(solver, [])
+        for bad, message in [(np.nan, "finite"), (2**53 + 1, "exact")]:
+            path = self.directory / f"{message}.npy"
+            values = x.astype(float if message == "finite" else np.uint64)
+            values[-1, -1] = bad
+            np.save(path, values)
+            mapped = np.load(path, mmap_mode="r")
+            with self.assertRaisesRegex((ValueError, RuntimeError), message):
+                Problem(mapped, loss, PENALTY).fit_path_with(solver, [])
+            with self.assertRaisesRegex((FloatingPointError, RuntimeError), message):
+                empty.predict(mapped)
 
     def test_invalid_data(self) -> None:
         x = np.arange(60.0).reshape(20, 3)

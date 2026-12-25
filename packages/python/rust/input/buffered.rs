@@ -62,6 +62,26 @@ impl FileDesign {
         Ok(Some(Self { reader, block }))
     }
 
+    pub(crate) fn validate_prediction_input(&self) -> PyResult<()> {
+        use std::ops::ControlFlow;
+        let matrix = BufferedMatrix::new(self.reader.as_ref(), self.block);
+        let status = matrix
+            .scan(|_, _, block| {
+                if block.values().iter().all(|value| value.is_finite()) {
+                    ControlFlow::Continue(())
+                } else {
+                    ControlFlow::Break(())
+                }
+            })
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
+        if status.is_break() {
+            return Err(PyFloatingPointError::new_err(
+                "nonfinite memmap prediction input",
+            ));
+        }
+        Ok(())
+    }
+
     pub(crate) fn predict(&self, coefficients: &[f64], intercept: f64) -> PyResult<Vec<f64>> {
         if self.reader.ncols() != coefficients.len() {
             return Err(PyValueError::new_err(format!(

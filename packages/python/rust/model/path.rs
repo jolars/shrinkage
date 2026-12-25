@@ -358,6 +358,10 @@ impl PyModelPath {
         if let Some(file) = crate::input::FileDesign::from_python(x, copy)? {
             validate_columns(file.reader.ncols())?;
             return py.detach(|| {
+                // Nonempty paths validate values while computing predictions.
+                if self.fits.is_empty() {
+                    file.validate_prediction_input()?;
+                }
                 let predictions = self
                     .fits
                     .iter()

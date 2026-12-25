@@ -36,10 +36,10 @@ where
     if let BufferedPath::Automatic(options) = &path {
         options.validate()?;
     }
+    validate_buffered(&design)?;
     if matches!(&path, BufferedPath::Explicit(points) if points.is_empty()) {
         return Ok(PathFit::explicit(Vec::new(), Vec::new()));
     }
-    validate_buffered(&design)?;
     solve(problem, solver, &path, &design)
 }
 

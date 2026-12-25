@@ -41,10 +41,10 @@ pub fn fit_buffered_lasso_path<M: ReadBlock<f64> + ?Sized>(
     let matrix = BufferedMatrix::with_buffer(*problem.design(), block, buffer);
     problem.datafit().validate(matrix.nrows())?;
     validate_path(solver, &path)?;
+    validate_buffered(&matrix)?;
     if matches!(&path, BufferedPath::Explicit(points) if points.is_empty()) {
         return Ok(PathFit::explicit(Vec::new(), Vec::new()));
     }
-    validate_buffered(&matrix)?;
     solve(problem, solver, &path, &matrix, None)
 }
 

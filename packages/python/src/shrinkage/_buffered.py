@@ -13,14 +13,15 @@ def metadata(x: object) -> tuple[Path, int, int, int, bool, bool, str] | None:
     """Return file, offset, shape, layout, byte order and dtype."""
     if not isinstance(x, np.memmap):
         # NumPy may hide a mapping behind a memoryview or a stride-trick
-        # wrapper. Follow ownership only for arrays, without converting x.
-        if not isinstance(x, np.ndarray):
+        # wrapper. Inspect the owners before an estimator converts the input.
+        if not isinstance(x, (np.ndarray, memoryview)):
             return None
         base: object = x
         seen: set[int] = set()
         while base is not None and id(base) not in seen:
             seen.add(id(base))
-            if isinstance(base, (np.memmap, mmap.mmap)):
+            # A bare mmap can also back an ordinary shared-memory array.
+            if isinstance(base, np.memmap):
                 raise ValueError("pass the original memmap, not an array view")
             base = (
                 base.obj
