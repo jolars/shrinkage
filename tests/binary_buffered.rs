@@ -776,3 +776,54 @@ fn parallel_buffered_folds_preserve_paths_and_report_the_first_failure() {
         }
     }
 }
+
+#[test]
+fn buffered_first_sweep_defers_zeros_and_full_checks_reactivate_them() {
+    use shrinkage::experimental::{BufferedPath, fit_buffered_lasso_path};
+    use shrinkage::{CoordinateDescent, L1, WorkingSetPolicy};
+
+    // x0 is orthogonal to y, so its first update is zero. Updating x1
+    // changes the residual enough that x0 must enter the solution later.
+    let mut file = tempfile::NamedTempFile::new().unwrap();
+    let y = [1_f64, 1., -1., -1.];
+    let x = [1_f64, -1., 1., -1.];
+    for j in 0..16 {
+        for i in 0..4 {
+            let value = match j {
+                0 => x[i],
+                1 => 0.8 * x[i] + 0.6 * y[i],
+                _ => x[i] * y[i],
+            };
+            file.write_all(&value.to_le_bytes()).unwrap();
+        }
+    }
+    let reader =
+        BinaryMatrix::<f64>::open(file.path(), [4, 16], BinaryLayout::ColumnMajor).unwrap();
+    let problem = PenalizedProblem::new(&reader, Gaussian::new(&y), L1::new(0.1));
+    let run = |policy| {
+        fit_buffered_lasso_path(
+            &problem,
+            &CoordinateDescent::new()
+                .screening(false)
+                .working_set_policy(policy)
+                .tolerance(1e-10),
+            BufferedPath::Explicit(vec![L1::new(0.1)]),
+            [4, 1],
+            &mut [0.; 4],
+        )
+        .unwrap()
+    };
+    let auto = run(WorkingSetPolicy::Auto);
+    let explicit = run(WorkingSetPolicy::EverActive);
+    let full = run(WorkingSetPolicy::Disabled);
+    let fit = &auto.fits()[0];
+    let stats = fit.working_set_diagnostics();
+    assert!(stats.reactivations > 0);
+    assert!(stats.feature_visits < explicit.fits()[0].working_set_diagnostics().feature_visits);
+    assert!(fit.coefficients()[0] < -0.1);
+    assert_eq!(fit.termination(), Termination::Converged);
+    assert!(fit.kkt_violation() <= 1e-10);
+    for (&a, &b) in fit.coefficients().iter().zip(full.fits()[0].coefficients()) {
+        assert!((a - b).abs() < 1e-9);
+    }
+}

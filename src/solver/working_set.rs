@@ -151,6 +151,17 @@ impl Workspace {
         self.history[index] |= coefficient != 0.0;
     }
 
+    pub(super) fn restrict_after_first_sweep(&mut self) {
+        debug_assert_eq!(self.diagnostics.policy, WorkingSetPolicy::EverActive);
+        self.zeroed.copy_from_slice(&self.selected);
+        // Scores still describe the starting point. Use them only to retain
+        // candidates, never to certify that a coordinate can stay at zero.
+        for &j in &self.active {
+            self.selected[j] = self.history[j] || self.scores[j] > 0.0;
+        }
+        self.refresh_active();
+    }
+
     pub(super) fn size_from_violations(&mut self, tolerance: f64) {
         debug_assert!(!self.initialized);
         self.diagnostics.policy = WorkingSetPolicy::Adaptive {

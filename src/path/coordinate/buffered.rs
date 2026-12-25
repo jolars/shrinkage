@@ -14,9 +14,14 @@ use lazymatrix::{BufferedMatrix, MatTransposeVecInto, MatrixShape, ReadBlock};
 /// across sweeps. Working-set checks and residual updates can reuse these
 /// columns by feature index. Only sweeps fill the cache, which never holds
 /// all columns.
+///
+/// With automatic working sets and a positive penalty, a first sweep over
+/// all eligible features can narrow later sweeps to previously active
+/// features and initial optimality violations. Full checks can bring back
+/// excluded features and always certify convergence.
 /// After a path point converges, the next initial check reuses its full
 /// correlations and recomputes the certificate for the new penalty. Checks
-/// after updates cover all features. Paired scans can reuse cached raw
+/// for convergence cover all features. Paired scans can reuse cached raw
 /// columns for single-column blocks and packed column-major readers.
 /// Keep the matrix unchanged throughout the path. Gram precomputation is
 /// disabled. Prefer column-major storage for contiguous coordinate reads.

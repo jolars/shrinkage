@@ -899,7 +899,7 @@ fn run_point<M: Design, T: SolverObserver + ?Sized>(
             observer,
             n,
             eligible: matrix.ncols(),
-            reuse_initial: M::REUSE_PATH_CORRELATIONS && path_point.previous.is_some(),
+            reuse_initial: M::BUFFERED_PATH && path_point.previous.is_some(),
         },
         Limits {
             iterations: options.max_iterations,
@@ -1220,6 +1220,18 @@ impl<M: Design, T: SolverObserver + ?Sized> CoordinateKernel<'_, '_, M, T> {
                 iterations,
                 StepKind::Intercept,
             );
+        }
+        // A cold ever-active path starts with every eligible feature.
+        // After one complete sweep, retain all coordinates that moved and
+        // all initial violations. Full checks can reactivate any excluded zero.
+        if M::BUFFERED_PATH
+            && iteration == 0
+            && penalty.lambda > 0.0
+            && self.options.working_set_policy == WorkingSetPolicy::Auto
+            && work.working.diagnostics.policy == WorkingSetPolicy::EverActive
+            && work.working.active.len() == self.eligible
+        {
+            work.working.restrict_after_first_sweep();
         }
         Ok(moved)
     }

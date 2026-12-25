@@ -861,6 +861,44 @@ samples, down from 270 of 3732. Serialized fold scores, fold penalties, mean
 scores, selected index and full-data coefficients matched the reference byte for
 byte.
 
+### Restricting sweeps after the first pass
+
+Repeat the 40000 by 1024 Gaussian comparison above with LazyMatrix `36e74bc` and
+a 128 MiB cache. A separate trace of Shrinkage `2ede6f4` recorded the feature
+index and cache hit for each column load. Each training fold held 524 columns.
+The first fold visited all 1024 features ten times. These sweeps accounted for
+5524 of the fold's 5778 sweep misses.
+
+For positive penalties, the automatic buffered lasso policy now uses the first
+complete sweep to retain previously active features and features that violated
+optimality at the start of the point. Later checks can reactivate other
+features. A full check still certifies convergence. Explicit working-set
+policies retain their previous behavior.
+
+  | Requested threads | Initial full sweeps | Elapsed seconds | Read calls | GB read |
+  | ----------------: | ------------------: | --------------- | ---------: | ------: |
+  |                 1 |                  10 | 6.975, 6.987    |     205776 |   32.92 |
+  |                 1 |                   1 | 6.016, 6.069    |     149226 |   23.87 |
+  |                 8 |                  10 | 3.558, 3.510    |     445460 |   71.27 |
+  |                 8 |                   1 | 3.058, 3.058    |     345038 |   55.20 |
+
+Each build ran once to warm up before the two timed calls. Neither timed build
+included tracing. Linux reported no physical reads. Serial elapsed time fell by
+13.4% and eight-thread time by 13.5%. At 500 Hz, block reads accounted for 712
+of 3070 serial CPU samples, down from 1063 of 3580. Serialized fold scores, fold
+penalties, mean scores, selected index and full-data coefficients matched the
+reference byte for byte.
+
+Restricting sweeps can change the iterates. To test correlated predictors,
+repeat the serial comparison with 4000 rows, 256 columns, 32 signals and no
+column cache. After generating the Gaussian matrix, replace each column from the
+second onward with 0.8 times the preceding transformed column plus 0.6 times its
+original values. Both builds selected the eighth penalty. Across the full-data
+path, the maximum absolute difference in coefficients was 5.52e-8 and the
+maximum objective difference was below 4.45e-15. The maximum independently
+recomputed KKT violation was 2.65e-7 or less for both builds at a tolerance of
+1e-6.
+
 ## File-backed proximal fits
 
 Use the `buffered-matrix` branch of both repositories for access hints. The
