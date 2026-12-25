@@ -807,6 +807,36 @@ penalties, mean scores, selected index and full-data coefficients matched the
 serial reference byte for byte in both thread configurations and with the cache
 disabled.
 
+### Prefetching the next cached column
+
+Repeat the 40000 by 1024 comparison with the same warmup, affinity and 128 MiB
+budget. The baseline uses Shrinkage `9d911b9` and LazyMatrix `6426675`. With
+LazyMatrix `bf0b38d`, a checked residual update can prefetch the next active
+column into the CPU cache while processing the current column in batches of 256
+doubles. Shrinkage supplies a hint only if it already holds that next column in
+memory. The centered dot product keeps its original reduction order.
+
+  | Requested threads | Baseline seconds | Prefetch seconds | GB read by either build |
+  | ----------------: | ---------------- | ---------------- | ----------------------: |
+  |                 1 | 7.837, 7.792     | 7.554, 7.552     |                   44.38 |
+  |                 8 | 3.778, 3.866     | 3.765, 3.860     |                   82.73 |
+
+Serial elapsed time fell by 3.3%. Repeating the serial comparison in reverse
+order gave 7.463 and 7.451 s with prefetching and 7.787 and 7.784 s without it.
+The eight-thread difference was within run-to-run variation. Serialized fold
+scores, fold penalties, mean scores, selected index and full-data coefficients
+matched the reference byte for byte. At 500 Hz, centered dots accounted for 633
+of 3732 samples (17%), down from 944 of 3892 (24%). Residual updates absorbed
+some of that gain, rising from 293 to 437 samples.
+
+The 16 MiB threshold is a heuristic based on the Ryzen 7 8700G's shared L3
+cache. A separate AVX2 probe cycled through columns of 32000 doubles on CPU 4,
+alternating 3840 centered dots with checked updates. With 32 columns, hints
+increased elapsed time from about 29 to 33 ms. With 68 columns, they reduced it
+from 40 to 34 ms, and with 384 columns from 46 to 37 ms. Shrinkage estimates the
+working set from the smaller of the active and cached column counts. The
+crossover can vary by CPU.
+
 ## File-backed proximal fits
 
 Use the `buffered-matrix` branch of both repositories for access hints. The

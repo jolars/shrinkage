@@ -202,7 +202,26 @@ mod buffered {
                 self.read_column(j, &mut cache.scratch)?;
                 &cache.scratch
             };
-            Ok(self.0.normalize_column(j, BlockColumn::new(values)))
+            let mut column = BlockColumn::new(values);
+            // Fetch only resident data. For small working sets the hints
+            // cost more than they save on the following residual dot.
+            if cfg!(target_arch = "x86_64")
+                && active
+                    .len()
+                    .min(cache.columns.len())
+                    .saturating_mul(std::mem::size_of_val(values.as_slice()))
+                    >= 16 * 1024 * 1024
+            {
+                if let Some(next) = active
+                    .binary_search(&j)
+                    .ok()
+                    .and_then(|i| active.get(i + 1))
+                    .and_then(|k| cache.columns.get(k))
+                {
+                    column = column.with_update_prefetch(next);
+                }
+            }
+            Ok(self.0.normalize_column(j, column))
         }
         fn dots(&self, x: &Vec<f64>, _: f64, out: &mut Vec<f64>) -> Result<(), Self::Error> {
             self.0
