@@ -776,6 +776,37 @@ Shrinkage took a median 9.507 s (8.489–9.530) and biglasso took 10.393 s
 Maximum differences in mean scores and coefficients remained below 2.89e-9 and
 2.04e-8 respectively.
 
+### Reusing columns for residual correlations
+
+The centered dot product already uses AVX2 on this host. A 500 Hz profile of
+Shrinkage `d9450de` with LazyMatrix `6426675` showed that working-set checks
+also spent time reading columns retained by the previous sweep. Indexing raw
+columns by feature lets checks and residual rebuilds reuse them even when the
+working set changes. A sweep replaces only the columns needed to fit its
+cacheable prefix. Checks leave the cache contents unchanged.
+
+Repeat the Gaussian comparison above with Shrinkage alone, keeping the 128 MiB
+budget across folds. Pin serial runs to CPU 4 and eight-thread runs to CPUs 0–7.
+Each row gives two elapsed times after one warmup. Read volumes come from Linux
+`/proc/self/io` and reflect a warm file cache. Physical reads were zero.
+
+  | Column lookup  | Requested threads | Elapsed seconds | GB read |
+  | -------------- | ----------------: | --------------- | ------: |
+  | Sweep position |                 1 | 8.415, 8.436    |   56.01 |
+  | Feature index  |                 1 | 7.748, 7.750    |   44.38 |
+  | Sweep position |                 8 | 3.864, 3.886    |   87.31 |
+  | Feature index  |                 8 | 3.740, 3.780    |   82.73 |
+
+Repeating the serial comparison in reverse build order gave 7.796 and 7.830 s
+with feature lookup and 8.623 s twice with positional lookup.
+
+Serial read calls fell from 350122 to 277456. The share of CPU samples in
+`read_block` fell from 1742 of 4259 (41%) to 1263 of 3892 (32%). The centered
+dot product took 24% of samples after the change. Serialized fold scores, fold
+penalties, mean scores, selected index and full-data coefficients matched the
+serial reference byte for byte in both thread configurations and with the cache
+disabled.
+
 ## File-backed proximal fits
 
 Use the `buffered-matrix` branch of both repositories for access hints. The

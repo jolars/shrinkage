@@ -164,14 +164,14 @@ impl Residual {
         y: &[f64],
         coefficients: &[f64],
         intercept: f64,
-        (summaries, column): (&[ColumnSummary], &mut Vec<f64>),
+        (summaries, cache): (&[ColumnSummary], &mut design::ColumnCache),
         iteration: usize,
     ) -> Result<(), M::Error> {
         self.reset(y, intercept, iteration)?;
         for (j, &coefficient) in coefficients.iter().enumerate() {
             if coefficient != 0.0 {
                 self.subtract_column(
-                    &matrix.load(j, column)?,
+                    &matrix.load(j, &[], cache)?,
                     &summaries[j],
                     coefficient,
                     iteration,
@@ -388,7 +388,6 @@ pub(crate) struct WarmStart {
 
 pub(crate) struct Workspace {
     summaries: ColumnSummaries,
-    column: Vec<f64>,
     cache: design::ColumnCache,
     coefficients: Vec<f64>,
     intercept: f64,
@@ -464,10 +463,14 @@ impl Workspace {
         };
         let residual = Residual::new(datafit.response, intercept)?;
         let reference_loss = residual.loss(0)?;
-        let mut column = Vec::new();
+        #[cfg(not(feature = "experimental-block-reader"))]
+        let mut cache = design::ColumnCache::default();
+        #[cfg(feature = "experimental-block-reader")]
+        let mut cache =
+            design::ColumnCache::new(options.buffered_cache_bytes, matrix.nrows(), columns);
         let mut summaries = Vec::with_capacity(columns);
         for j in 0..columns {
-            summaries.push(ColumnSummary::new(&matrix.load(j, &mut column)?)?);
+            summaries.push(ColumnSummary::new(&matrix.load(j, &[], &mut cache)?)?);
         }
         Ok(Self {
             #[cfg(feature = "parallel")]
@@ -479,11 +482,7 @@ impl Workspace {
             residual,
             gram: None,
             pending_gram,
-            column,
-            #[cfg(not(feature = "experimental-block-reader"))]
-            cache: (),
-            #[cfg(feature = "experimental-block-reader")]
-            cache: design::ColumnCache::new(options.buffered_cache_bytes, matrix.nrows(), columns),
+            cache,
             last_check: 0,
             reference_loss,
             dual_certificate: vec![0.0; matrix.nrows()],
@@ -501,7 +500,6 @@ impl Workspace {
         let n = self.residual.base.len();
         Self {
             summaries: self.summaries.clone(),
-            column: Vec::new(),
             cache: design::ColumnCache::default(),
             coefficients: vec![0.0; p],
             intercept: self.intercept,
@@ -600,7 +598,7 @@ impl Workspace {
                 datafit.response,
                 &self.coefficients,
                 self.intercept,
-                (&self.summaries, &mut self.column),
+                (&self.summaries, &mut self.cache),
                 iteration,
             )?;
 
@@ -698,7 +696,7 @@ impl Workspace {
             )?)
         } else {
             Ok(self.residual.dot(
-                &matrix.load(j, &mut self.column)?,
+                &matrix.load(j, &[], &mut self.cache)?,
                 &self.summaries[j],
                 iteration,
             )? / n)
@@ -743,7 +741,7 @@ pub(crate) fn solve_observed<M: RawColumns<f64>, T: SolverObserver + ?Sized>(
             datafit.response,
             &work.coefficients,
             work.intercept,
-            (&work.summaries, &mut work.column),
+            (&work.summaries, &mut work.cache),
             0,
         )?;
     }
@@ -1139,6 +1137,8 @@ impl<M: Design, T: SolverObserver + ?Sized> CoordinateKernel<'_, '_, M, T> {
         let n = self.n;
         let iterations = iteration + 1;
         let mut moved = false;
+        #[cfg(feature = "experimental-block-reader")]
+        work.cache.begin_sweep();
         for index in 0..work.working.active.len() {
             let j = work.working.active[index];
             work.working.diagnostics.feature_visits += 1;
@@ -1147,16 +1147,7 @@ impl<M: Design, T: SolverObserver + ?Sized> CoordinateKernel<'_, '_, M, T> {
                 continue;
             }
             let column = (!GRAM)
-                .then(|| {
-                    #[cfg(feature = "experimental-block-reader")]
-                    {
-                        matrix.load_active(j, index, &mut work.column, &mut work.cache)
-                    }
-                    #[cfg(not(feature = "experimental-block-reader"))]
-                    {
-                        matrix.load(j, &mut work.column)
-                    }
-                })
+                .then(|| matrix.load(j, &work.working.active, &mut work.cache))
                 .transpose()?;
             let correlation = if GRAM {
                 work.gram.as_ref().unwrap().correlations[j]

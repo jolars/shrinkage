@@ -267,7 +267,7 @@ fn fixed_intercept_diagnostics_share_one_correlation_pass() {
                         &y,
                         &work.coefficients,
                         work.intercept,
-                        (&work.summaries, &mut work.column),
+                        (&work.summaries, &mut work.cache),
                         1,
                     )
                     .unwrap();
@@ -483,7 +483,7 @@ fn repeated_updates_and_refresh_match_materialized_residuals() {
                     &y,
                     &coefficients,
                     intercept,
-                    (&summaries, &mut Vec::new()),
+                    (&summaries, &mut design::ColumnCache::default()),
                     iteration,
                 )
                 .unwrap();
@@ -529,7 +529,7 @@ fn repeated_updates_and_refresh_match_materialized_residuals() {
             &y,
             &coefficients,
             intercept,
-            (&summaries, &mut Vec::new()),
+            (&summaries, &mut design::ColumnCache::default()),
             250,
         )
         .unwrap();
@@ -915,7 +915,7 @@ fn dense_correlations_follow_the_portable_matrix_policy() {
 
 #[cfg(feature = "experimental-block-reader")]
 #[test]
-fn active_slot_reloads_when_the_working_set_changes() {
+fn cached_columns_reload_when_the_working_set_changes() {
     use lazymatrix::{BinaryLayout, BinaryMatrix, BufferedMatrix, ByteOrder};
     let reader = BinaryMatrix::<f64>::open_with_options(
         "tests/fixtures/buffered/bigmemory.bin",
@@ -930,18 +930,18 @@ fn active_slot_reloads_when_the_working_set_changes() {
     let normalized = LazyMatrix::from_column_parts(&matrix, None, None);
     let design = FileColumns(&normalized);
     let mut cache = design::ColumnCache::new(11 * 8, 11, 3);
-    let mut scratch = Vec::new();
     for j in [0, 2, 2, 1, 0] {
-        let mut reference = Vec::new();
-        let expected = design.load(j, &mut reference).unwrap();
-        let actual = design.load_active(j, 0, &mut scratch, &mut cache).unwrap();
+        let mut reference = design::ColumnCache::default();
+        let expected = design.load(j, &[], &mut reference).unwrap();
+        cache.begin_sweep();
+        let actual = design.load(j, &[j], &mut cache).unwrap();
         assert_eq!(actual.raw().dense_values(), expected.raw().dense_values());
     }
 }
 
 #[cfg(feature = "experimental-block-reader")]
 #[test]
-fn paired_checks_read_only_missing_columns_after_slot_replacement() {
+fn checks_and_sweeps_reuse_columns_by_feature_after_reordering() {
     use lazymatrix::{BufferedMatrix, DenseBlock, MatrixErrorType, ReadBlock};
     use std::{convert::Infallible, ops::Range};
 
@@ -979,7 +979,6 @@ fn paired_checks_read_only_missing_columns_after_slot_replacement() {
     let normalized = LazyMatrix::from_column_parts(&matrix, Some(vec![1.5; 4]), Some(vec![3.; 4]));
     let design = FileColumns(&normalized);
     let mut cache = design::ColumnCache::new(3 * 19 * 8, 19, 4);
-    let mut scratch = Vec::new();
     let x = vec![1.; 19];
     let y = (0..19).map(|i| i as f64).collect::<Vec<_>>();
     let check = |cache: &design::ColumnCache| {
@@ -992,12 +991,40 @@ fn paired_checks_read_only_missing_columns_after_slot_replacement() {
     };
     let expected = check(&cache);
     assert_eq!(reader.0.get(), 4);
-    // A shrinking working set leaves an older copy of feature 1 in slot 2.
-    for (slot, j) in [(0, 3), (1, 0), (2, 1), (1, 1)] {
-        design
-            .load_active(j, slot, &mut scratch, &mut cache)
-            .unwrap();
+    cache.begin_sweep();
+    for j in [1, 2, 3] {
+        design.load(j, &[1, 2, 3], &mut cache).unwrap();
     }
+    reader.0.set(0);
+    // Inserting feature 0 at the front keeps features 1 and 2 resident.
+    cache.begin_sweep();
+    for j in [0, 1, 2] {
+        design.load(j, &[0, 1, 2], &mut cache).unwrap();
+    }
+    assert_eq!(reader.0.get(), 1);
+    // A check can use a cached feature. Checking an uncached feature
+    // must not evict a resident one or admit it into the cache.
+    for j in [2, 0, 1, 3, 3, 0, 1, 2] {
+        let column = design.load(j, &[], &mut cache).unwrap();
+        assert_eq!(column.raw().dense_values().unwrap()[0], (1 + 20 * j) as f64);
+    }
+    assert_eq!(reader.0.get(), 3);
     assert_eq!(check(&cache), expected);
-    assert_eq!(reader.0.get(), 2);
+    assert_eq!(reader.0.get(), 1);
+
+    // A short sweep leaves unused eviction candidates. The next sweep
+    // must protect its own prefix, even if it exceeds the cache budget.
+    reader.0.set(0);
+    cache.begin_sweep();
+    design.load(3, &[3], &mut cache).unwrap();
+    for _ in 0..2 {
+        cache.begin_sweep();
+        for j in 0..4 {
+            design.load(j, &[0, 1, 2, 3], &mut cache).unwrap();
+        }
+    }
+    // One replacement each way, plus two uncached reads of feature 3.
+    assert_eq!(reader.0.get(), 4);
+    assert_eq!(check(&cache), expected);
+    assert_eq!(reader.0.get(), 1);
 }

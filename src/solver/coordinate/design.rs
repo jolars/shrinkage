@@ -2,7 +2,8 @@
 use super::*;
 
 #[cfg(not(feature = "experimental-block-reader"))]
-pub(crate) type ColumnCache = ();
+#[derive(Default)]
+pub(crate) struct ColumnCache {}
 
 pub(crate) trait Design {
     // Only serial buffered paths guarantee that a converged predecessor
@@ -16,21 +17,14 @@ pub(crate) trait Design {
     fn nrows(&self) -> usize;
     fn ncols(&self) -> usize;
     fn centered(&self) -> bool;
+    // Sweeps pass the sorted working set containing j. Checks pass an empty
+    // slice to reuse resident features without admitting new columns.
     fn load<'a>(
         &'a self,
         j: usize,
-        scratch: &'a mut Vec<f64>,
+        active: &[usize],
+        cache: &'a mut ColumnCache,
     ) -> Result<LazyColumn<Self::Raw<'a>, f64>, Self::Error>;
-    #[cfg(feature = "experimental-block-reader")]
-    fn load_active<'a>(
-        &'a self,
-        j: usize,
-        _index: usize,
-        scratch: &'a mut Vec<f64>,
-        _cache: &'a mut ColumnCache,
-    ) -> Result<LazyColumn<Self::Raw<'a>, f64>, Self::Error> {
-        self.load(j, scratch)
-    }
     // LazyMatrix implements normalized transpose products for Vec. Keep
     // both workspace vectors intact to avoid copies during full checks.
     #[allow(clippy::ptr_arg)]
@@ -68,7 +62,8 @@ impl<M: RawColumns<f64>> Design for LazyMatrix<M> {
     fn load<'a>(
         &'a self,
         j: usize,
-        _: &'a mut Vec<f64>,
+        _: &[usize],
+        _: &'a mut ColumnCache,
     ) -> Result<LazyColumn<Self::Raw<'a>, f64>, Self::Error> {
         Ok(self.column(j))
     }
@@ -98,7 +93,11 @@ mod buffered {
     #[derive(Default)]
     pub(crate) struct ColumnCache {
         limit: usize,
-        slots: Vec<(Option<usize>, Vec<f64>)>,
+        scratch: Vec<f64>,
+        // A feature can move within the working set between sweeps. Index
+        // by feature so it stays resident, in order for paired scans.
+        columns: std::collections::BTreeMap<usize, Vec<f64>>,
+        replaceable: Vec<usize>,
     }
 
     impl ColumnCache {
@@ -106,8 +105,31 @@ mod buffered {
             let capacity = bytes / size_of::<f64>() / rows.max(1);
             Self {
                 limit: capacity.min(columns.saturating_sub(1)),
-                slots: Vec::new(),
+                ..Self::default()
             }
+        }
+
+        // Grow only as far as the largest sweep prefix. Recycle a column
+        // outside this prefix on a miss, keeping other columns for checks.
+        fn buffer_for(&mut self, prefix: &[usize]) -> Vec<f64> {
+            if self.columns.len() < prefix.len() {
+                return Vec::new();
+            }
+            if self.replaceable.is_empty() {
+                self.replaceable.extend(
+                    self.columns
+                        .keys()
+                        .copied()
+                        .filter(|j| prefix.binary_search(j).is_err()),
+                );
+            }
+            // One prefix member is missing, so at least one key is outside.
+            let victim = self.replaceable.pop().unwrap();
+            self.columns.remove(&victim).unwrap()
+        }
+
+        pub(crate) fn begin_sweep(&mut self) {
+            self.replaceable.clear();
         }
     }
 
@@ -162,37 +184,24 @@ mod buffered {
         fn load<'a>(
             &'a self,
             j: usize,
-            scratch: &'a mut Vec<f64>,
-        ) -> Result<LazyColumn<Self::Raw<'a>, f64>, Self::Error> {
-            let matrix = self.0.data();
-            if let Some(column) = matrix.reader().borrow_column(j) {
-                return Ok(self.0.normalize_column(j, column));
-            }
-            self.read_column(j, scratch)?;
-            Ok(self.0.normalize_column(j, BlockColumn::new(scratch)))
-        }
-        fn load_active<'a>(
-            &'a self,
-            j: usize,
-            index: usize,
-            scratch: &'a mut Vec<f64>,
+            active: &[usize],
             cache: &'a mut ColumnCache,
         ) -> Result<LazyColumn<Self::Raw<'a>, f64>, Self::Error> {
-            if index >= cache.limit {
-                return self.load(j, scratch);
-            }
             if let Some(column) = self.0.data().reader().borrow_column(j) {
                 return Ok(self.0.normalize_column(j, column));
             }
-            if index >= cache.slots.len() {
-                cache.slots.resize_with(index + 1, Default::default);
+            let prefix = &active[..cache.limit.min(active.len())];
+            if prefix.last().is_some_and(|&last| j <= last) && !cache.columns.contains_key(&j) {
+                let mut values = cache.buffer_for(prefix);
+                self.read_column(j, &mut values)?;
+                cache.columns.insert(j, values);
             }
-            let (key, values) = &mut cache.slots[index];
-            if *key != Some(j) {
-                *key = None;
-                self.read_column(j, values)?;
-                *key = Some(j);
-            }
+            let values = if let Some(values) = cache.columns.get(&j) {
+                values
+            } else {
+                self.read_column(j, &mut cache.scratch)?;
+                &cache.scratch
+            };
             Ok(self.0.normalize_column(j, BlockColumn::new(values)))
         }
         fn dots(&self, x: &Vec<f64>, _: f64, out: &mut Vec<f64>) -> Result<(), Self::Error> {
@@ -212,7 +221,7 @@ mod buffered {
             let matrix = self.0.data();
             let params = self.0.normalization();
             // Splitting wide row-major or chunked blocks could multiply reads.
-            let use_cache = !cache.slots.is_empty()
+            let use_cache = !cache.columns.is_empty()
                 && (matrix.block_shape()[1] == 1
                     || matches!(
                         matrix.reader().block_access(),
@@ -221,15 +230,10 @@ mod buffered {
                         ))
                     ));
             let result = if use_cache {
-                // Slots follow sweep order. A smaller or reordered working set
-                // can leave multiple valid copies of the same raw column.
-                let mut columns: Vec<_> = cache
-                    .slots
+                let columns = cache
+                    .columns
                     .iter()
-                    .filter_map(|(j, values)| j.map(|index| (index, BlockColumn::new(values))))
-                    .collect();
-                columns.sort_unstable_by_key(|&(j, _)| j);
-                columns.dedup_by_key(|(j, _)| *j);
+                    .map(|(&j, values)| (j, BlockColumn::new(values)));
                 matrix.mat_transpose_vec_pair_with_columns(params, [x, y], [u, v], columns)
             } else {
                 matrix.mat_transpose_vec_pair_into(params, [x, y], [u, v])
