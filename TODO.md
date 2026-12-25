@@ -461,13 +461,12 @@ column cache.
   Compare block sizes, cache budgets and worker counts. Report passes,
   logical and physical reads, peak memory, elapsed time and numerical
   agreement. Use smaller cases for the in-memory comparison.
-- [ ] After LazyMatrix publishes the buffered APIs, update the dependency and
-  lockfiles. Remove the local override from benchmark instructions. Document
-  binary input without optional storage dependencies and the optional Zarr
-  adapter.
-- [ ] Verify Rust, R and Python builds against the published crate without local
-  overrides. Check the R build on Rust 1.84 and repeat the serial and
-  parallel biglasso comparison with the final cache and refit changes.
+- [x] Use LazyMatrix 0.17.0 from crates.io in the core and all lockfiles. Remove
+  local overrides and document binary input and optional Zarr support.
+- [x] Verify Rust, R and Python builds against the published crate without local
+  overrides. Check the R build on Rust 1.84.
+- [ ] Repeat the serial and parallel biglasso comparison with the final cache
+  and refit changes.
 - [ ] Vendor registry crates in the R release archive and verify installation
   with an empty Cargo cache.
 

@@ -129,14 +129,18 @@ example](examples/binomial.rs) for logistic regression.
 
 Shrinkage supports faer 0.24 dense and sparse CSC matrices, including borrowed
 views. Matrix access and normalization use
-[LazyMatrix](https://crates.io/crates/lazymatrix). The [installation
-guide](https://shrinkage.cc/installation/) also covers experimental file-backed
-input through Zarr.
+[LazyMatrix](https://crates.io/crates/lazymatrix).
+
+Enable `experimental-block-reader` to fit from packed row-major or column-major
+files with `shrinkage::lazymatrix::BinaryMatrix`. Binary input works on Rust
+1.84 without extra storage dependencies. For Zarr arrays, also enable
+`zarrs_v0_22` or `zarrs_v0_23`. See the [installation
+guide](https://shrinkage.cc/installation/) for compiler requirements.
 
 Fitting also accepts `shrinkage::lazymatrix::IndexedRows` to borrow a raw row
-selection and estimate normalization on that selection alone. Built-in
-cross-validation keeps owned fold matrices so repeated sweeps reuse the selected
-storage.
+selection and estimate normalization on that selection alone. In-memory
+cross-validation keeps owned fold matrices for repeated sweeps. Buffered
+cross-validation streams the selected rows.
 
 ## Documentation
 

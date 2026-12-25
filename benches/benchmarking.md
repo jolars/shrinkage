@@ -66,7 +66,7 @@ Run the [binary read benchmark](buffered_reads.rs) on Linux with procfs. Use an
 available logical CPU in place of CPU 4 if necessary.
 
 ```sh
-devenv shell -- taskset -c 4 cargo --config 'paths=["../lazymatrix"]' bench \
+devenv shell -- taskset -c 4 cargo bench \
   --locked --no-default-features --features experimental-block-reader \
   --bench buffered_reads
 ```
@@ -126,7 +126,7 @@ correctness checks. All inputs use double precision, proximal gradient with a
 mapping tolerance of `1e-6`, and one thread. The same seed, responses, folds and
 normalization apply to all layouts within each case.
 
-Build the R package with the local LazyMatrix checkout as described in the [R
+Build the R package as described in the [R
 README](../packages/r/README.md#installation). Run from the repository root in
 `devenv shell` with that package on the R library path. Replace CPU 4 with an
 available CPU.
@@ -494,14 +494,14 @@ alias could otherwise change the file during a fit and violate the safety
 contract of the Rust mapping.
 
 To reproduce the experiment, use a temporary source tree and private R library.
-Point the core's LazyMatrix dependency at the local checkout and enable its
-`mmap` feature alongside `faer_v0_24`. In the R binding's `FileDesign::open`,
-convert only the double reader with `into_mapped()` after opening it, before
-boxing it. The benchmark build allowed this single unsafe call in the temporary
-binding. Regenerate its Cargo lockfile, build in release mode and run the
-four-round comparison and separate profile above with the private library first
-on the R library path. The fixture writer finishes before either solver starts.
-No process changes the file during the fits.
+Enable LazyMatrix's `mmap` feature alongside `faer_v0_24` in the core manifest.
+In the R binding's `FileDesign::open`, convert only the double reader with
+`into_mapped()` after opening it, before boxing it. The benchmark build allowed
+this single unsafe call in the temporary binding. Regenerate its Cargo lockfile,
+build in release mode and run the four-round comparison and separate profile
+above with the private library first on the R library path. The fixture writer
+finishes before either solver starts. No process changes the file during the
+fits.
 
 The table gives median seconds and ranges for four rounds per build. The
 ordinary result comes from the earlier large-design run. Each comparison
@@ -1023,14 +1023,12 @@ concurrent reads.
 
 ## File-backed proximal fits
 
-Use the `buffered-matrix` branch of both repositories for access hints. The
-original native column-major results used LazyMatrix `8aa824f` beside Shrinkage
-`101417a`. Earlier comparisons use Shrinkage `29eb1c4` and the LazyMatrix
-revision listed with each result. Use a command-local Cargo override until the
-buffered reader is released.
+The original native column-major results used LazyMatrix `8aa824f` beside
+Shrinkage `101417a`. Earlier comparisons use Shrinkage `29eb1c4` and the
+LazyMatrix revision listed with each result.
 
 ```sh
-devenv shell -- cargo --config 'paths=["../lazymatrix"]' bench --locked \
+devenv shell -- cargo bench --locked \
   --no-default-features --features experimental-block-reader,zarrs \
   --bench buffered
 ```

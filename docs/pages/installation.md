@@ -10,16 +10,19 @@ cargo add shrinkage
 cargo add faer@0.24
 ```
 
-The optional Zarr integrations require newer Rust versions.
+Enable `experimental-block-reader` to read packed binary matrices with
+`shrinkage::lazymatrix::BinaryMatrix`. Both row-major and column-major files
+work on Rust 1.84 without additional storage dependencies.
+
+For Zarr arrays, also enable one of the following features. These integrations
+require newer Rust versions.
 
   | Feature       | Integration | Minimum Rust |
   | ------------- | ----------- | ------------ |
   | `zarrs_v0_22` | zarrs 0.22  | 1.89         |
   | `zarrs_v0_23` | zarrs 0.23  | 1.91         |
 
-The `zarrs` alias selects `zarrs_v0_22`. Enable `experimental-block-reader` with
-either versioned zarrs feature to fit from a file-backed matrix with a reusable
-block buffer. The experimental block reader alone supports Rust 1.84.
+The `zarrs` alias selects `zarrs_v0_22`.
 
 From a checkout, run the existing fitting example:
 

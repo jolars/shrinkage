@@ -298,16 +298,8 @@ and export its citation.
 
 ## Contributing
 
-To build the buffered branch before the next LazyMatrix release, check out the
-`buffered-matrix` branch of LazyMatrix beside Shrinkage. Add the following
-top-level setting to `.cargo/config.toml` in the Shrinkage repository root and
-run `devenv shell -- task python:check` there. Keep this override local.
-
-```toml
-paths = ["../lazymatrix"]
-```
-
-See the [contribution
+Run `devenv shell -- task python:check` from the Shrinkage repository root. See
+the [contribution
 guide](https://github.com/jolars/shrinkage/blob/main/CONTRIBUTING.md) for setup
 and checks.
 

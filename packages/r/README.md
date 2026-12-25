@@ -20,12 +20,10 @@ Source builds require R 4.4 or later, a C build toolchain, and Rust and Cargo
 1.84 or later. Cargo downloads locked dependencies. On Windows, install Rtools
 and run `rustup target add x86_64-pc-windows-gnu`.
 
-For a local build with the `buffered-matrix` branch of LazyMatrix, set
-`SHRINKAGE_LAZYMATRIX` to its absolute checkout path. From the Shrinkage
-repository root with the two checkouts side by side, run
+To install from a checkout, run this command from the repository root.
 
 ```sh
-SHRINKAGE_LAZYMATRIX="$(cd ../lazymatrix && pwd)" R CMD INSTALL packages/r
+R CMD INSTALL packages/r
 ```
 
 ## Usage

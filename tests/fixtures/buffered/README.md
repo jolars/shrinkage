@@ -25,11 +25,10 @@ extraction in the language bindings.
 ## Reproduction
 
 Run from the Shrinkage repository root. The Rust test uses the checked-in files
-and needs neither R nor Python. Use the local override with the
-`buffered-matrix` branch of LazyMatrix until the adapter is released.
+and needs neither R nor Python.
 
 ```sh
-devenv shell -- cargo --config 'paths=["../lazymatrix"]' test --locked \
+devenv shell -- cargo test --locked \
   --no-default-features --features experimental-block-reader --test binary_buffered
 ```
 
