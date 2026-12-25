@@ -3,7 +3,7 @@ use super::*;
 use crate::experimental::{BufferedPath, validate_buffered};
 use crate::{CoordinateDescent, Gaussian, L1, LassoFit};
 use crate::{NullModelDatafit, ProximalFit, ProximalGradient, ProximalPenalty};
-use lazymatrix::{BufferedMatrix, MatVecInto, ReadBlock, SelectedRows};
+use lazymatrix::{BufferedMatrix, MatMatInto, MatrixRead, MatrixShape, ReadBlock, SelectedRows};
 
 /// Fit and score a streamed path on each fold, then refit on all rows.
 ///
@@ -11,6 +11,8 @@ use lazymatrix::{BufferedMatrix, MatVecInto, ReadBlock, SelectedRows};
 /// anchors use only training observations. Each selection may read through
 /// gaps using an additional scratch block no larger than the caller's buffer.
 /// Folds run serially and retain their fitted paths and validation scores.
+/// Scoring batches up to eight path points, using at most 1 MiB per fold
+/// for predictions or one prediction vector if it is larger.
 ///
 /// # Errors
 /// Returns configuration, backend, convergence, fitting or scoring failures.
@@ -38,6 +40,7 @@ where
 ///
 /// Each fold fits its own normalization and automatic path anchor. The solver
 /// reuses a single column in addition to the scan and row-selection buffers.
+/// Scoring uses the same prediction batches as [`cross_validate_buffered`].
 ///
 /// # Errors
 /// Returns configuration, backend, convergence, fitting or scoring failures.
@@ -259,6 +262,25 @@ where
     })
 }
 
+// Each path point already owns a coefficient vector. Borrow these as
+// matrix columns so scoring does not copy a potentially wide design's fits.
+struct Coefficients<'a>(&'a [(&'a [f64], f64)]);
+
+impl MatrixShape for Coefficients<'_> {
+    fn nrows(&self) -> usize {
+        self.0[0].0.len()
+    }
+    fn ncols(&self) -> usize {
+        self.0.len()
+    }
+}
+
+impl MatrixRead<f64> for Coefficients<'_> {
+    fn get(&self, row: usize, column: usize) -> f64 {
+        self.0[column].0[row]
+    }
+}
+
 impl<M: ReadBlock<f64> + ?Sized, D: CrossValidationDatafit, S> FoldPlan<'_, M, D, S> {
     fn fit<P, F: ValidationFit>(
         &self,
@@ -305,25 +327,44 @@ impl<M: ReadBlock<f64> + ?Sized, D: CrossValidationDatafit, S> FoldPlan<'_, M, D
             let reader = SelectedRows::new(validation.design, &held).with_read_ahead(capacity);
             let matrix = BufferedMatrix::with_buffer(reader, block, &mut *buffer);
             let y = response(&held);
-            let mut predictor = vec![0.; held.len()];
+            // Keep at most eight predictions and limit their total size to
+            // 1 MiB per fold, or one prediction if that is larger.
+            const PREDICTION_VALUES: usize = 1024 * 1024 / size_of::<f64>();
+            let batch = (PREDICTION_VALUES / held.len()).clamp(1, 8).min(count);
+            let mut predictors = vec![0.; held.len() * batch];
             let mut scores = Vec::with_capacity(count);
-            for fit in fits.fits() {
-                let (beta, beta_0) = <S as FoldSolver<D::WithResponse<'_>, P>>::parameters(fit);
+            for points in fits.fits().chunks(batch) {
+                let parameters: Vec<_> = points
+                    .iter()
+                    .map(<S as FoldSolver<D::WithResponse<'_>, P>>::parameters)
+                    .collect();
+                let output = &mut predictors[..held.len() * points.len()];
                 matrix
-                    .matvec_into(&faer::ColRef::from_slice(beta), &mut predictor)
+                    .matmat_into(
+                        &Coefficients(&parameters),
+                        &mut faer::MatMut::from_column_major_slice_mut(
+                            output,
+                            held.len(),
+                            points.len(),
+                        ),
+                    )
                     .map_err(|source| FitError::Backend {
                         operation: "predicting held-out rows",
                         source,
                     })?;
-                for value in &mut predictor {
-                    *value += beta_0;
+                for (predictor, (_, intercept)) in
+                    output.chunks_exact_mut(held.len()).zip(parameters)
+                {
+                    for value in predictor.iter_mut() {
+                        *value += intercept;
+                    }
+                    scores.push(
+                        validation
+                            .metric
+                            .score(&y, predictor)
+                            .map_err(|e| FitError::from_component(e, 0))?,
+                    );
                 }
-                scores.push(
-                    validation
-                        .metric
-                        .score(&y, &predictor)
-                        .map_err(|e| FitError::from_component(e, 0))?,
-                );
             }
             Ok(FoldPath {
                 validation_rows: held,

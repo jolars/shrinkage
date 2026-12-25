@@ -837,6 +837,30 @@ from 40 to 34 ms, and with 384 columns from 46 to 37 ms. Shrinkage estimates the
 working set from the smaller of the active and cached column counts. The
 crossover can vary by CPU.
 
+### Scoring multiple penalties per scan
+
+Repeat the Gaussian comparison above with the same warmup, CPU affinity, eight
+penalties and 128 MiB cache. Shrinkage `782f914` with LazyMatrix `bf0b38d` reads
+each validation fold once per penalty. With LazyMatrix `36e74bc`, Shrinkage
+borrows the fitted coefficient vectors and multiplies each block by up to eight
+vectors in one pass. Each fold uses up to 1 MiB for predictions, or one
+prediction vector if it is larger. Longer paths and larger validation folds can
+require several passes.
+
+  | Requested threads | Penalties per scan | Elapsed seconds | Read calls | GB read |
+  | ----------------: | -----------------: | --------------- | ---------: | ------: |
+  |                 1 |                  1 | 7.409, 7.391    |     277456 |   44.38 |
+  |                 1 |                  8 | 6.983, 7.044    |     205776 |   32.92 |
+  |                 8 |                  1 | 3.666, 3.685    |     517140 |   82.73 |
+  |                 8 |                  8 | 3.513, 3.528    |     445460 |   71.27 |
+
+Elapsed time fell by 5.2% with one thread and 4.2% with eight requested threads.
+Both configurations avoided 71680 read calls. Linux reported no physical reads.
+At 500 Hz, reads for held-out predictions accounted for 28 of 3580 serial CPU
+samples, down from 270 of 3732. Serialized fold scores, fold penalties, mean
+scores, selected index and full-data coefficients matched the reference byte for
+byte.
+
 ## File-backed proximal fits
 
 Use the `buffered-matrix` branch of both repositories for access hints. The

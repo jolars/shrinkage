@@ -316,7 +316,8 @@ fn buffered_lasso_matches_dense_fold_paths_and_supplied_normalization() {
         .collect();
     let cv = CrossValidation::new(FoldAssignments::new((0..11).map(|i| i % 3).collect()).unwrap());
     let solver = CoordinateDescent::new().tolerance(1e-9);
-    let options = PathOptions::new().nlambda(5).lambda_min_ratio(0.1);
+    // Exercise a full prediction batch and a shorter final batch.
+    let options = PathOptions::new().nlambda(11).lambda_min_ratio(0.1);
     let template = L1::new(1.);
     let dense = PenalizedProblem::new(&x, Gaussian::new(&y), template)
         .cross_validate_regularization_path_with(&solver, &options, &cv)
@@ -352,6 +353,7 @@ fn buffered_lasso_matches_dense_fold_paths_and_supplied_normalization() {
             assert_eq!(streamed.selected_index(), dense.selected_index());
             assert_eq!(buffer.last(), Some(&99.));
             for (a, b) in streamed.folds().iter().zip(dense.folds()) {
+                assert_eq!(a.scores().len(), 11);
                 for (u, v) in a.scores().iter().zip(b.scores()) {
                     assert!((u - v).abs() < 1e-7);
                 }
