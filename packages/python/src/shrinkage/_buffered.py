@@ -12,12 +12,21 @@ import numpy as np
 def metadata(x: object) -> tuple[Path, int, int, int, bool, bool, str] | None:
     """Return file, offset, shape, layout, byte order and dtype."""
     if not isinstance(x, np.memmap):
-        # np.asarray strips the subclass but retains the original mapping.
-        base = x
-        while isinstance(base, np.ndarray):
-            base = base.base
-            if isinstance(base, np.memmap):
+        # NumPy may hide a mapping behind a memoryview or a stride-trick
+        # wrapper. Follow ownership only for arrays, without converting x.
+        if not isinstance(x, np.ndarray):
+            return None
+        base: object = x
+        seen: set[int] = set()
+        while base is not None and id(base) not in seen:
+            seen.add(id(base))
+            if isinstance(base, (np.memmap, mmap.mmap)):
                 raise ValueError("pass the original memmap, not an array view")
+            base = (
+                base.obj
+                if isinstance(base, memoryview)
+                else getattr(base, "base", None)
+            )
         return None
     if type(x) is not np.memmap or not isinstance(x.base, mmap.mmap):
         raise ValueError("memmap views and subclasses are unsupported")

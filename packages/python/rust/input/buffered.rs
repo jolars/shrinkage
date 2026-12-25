@@ -4,8 +4,8 @@ use pyo3::exceptions::{PyFloatingPointError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use shrinkage::experimental::{DEFAULT_BLOCK_ELEMENTS, buffered_block_shape};
 use shrinkage::lazymatrix::{
-    BinaryLayout, BinaryMatrix, BufferedMatrix, ByteOrder, IntegerMatrix, MatVecInto, MatrixShape,
-    ReadBlock, WidenF32,
+    BinaryLayout, BinaryMatrix, BufferedMatrix, ByteOrder, IntegerMatrix, MatrixShape, ReadBlock,
+    WidenF32,
 };
 use std::path::PathBuf;
 
@@ -71,12 +71,14 @@ impl FileDesign {
             )));
         }
         let matrix = BufferedMatrix::new(self.reader.as_ref(), self.block);
-        let mut result = vec![0.; matrix.nrows()];
+        let mut result = vec![intercept; matrix.nrows()];
         matrix
-            .matvec_into(&faer::ColRef::from_slice(coefficients), &mut result)
+            .matmat_add_into(
+                &faer::MatRef::from_column_major_slice(coefficients, matrix.ncols(), 1),
+                &mut faer::MatMut::from_column_major_slice_mut(&mut result, matrix.nrows(), 1),
+            )
             .map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
-        for value in &mut result {
-            *value += intercept;
+        for value in &result {
             if !value.is_finite() {
                 return Err(PyFloatingPointError::new_err("nonfinite memmap prediction"));
             }

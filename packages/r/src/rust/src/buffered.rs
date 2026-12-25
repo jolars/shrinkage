@@ -4,7 +4,7 @@ use extendr_api::{Result, prelude::*};
 use shrinkage_core::experimental::{DEFAULT_BLOCK_ELEMENTS, buffered_block_shape};
 use shrinkage_core::lazymatrix::{
     BinaryLayout, BinaryMatrix, BufferedMatrix, ByteLookupMatrix, ByteOrder, IntegerMatrix,
-    MatVecInto, MatrixShape, ReadBlock, WidenF32,
+    MatrixShape, ReadBlock, WidenF32,
 };
 
 use crate::{error, field, penalty::string};
@@ -128,12 +128,19 @@ impl FileDesign {
         let mut result = Vec::new();
         let mut prediction = vec![0.; matrix.nrows()];
         for point in coefficients.chunks_exact(stride) {
-            let weights = faer::ColRef::from_slice(&point[1..]);
+            prediction.fill(point[0]);
+            let weights = faer::MatRef::from_column_major_slice(&point[1..], matrix.ncols(), 1);
             matrix
-                .matvec_into(&weights, &mut prediction)
+                .matmat_add_into(
+                    &weights,
+                    &mut faer::MatMut::from_column_major_slice_mut(
+                        &mut prediction,
+                        matrix.nrows(),
+                        1,
+                    ),
+                )
                 .map_err(error)?;
             for &value in &prediction {
-                let value = value + point[0];
                 if !value.is_finite() {
                     return Err(error("nonfinite prediction"));
                 }

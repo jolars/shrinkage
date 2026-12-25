@@ -929,3 +929,126 @@ fn parallel_lasso_shares_cache_during_folds_and_restores_it_for_refit() {
         assert_eq!(result.3, full.3);
     }
 }
+
+#[test]
+fn buffered_scoring_cancels_the_intercept_before_small_features() {
+    use shrinkage::experimental::{BufferedPath, cross_validate_buffered};
+    use shrinkage::{CrossValidation, FoldAssignments, L1};
+    let r = [-4., 4., -4., 4.];
+    let s = [-1., -1., 1., 1.];
+    let x = faer::Mat::from_fn(8, 2, |i, j| {
+        if j == 0 {
+            2_f64.powi(53) + r[i % 4]
+        } else {
+            s[i % 4]
+        }
+    });
+    let y: Vec<_> = (0..8).map(|i| r[i % 4] + s[i % 4]).collect();
+    let cv = CrossValidation::new(FoldAssignments::new(vec![0, 0, 0, 0, 1, 1, 1, 1]).unwrap());
+    let solver = ProximalGradient::new();
+    let points = vec![L1::new(0.4), L1::new(0.)];
+    let dense = PenalizedProblem::new(&x, Gaussian::new(&y), points[0])
+        .cross_validate_path_with(&solver, points.clone(), &cv)
+        .unwrap();
+    assert_eq!(dense.selected_index(), 1);
+    for layout in [BinaryLayout::RowMajor, BinaryLayout::ColumnMajor] {
+        let mut file = tempfile::NamedTempFile::new().unwrap();
+        for k in 0..16 {
+            let (i, j) = match layout {
+                BinaryLayout::RowMajor => (k / 2, k % 2),
+                BinaryLayout::ColumnMajor => (k % 8, k / 8),
+            };
+            file.write_all(&x[(i, j)].to_le_bytes()).unwrap();
+        }
+        let reader = BinaryMatrix::<f64>::open(file.path(), [8, 2], layout).unwrap();
+        let problem = PenalizedProblem::new(&reader, Gaussian::new(&y), points[0]);
+        for block in [[3, 1], [8, 2]] {
+            let fit = cross_validate_buffered(
+                &problem,
+                &solver,
+                BufferedPath::Explicit(points.clone()),
+                &cv,
+                block,
+                &mut [0.; 16],
+            )
+            .unwrap();
+            assert_eq!(fit.mean_scores(), dense.mean_scores());
+            assert_eq!(fit.selected_index(), dense.selected_index());
+        }
+    }
+}
+
+#[test]
+fn invalid_buffered_requests_do_not_read_the_design() {
+    use shrinkage::experimental::{
+        BufferedPath, cross_validate_buffered, fit_buffered_lasso_path, fit_buffered_path,
+    };
+    use shrinkage::{CoordinateDescent, CrossValidation, FoldAssignments, L1, PathOptions};
+    let file = tempfile::NamedTempFile::new().unwrap();
+    file.as_file().set_len(64).unwrap();
+    let reader = BinaryMatrix::<f64>::open(file.path(), [8, 1], BinaryLayout::ColumnMajor).unwrap();
+    file.as_file().set_len(0).unwrap();
+    let problem = PenalizedProblem::new(&reader, Gaussian::new(&[1.; 8]), L1::new(1.));
+    let invalid = BufferedPath::Automatic(PathOptions::new().nlambda(0));
+    let solver = ProximalGradient::new();
+    let cv = CrossValidation::new(FoldAssignments::new(vec![0, 0, 0, 0, 1, 1, 1, 1]).unwrap());
+    let mut buffer = [0.; 8];
+    let a = fit_buffered_path(&problem, &solver, invalid.clone(), [8, 1], &mut buffer).unwrap_err();
+    let b = fit_buffered_lasso_path(
+        &problem,
+        &CoordinateDescent::new(),
+        invalid,
+        [8, 1],
+        &mut buffer,
+    )
+    .unwrap_err();
+    let c = cross_validate_buffered(
+        &problem,
+        &solver,
+        BufferedPath::Explicit(vec![]),
+        &cv,
+        [8, 1],
+        &mut buffer,
+    )
+    .unwrap_err();
+    for error in [a, b] {
+        assert!(error.to_string().contains("nlambda"));
+    }
+    let valid = BufferedPath::Explicit(vec![L1::new(1.)]);
+    let short = PenalizedProblem::new(&reader, Gaussian::new(&[1.; 7]), L1::new(1.));
+    assert!(matches!(
+        fit_buffered_path(&short, &solver, valid.clone(), [8, 1], &mut buffer),
+        Err(FitError::InvalidInput { .. })
+    ));
+    assert!(matches!(
+        fit_buffered_lasso_path(
+            &short,
+            &CoordinateDescent::new(),
+            valid.clone(),
+            [8, 1],
+            &mut buffer
+        ),
+        Err(FitError::InvalidInput { .. })
+    ));
+    assert!(matches!(
+        fit_buffered_path(
+            &problem,
+            &solver.max_iterations(0),
+            valid.clone(),
+            [8, 1],
+            &mut buffer
+        ),
+        Err(FitError::InvalidInput { .. })
+    ));
+    assert!(matches!(
+        fit_buffered_lasso_path(
+            &problem,
+            &CoordinateDescent::new().max_iterations(0),
+            valid,
+            [8, 1],
+            &mut buffer
+        ),
+        Err(FitError::InvalidInput { .. })
+    ));
+    assert!(c.to_string().contains("at least one candidate"));
+}

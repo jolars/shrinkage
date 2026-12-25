@@ -66,6 +66,16 @@ class BufferedTests(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = Path(self.enterContext(TemporaryDirectory()))
 
+    def test_prediction_accumulates_from_intercept(self) -> None:
+        from shrinkage import _shrinkage
+
+        path = self.directory / "large.npy"
+        np.save(path, np.array([[2.0**53, 1.0], [2.0**53, -1.0]]))
+        x = np.load(path, mmap_mode="r")
+        self.assertEqual(
+            _shrinkage._predict_memmap(x, [1.0, 1.0], -(2.0**53)), [1.0, -1.0]
+        )
+
     def test_reject_unsupported_mappings(self) -> None:
         tmp_path = self.directory
         path = tmp_path / "matrix.npy"
@@ -83,8 +93,12 @@ class BufferedTests(unittest.TestCase):
             x[:, ::-1],
             x.T,
             np.asarray(x),
+            np.asarray(x.data),
+            np.lib.stride_tricks.sliding_window_view(x[:, 0], 2),
             np.load(path, mmap_mode="c"),
         ):
+            with self.assertRaisesRegex(ValueError, "memmap"):
+                Lasso(0.1).fit(view, y[: len(view)])
             with self.assertRaisesRegex(ValueError, "memmap"):
                 fit.predict(view)
             with self.assertRaisesRegex(ValueError, "memmap"):

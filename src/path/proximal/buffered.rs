@@ -31,6 +31,14 @@ where
     P: ProximalPenalty + PathPenalty<AtStrength = P> + Clone,
 {
     let design = BufferedMatrix::with_buffer(*problem.design(), block, buffer);
+    validate_rows(design.nrows(), problem.datafit())?;
+    solver.validate()?;
+    if let BufferedPath::Automatic(options) = &path {
+        options.validate()?;
+    }
+    if matches!(&path, BufferedPath::Explicit(points) if points.is_empty()) {
+        return Ok(PathFit::explicit(Vec::new(), Vec::new()));
+    }
     validate_buffered(&design)?;
     solve(problem, solver, &path, &design)
 }
@@ -49,12 +57,6 @@ where
     let datafit = problem.datafit();
     validate_rows(matrix.nrows(), datafit)?;
     let threshold = solver.validate()?;
-    if let BufferedPath::Automatic(options) = path {
-        options.validate()?;
-    }
-    if matches!(path, BufferedPath::Explicit(points) if points.is_empty()) {
-        return Ok(PathFit::explicit(Vec::new(), Vec::new()));
-    }
     let prepared = crate::problem::prepare_normalization(
         matrix,
         problem.normalization(),

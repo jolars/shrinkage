@@ -405,17 +405,18 @@ where
         &'a self,
         cv: &'a CrossValidation,
     ) -> Result<ValidationFolds<'a, M, D>, FitError<M::Error>> {
-        self.validation_with(cv, crate::problem::validate_matrix)
+        let validation = self.validation_inputs(cv)?;
+        crate::problem::validate_matrix(*self.design())?;
+        Ok(validation)
     }
 }
 
 impl<M: MatrixShape + lazymatrix::MatrixErrorType + ?Sized, D: CrossValidationDatafit>
     Problem<&M, D>
 {
-    fn validation_with<'a>(
+    fn validation_inputs<'a>(
         &'a self,
         cv: &'a CrossValidation,
-        validate: impl FnOnce(&M) -> Result<(), FitError<M::Error>>,
     ) -> Result<ValidationFolds<'a, M, D>, FitError<M::Error>> {
         if self.design().nrows() != self.datafit().response().len()
             || self.design().nrows() != cv.folds.assignments().len()
@@ -432,7 +433,6 @@ impl<M: MatrixShape + lazymatrix::MatrixErrorType + ?Sized, D: CrossValidationDa
         self.datafit()
             .validate_training()
             .map_err(|e| FitError::from_component(e, 0))?;
-        validate(*self.design())?;
         let metric = cv
             .metric
             .unwrap_or_else(|| self.datafit().validation_metric());

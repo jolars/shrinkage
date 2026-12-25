@@ -111,9 +111,11 @@ mod buffered {
 
         // Grow only as far as the largest sweep prefix. Recycle a column
         // outside this prefix on a miss, keeping other columns for checks.
-        fn buffer_for(&mut self, prefix: &[usize]) -> Vec<f64> {
+        fn buffer_for(&mut self, prefix: &[usize], rows: usize) -> Vec<f64> {
             if self.columns.len() < prefix.len() {
-                return Vec::new();
+                // Growing an empty Vec with resize can reserve four doubles
+                // even when the budget only accounts for one or two.
+                return Vec::with_capacity(rows);
             }
             if self.replaceable.is_empty() {
                 self.replaceable.extend(
@@ -158,6 +160,14 @@ mod buffered {
             }
             Ok(())
         }
+    }
+
+    #[test]
+    fn short_cached_columns_respect_the_payload_budget() {
+        let mut cache = ColumnCache::new(16, 2, 3);
+        let mut column = cache.buffer_for(&[0], 2);
+        column.resize(2, 0.);
+        assert_eq!(column.capacity(), 2);
     }
 
     // Amortize scheduling and block allocation over at least 512 KiB of doubles per worker.
@@ -250,7 +260,7 @@ mod buffered {
             }
             let prefix = &active[..cache.limit.min(active.len())];
             if prefix.last().is_some_and(|&last| j <= last) && !cache.columns.contains_key(&j) {
-                let mut values = cache.buffer_for(prefix);
+                let mut values = cache.buffer_for(prefix, self.nrows());
                 self.read_column(j, &mut values)?;
                 cache.columns.insert(j, values);
             }

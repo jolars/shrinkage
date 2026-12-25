@@ -3,7 +3,7 @@ use super::*;
 use crate::experimental::{BufferedPath, validate_buffered};
 use crate::{CoordinateDescent, Gaussian, L1, LassoFit};
 use crate::{NullModelDatafit, ProximalFit, ProximalGradient, ProximalPenalty};
-use lazymatrix::{BufferedMatrix, MatMatInto, MatrixRead, MatrixShape, ReadBlock, SelectedRows};
+use lazymatrix::{BufferedMatrix, MatrixRead, MatrixShape, ReadBlock, SelectedRows};
 
 /// Fit and score a streamed path on each fold, then refit on all rows.
 ///
@@ -164,6 +164,7 @@ where
 
 trait FoldSolver<D, P> {
     type Fit: ValidationFit;
+    fn validate_path<E>(&self, path: &BufferedPath<P>) -> Result<(), FitError<E>>;
     fn solve<M: ReadBlock<f64> + ?Sized>(
         &self,
         problem: &PenalizedProblem<&M, D, P>,
@@ -179,6 +180,9 @@ impl<
 > FoldSolver<D, P> for ProximalGradient
 {
     type Fit = ProximalFit;
+    fn validate_path<E>(&self, _: &BufferedPath<P>) -> Result<(), FitError<E>> {
+        self.validate().map(|_| ())
+    }
     fn solve<M: ReadBlock<f64> + ?Sized>(
         &self,
         problem: &PenalizedProblem<&M, D, P>,
@@ -194,6 +198,9 @@ impl<
 
 impl<'y> FoldSolver<Gaussian<'y>, L1> for CoordinateDescent {
     type Fit = LassoFit;
+    fn validate_path<E>(&self, path: &BufferedPath<L1>) -> Result<(), FitError<E>> {
+        crate::path::coordinate::buffered::validate_path(self, path)
+    }
     fn solve<M: ReadBlock<f64> + ?Sized>(
         &self,
         problem: &PenalizedProblem<&M, Gaussian<'y>, L1>,
@@ -231,9 +238,7 @@ where
     F: ValidationFit,
     S: FoldSolver<D, P, Fit = F> + for<'a> FoldSolver<D::WithResponse<'a>, P, Fit = F>,
 {
-    let validation = problem.validation_with(cv, |reader| {
-        validate_buffered(&BufferedMatrix::with_buffer(reader, block, &mut *buffer))
-    })?;
+    let validation = problem.validation_inputs(cv)?;
     let (count, fractions) = match &mut path {
         BufferedPath::Explicit(points) => (explicit_count(points)?, None),
         BufferedPath::Automatic(options) => {
@@ -242,6 +247,12 @@ where
             (fractions.len(), Some(fractions))
         }
     };
+    <S as FoldSolver<D, P>>::validate_path(solver, &path)?;
+    validate_buffered(&BufferedMatrix::with_buffer(
+        validation.design,
+        block,
+        &mut *buffer,
+    ))?;
     let plan = FoldPlan {
         validation: &validation,
         solver,
@@ -389,8 +400,15 @@ impl<M: ReadBlock<f64> + ?Sized, D: CrossValidationDatafit, S> FoldPlan<'_, M, D
                     .map(<S as FoldSolver<D::WithResponse<'_>, P>>::parameters)
                     .collect();
                 let output = &mut predictors[..held.len() * points.len()];
+                // Cancel large feature offsets against the intercept before
+                // smaller contributions can be rounded away.
+                for (predictor, &(_, intercept)) in
+                    output.chunks_exact_mut(held.len()).zip(&parameters)
+                {
+                    predictor.fill(intercept);
+                }
                 matrix
-                    .matmat_into(
+                    .matmat_add_into(
                         &Coefficients(&parameters),
                         &mut faer::MatMut::from_column_major_slice_mut(
                             output,
@@ -402,12 +420,7 @@ impl<M: ReadBlock<f64> + ?Sized, D: CrossValidationDatafit, S> FoldPlan<'_, M, D
                         operation: "predicting held-out rows",
                         source,
                     })?;
-                for (predictor, (_, intercept)) in
-                    output.chunks_exact_mut(held.len()).zip(parameters)
-                {
-                    for value in predictor.iter_mut() {
-                        *value += intercept;
-                    }
+                for predictor in output.chunks_exact(held.len()) {
                     scores.push(
                         validation
                             .metric

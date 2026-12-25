@@ -290,3 +290,11 @@ test_that("file-backed folds preserve results across thread budgets", {
     }
   }
 })
+
+test_that("file predictions accumulate from each intercept", {
+  path <- withr::local_tempfile()
+  writeBin(c(2^53, 2^53, 1, -1), path)
+  file <- file_matrix(path, 2, 2)
+  coefficients <- cbind(c(-2^53, 1, 1), c(2^53, -1, 2))
+  expect_equal(predict_columns(file, coefficients), cbind(c(1, -1), c(2, -2)))
+})

@@ -39,10 +39,28 @@ pub fn fit_buffered_lasso_path<M: ReadBlock<f64> + ?Sized>(
     buffer: &mut [f64],
 ) -> Result<PathFit<LassoFit, L1>, FitError<M::Error>> {
     let matrix = BufferedMatrix::with_buffer(*problem.design(), block, buffer);
+    problem.datafit().validate(matrix.nrows())?;
+    validate_path(solver, &path)?;
+    if matches!(&path, BufferedPath::Explicit(points) if points.is_empty()) {
+        return Ok(PathFit::explicit(Vec::new(), Vec::new()));
+    }
     validate_buffered(&matrix)?;
     solve(problem, solver, &path, &matrix, None)
 }
 
+pub(crate) fn validate_path<E>(
+    solver: &CoordinateDescent,
+    path: &BufferedPath<L1>,
+) -> Result<(), FitError<E>> {
+    let solver = solver.precompute_gram(false);
+    solver.validate(solver.criterion(L1::new(1.)))?;
+    match path {
+        BufferedPath::Explicit(points) => validate_penalties(&solver, points),
+        BufferedPath::Automatic(options) => options.validate(),
+    }
+}
+
+// Standalone paths and CV validate the response, path and design before fitting.
 pub(crate) fn solve<M: ReadBlock<f64> + ?Sized>(
     problem: &PenalizedProblem<&M, Gaussian<'_>, L1>,
     solver: &CoordinateDescent,
@@ -51,16 +69,7 @@ pub(crate) fn solve<M: ReadBlock<f64> + ?Sized>(
     scan: Option<PairScan<M>>,
 ) -> Result<PathFit<LassoFit, L1>, FitError<M::Error>> {
     let datafit = *problem.datafit();
-    datafit.validate(matrix.nrows())?;
     let solver = solver.precompute_gram(false);
-    solver.validate(solver.criterion(L1::new(1.)))?;
-    match path {
-        BufferedPath::Explicit(points) if points.is_empty() => {
-            return Ok(PathFit::explicit(Vec::new(), Vec::new()));
-        }
-        BufferedPath::Explicit(points) => validate_penalties(&solver, points)?,
-        BufferedPath::Automatic(options) => options.validate()?,
-    }
     let prepared = crate::problem::prepare_normalization(
         matrix,
         problem.normalization(),
