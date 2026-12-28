@@ -9,7 +9,7 @@
   },
   "devDependencies": {
     "diplodocus": "0.23.1",
-    "versionary": "1.13.0",
+    "versionary": "1.14.0",
     "wrangler": "4.177.0"
   },
   "overrides": {
