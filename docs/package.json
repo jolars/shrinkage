@@ -8,7 +8,7 @@
     "deploy": "wrangler deploy"
   },
   "devDependencies": {
-    "diplodocus": "0.23.1",
+    "diplodocus": "0.24.0",
     "versionary": "1.14.0",
     "wrangler": "4.177.0"
   },
